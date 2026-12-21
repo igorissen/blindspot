@@ -3,6 +3,7 @@
 ## Workflow
 
 - **One worktree per feature.** Start every feature in its own git worktree on its own branch. Never build features directly on `main`.
+- **Worktrees live in `~/Developer/worktrees`.** Create every worktree there, never inside or next to the repo, and name its folder `<repo>-<feature>` (for example `git worktree add -b <branch> ~/Developer/worktrees/blindspot-<feature> main`).
 - **One pull request per feature.** When a feature is done, push its branch and open a pull request against `main`.
 - **Never merge pull requests.** The maintainer reviews and merges them. Don't merge automatically, enable auto-merge, or push straight to `main`.
 
