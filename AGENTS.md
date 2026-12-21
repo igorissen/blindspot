@@ -1,5 +1,11 @@
 # AGENTS.md
 
+## Workflow
+
+- **One worktree per feature.** Start every feature in its own git worktree on its own branch. Never build features directly on `main`.
+- **One pull request per feature.** When a feature is done, push its branch and open a pull request against `main`.
+- **Never merge pull requests.** The maintainer reviews and merges them. Don't merge automatically, enable auto-merge, or push straight to `main`.
+
 ## Agent skills
 
 ### Issue tracker
