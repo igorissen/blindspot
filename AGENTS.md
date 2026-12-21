@@ -4,6 +4,7 @@
 
 - **One worktree per feature.** Start every feature in its own git worktree on its own branch. Never build features directly on `main`.
 - **Worktrees live in `~/Developer/worktrees`.** Create every worktree there, never inside or next to the repo, and name its folder `<repo>-<feature>` (for example `git worktree add -b <branch> ~/Developer/worktrees/blindspot-<feature> main`).
+- **Conventional Commits.** Write every commit message in the [Conventional Commits](https://www.conventionalcommits.org/) format: `<type>(<optional scope>): <description>`, for example `feat(auth): add login form` or `docs: update AGENTS.md`. Use `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf` or `style`, and mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
 - **One pull request per feature.** When a feature is done, push its branch and open a pull request against `main`.
 - **Never merge pull requests.** The maintainer reviews and merges them. Don't merge automatically, enable auto-merge, or push straight to `main`.
 
