@@ -1,6 +1,7 @@
 # Server-authoritative Session with role-filtered snapshots, and a loopback-only Host Console and Board
 
 The server owns the whole **Session**:
+
 - Its rules are a pure function, `decide(state, command, now) → { state, effects[] }`. The phases run **Setup** → **Joining** → **Round** → **Reveal** → … → **Results**.
 - Clients send commands over Socket.IO. After every change, the server pushes a full snapshot of the Session, filtered for each role.
 - The **Board** and **Player Controller** snapshots never include the track before its **Reveal**. Each **Player**'s snapshot includes only their own **Guess** text.
