@@ -1,6 +1,6 @@
 # Play through the Web Playback SDK in the Host Console, opened on 127.0.0.1
 
-Audio plays from Spotify's Web Playback SDK, running in the **Host Console**'s browser tab. Spotify Connect is not supported. The SDK needs Encrypted Media Extensions, which browsers only allow in a secure context. Plain HTTP on a LAN IP is not a secure context, but `http://127.0.0.1:<port>` is. Spotify also rejects `localhost` as a sign-in redirect and allows plain HTTP only on a loopback IP. So the Host opens the Host Console at `http://127.0.0.1:<port>` on the laptop running the server. The **Board** and **Player Controllers** use the laptop's LAN IP, because they never play audio.
+Audio plays from Spotify's Web Playback SDK, running in the **Host Console**'s browser tab. Spotify Connect is not supported. The SDK needs Encrypted Media Extensions, which browsers only allow in a secure context. Plain HTTP on a LAN IP is not a secure context, but `http://127.0.0.1:<port>` is. Spotify also rejects `localhost` as a sign-in redirect and allows plain HTTP only on a loopback IP. So the Host opens the Host Console at `http://127.0.0.1:<port>` on the laptop running the server. The **Player Controllers** use the laptop's LAN IP, because they never play audio. The **Board**, a window on the same laptop, opens at `http://127.0.0.1:<port>` too, because only loopback may connect to it (ADR 0003).
 
 ## Consequences
 
