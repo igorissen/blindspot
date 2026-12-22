@@ -3,6 +3,7 @@ import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
   type HostSnapshot,
+  MAX_PLAYLIST_LINK_LENGTH,
   type PlaylistPick,
   RANDOM_START_FRACTION,
   ROUND_LENGTH_SECONDS,
@@ -16,8 +17,8 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
- * Host in to Spotify if the server needs it, picks the Playlist and starts the
- * Session, and the Round settings can change at any time.
+ * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
+ * a Playlist link, and starts the Session, and the Round settings can change at any time.
  */
 @Component({
   selector: 'bs-host-page',
@@ -57,15 +58,41 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                           <button
                             type="button"
                             [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
+                            [disabled]="playlist.unavailableReason !== null"
+                            [attr.aria-describedby]="
+                              playlist.unavailableReason === null
+                                ? null
+                                : 'unavailable-' + playlist.id
+                            "
                             (click)="pickPlaylist(playlist.id)"
                           >
-                            {{ playlist.name }} · {{ playlist.itemCount }} items
+                            {{ playlist.name }}
+                            @if (playlist.itemCount !== null) {
+                              · {{ playlist.itemCount }} items
+                            }
                           </button>
+                          @if (playlist.unavailableReason; as reason) {
+                            <p [id]="'unavailable-' + playlist.id">{{ reason }}</p>
+                          }
                         </li>
                       }
                     </ul>
                   }
                 }
+                <form (submit)="pastePlaylistLink($event, playlistLink)">
+                  <label>
+                    Playlist link
+                    <input
+                      #playlistLink
+                      type="text"
+                      inputmode="url"
+                      autocomplete="off"
+                      [maxLength]="maxPlaylistLinkLength"
+                      placeholder="https://open.spotify.com/playlist/…"
+                    />
+                  </label>
+                  <button type="submit">Load</button>
+                </form>
                 @if (snapshot.playlist; as picked) {
                   <p data-playlist-status [attr.role]="picked.status === 'failed' ? 'alert' : null">
                     {{ pickStatus(picked) }}
@@ -181,6 +208,7 @@ export default class HostPage {
     return playlist?.status === 'loaded' && playlist.loadedCount > 0;
   });
 
+  protected readonly maxPlaylistLinkLength = MAX_PLAYLIST_LINK_LENGTH;
   protected readonly roundLengthLimits = ROUND_LENGTH_SECONDS;
   protected readonly fixedOffsetLimits = FIXED_OFFSET_SECONDS;
   protected readonly startPositions = START_POSITIONS;
@@ -215,6 +243,13 @@ export default class HostPage {
 
   protected pickPlaylist(playlistId: string): void {
     this.session.send({ type: 'pickPlaylist', playlistId });
+  }
+
+  /** Loads the Playlist a pasted link points to: the server reads the link. */
+  protected pastePlaylistLink(event: Event, input: HTMLInputElement): void {
+    event.preventDefault();
+    const link = input.value.trim();
+    if (link) this.session.send({ type: 'pickPlaylistLink', link });
   }
 
   /** Sends the settings with `changes` applied: they apply from the next Round. */

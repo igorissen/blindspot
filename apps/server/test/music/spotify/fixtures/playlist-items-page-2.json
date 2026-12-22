@@ -1,0 +1,83 @@
+{
+  "href": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items?offset=50&limit=50&market=from_token&additional_types=episode",
+  "limit": 50,
+  "next": null,
+  "offset": 50,
+  "previous": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items?offset=0&limit=50&market=from_token&additional_types=episode",
+  "total": 53,
+  "items": [
+    {
+      "added_at": "2026-03-15T09:00:00Z",
+      "added_by": { "id": "the-host", "type": "user", "uri": "spotify:user:the-host" },
+      "is_local": true,
+      "item": {
+        "album": {
+          "album_type": null,
+          "id": null,
+          "images": [],
+          "name": "",
+          "type": "album",
+          "uri": null
+        },
+        "artists": [{ "id": null, "name": "Me", "type": "artist", "uri": null }],
+        "disc_number": 0,
+        "duration_ms": 201000,
+        "explicit": false,
+        "href": null,
+        "id": null,
+        "is_local": true,
+        "name": "my-demo-final-v3",
+        "track_number": 0,
+        "type": "track",
+        "uri": "spotify:local:Me::my-demo-final-v3:201"
+      }
+    },
+    {
+      "added_at": "2026-03-15T09:01:00Z",
+      "added_by": { "id": "the-host", "type": "user", "uri": "spotify:user:the-host" },
+      "is_local": false,
+      "item": null
+    },
+    {
+      "added_at": "2026-03-15T09:02:00Z",
+      "added_by": { "id": "the-host", "type": "user", "uri": "spotify:user:the-host" },
+      "is_local": false,
+      "item": {
+        "album": {
+          "album_type": "album",
+          "id": "5Z9iiGl2FcIfa3BMiv6OIw",
+          "images": [
+            {
+              "height": 640,
+              "url": "https://i.scdn.co/image/ab67616d0000b273satellite",
+              "width": 640
+            }
+          ],
+          "name": "Orbits",
+          "release_date": "2011-08-19",
+          "type": "album",
+          "uri": "spotify:album:5Z9iiGl2FcIfa3BMiv6OIw"
+        },
+        "artists": [
+          {
+            "id": "1dfeR4HaWDbWqFHLkxsg1d",
+            "name": "Orbit & The Moons",
+            "type": "artist",
+            "uri": "spotify:artist:1dfeR4HaWDbWqFHLkxsg1d"
+          }
+        ],
+        "disc_number": 1,
+        "duration_ms": 245360,
+        "explicit": false,
+        "href": "https://api.spotify.com/v1/tracks/3n3Ppam7vgaVa1iaRUc9Lp",
+        "id": "3n3Ppam7vgaVa1iaRUc9Lp",
+        "is_local": false,
+        "is_playable": true,
+        "name": "Satellite Heart",
+        "track_number": 7,
+        "type": "track",
+        "uri": "spotify:track:3n3Ppam7vgaVa1iaRUc9Lp"
+      }
+    }
+  ]
+}

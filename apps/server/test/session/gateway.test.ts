@@ -12,6 +12,7 @@ import { networkInterfaces } from 'node:os';
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
+import { MusicSourceError } from '../../src/music/music-source.js';
 import { startTestServer, type TestDisplay, type TestServer } from '../support/test-server.js';
 
 /** Two playable tracks, an episode and an unplayable track. */
@@ -216,8 +217,8 @@ describe('the Session gateway', () => {
     expect(listed.playlists).toEqual({
       status: 'listed',
       playlists: [
-        { id: 'party', name: 'Party', itemCount: 4 },
-        { id: 'chill', name: 'Chill', itemCount: 1 },
+        { id: 'party', name: 'Party', itemCount: 4, unavailableReason: null },
+        { id: 'chill', name: 'Chill', itemCount: 1, unavailableReason: null },
       ],
     });
   });
@@ -249,6 +250,36 @@ describe('the Session gateway', () => {
       error: 'Could not load this Playlist.',
     });
     expect(server.logger.errors).toEqual([expect.stringContaining('Spotify is down')]);
+  });
+
+  it('shows the Host Console why the music source can’t load a Playlist, when it says', async () => {
+    const host = await server.connect('host');
+    server.music.failNext('loadPlaylist', new MusicSourceError('Blindspot needs Spotify Premium.'));
+
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+
+    const failed = await host.snapshotWhere(({ playlist }) => playlist?.status === 'failed');
+    expect(failed.playlist).toEqual({
+      status: 'failed',
+      id: 'party',
+      error: 'Blindspot needs Spotify Premium.',
+    });
+  });
+
+  it('shows the Host Console why the music source can’t list the Playlists, when it says', async () => {
+    const host = await server.connect('host');
+    server.music.failNext(
+      'listPlaylists',
+      new MusicSourceError('Blindspot needs Spotify Premium.'),
+    );
+
+    await send(host, { type: 'listPlaylists' });
+
+    const failed = await host.snapshotWhere(({ playlists }) => playlists?.status === 'failed');
+    expect(failed.playlists).toEqual({
+      status: 'failed',
+      error: 'Blindspot needs Spotify Premium.',
+    });
   });
 
   it('starts the Session: every display moves to Joining, and only the Host Console sees the Playlist', async () => {

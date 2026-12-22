@@ -24,6 +24,8 @@ You need Spotify Premium and Node 26 (see `.nvmrc`). Blindspot signs in with you
 
 Blindspot asks for these scopes: `streaming`, `user-read-playback-state`, `user-modify-playback-state`, `playlist-read-private` and `playlist-read-collaborative`. Your tokens stay in the server's memory and are never written to disk, so you sign in again each time the server starts.
 
+Pick one of your own or followed Playlists, or paste a Playlist link from **Share › Copy link to playlist**. Spotify doesn't let apps read the Playlists it owns, such as Today's Top Hits or Discover Weekly: they show greyed out, so copy their tracks into a Playlist of your own. When a Playlist loads, Blindspot drops the tracks Spotify can't play in your country, podcast episodes and local files, and shows how many it skipped.
+
 `.env` holds:
 
 - `MUSIC_SOURCE`: `spotify`, or `fake` to try Blindspot without Spotify.

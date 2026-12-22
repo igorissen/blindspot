@@ -11,8 +11,8 @@ const LISTED: HostSnapshot = {
   playlists: {
     status: 'listed',
     playlists: [
-      { id: 'neon', name: 'Neon Nights', itemCount: 10 },
-      { id: 'coffee', name: 'Sunday Coffee', itemCount: 5 },
+      { id: 'neon', name: 'Neon Nights', itemCount: 10, unavailableReason: null },
+      { id: 'coffee', name: 'Sunday Coffee', itemCount: 5, unavailableReason: null },
     ],
   },
   playlist: null,
@@ -149,6 +149,84 @@ describe('the Host Console', () => {
     click('Sunday Coffee');
 
     expect(socket.sent).toContainEqual({ type: 'pickPlaylist', playlistId: 'coffee' });
+  });
+
+  describe('a Playlist the Host can’t pick', () => {
+    const REASON =
+      'Spotify doesn’t let apps read its own Playlists: copy the tracks into one of yours.';
+
+    beforeEach(() =>
+      receive({
+        ...LISTED,
+        playlists: {
+          status: 'listed',
+          playlists: [
+            { id: 'neon', name: 'Neon Nights', itemCount: 10, unavailableReason: null },
+            { id: 'hits', name: 'Top Hits', itemCount: null, unavailableReason: REASON },
+          ],
+        },
+      }),
+    );
+
+    it('is greyed out, with the reason beside it', () => {
+      const greyed = button('Top Hits');
+      const explanation = page().querySelector(`#${greyed.getAttribute('aria-describedby')}`);
+
+      expect(greyed.disabled).toBe(true);
+      expect(explanation?.textContent?.trim()).toBe(REASON);
+      expect(button('Neon Nights').disabled).toBe(false);
+    });
+
+    it('leaves out an item count the music source can’t tell', () => {
+      expect(button('Top Hits').textContent?.trim()).toBe('Top Hits');
+    });
+  });
+
+  describe('pasting a Playlist link', () => {
+    const LINK = 'https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n?si=abc';
+
+    function paste(link: string) {
+      input('Playlist link').value = link;
+      page().querySelector('form')?.dispatchEvent(new Event('submit'));
+      fixture.detectChanges();
+    }
+
+    it('loads the Playlist the link points to', () => {
+      receive(LISTED);
+
+      paste(`  ${LINK} `);
+
+      expect(socket.sent).toContainEqual({ type: 'pickPlaylistLink', link: LINK });
+    });
+
+    it('sends nothing for an empty link', () => {
+      receive(LISTED);
+
+      paste('   ');
+
+      expect(socket.sent.filter(({ type }) => type === 'pickPlaylistLink')).toEqual([]);
+    });
+
+    it('is offered even when the Playlists could not be listed', () => {
+      receive({
+        ...LISTED,
+        playlists: { status: 'failed', error: 'Could not list your Playlists.' },
+      });
+
+      expect(input('Playlist link')).toBeDefined();
+    });
+  });
+
+  it('says Blindspot needs Spotify Premium when the music source says so', () => {
+    receive({
+      ...LISTED,
+      playlists: { status: 'failed', error: 'Blindspot needs Spotify Premium.' },
+    });
+
+    expect(page().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+      'Blindspot needs Spotify Premium.',
+    );
+    expect(button('Start Session').disabled).toBe(true);
   });
 
   it('marks the picked Playlist', () => {
@@ -342,7 +420,7 @@ describe('the Host Console', () => {
         ...LISTED,
         playlists: {
           status: 'listed',
-          playlists: [{ id: 'coffee', name: 'Coffee', itemCount: 5 }],
+          playlists: [{ id: 'coffee', name: 'Coffee', itemCount: 5, unavailableReason: null }],
         },
       });
 

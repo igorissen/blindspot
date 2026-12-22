@@ -39,8 +39,9 @@ function wiring(config: MusicSourceConfig): { providers: Provider[]; controllers
           },
           {
             provide: MUSIC_SOURCE,
-            inject: [SpotifyAuth],
-            useFactory: (auth: SpotifyAuth) => new SpotifyMusicSource(auth),
+            inject: [SpotifyAuth, SPOTIFY_FETCH],
+            useFactory: (auth: SpotifyAuth, fetch: typeof globalThis.fetch) =>
+              new SpotifyMusicSource(auth, fetch),
           },
         ],
       };

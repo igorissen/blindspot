@@ -21,8 +21,8 @@ function run(...commands: SessionCommand[]): SessionState {
 const NO_SIGN_IN = { status: 'notNeeded' } as const;
 
 const PLAYLISTS: PlaylistSummary[] = [
-  { id: 'party', name: 'Party', itemCount: 3 },
-  { id: 'chill', name: 'Chill', itemCount: 1 },
+  { id: 'party', name: 'Party', itemCount: 3, unavailableReason: null },
+  { id: 'chill', name: 'Chill', itemCount: 1, unavailableReason: null },
 ];
 
 function track(id: string): Track {
@@ -59,7 +59,7 @@ const TEN_IDS = TEN.items.map((item) => (item.kind === 'track' ? item.track.id :
 function loaded(playlist: LoadedPlaylist, seed = 42): SessionState {
   const commands: SessionCommand[] = [
     { type: 'pickPlaylist', playlistId: playlist.id },
-    { type: 'playlistLoaded', playlist },
+    { type: 'playlistLoaded', reference: playlist.id, playlist },
   ];
   return commands.reduce((state, command) => decide(state, command, 0).state, initialSession(seed));
 }
@@ -119,7 +119,7 @@ describe('decide', () => {
 
       expect(hostPlaylist(state)).toEqual({ status: 'loading', id: 'party' });
       expect(effects).toEqual([
-        { type: 'loadPlaylist', playlistId: 'party' },
+        { type: 'loadPlaylist', reference: 'party' },
         { type: 'broadcast' },
       ]);
     });
@@ -127,7 +127,7 @@ describe('decide', () => {
     it('keeps the playable tracks and counts the unplayable tracks, episodes and local files it skips', () => {
       const state = run(
         { type: 'pickPlaylist', playlistId: 'party' },
-        { type: 'playlistLoaded', playlist: PARTY },
+        { type: 'playlistLoaded', reference: 'party', playlist: PARTY },
       );
 
       expect(hostPlaylist(state)).toEqual({
@@ -142,7 +142,7 @@ describe('decide', () => {
     it('reports a Playlist that failed to load', () => {
       const state = run(
         { type: 'pickPlaylist', playlistId: 'party' },
-        { type: 'playlistLoadFailed', playlistId: 'party', error: 'Could not load this Playlist.' },
+        { type: 'playlistLoadFailed', reference: 'party', error: 'Could not load this Playlist.' },
       );
 
       expect(hostPlaylist(state)).toEqual({
@@ -152,12 +152,48 @@ describe('decide', () => {
       });
     });
 
+    it('loads the Playlist from a link the Host pasted, and shows it by its own id once loaded', () => {
+      const link = 'https://music.example/playlist/party';
+
+      const { state, effects } = decide(
+        initialSession(42),
+        { type: 'pickPlaylistLink', link },
+        1_000,
+      );
+      const loadedState = decide(
+        state,
+        { type: 'playlistLoaded', reference: link, playlist: PARTY },
+        2_000,
+      ).state;
+
+      expect(hostPlaylist(state)).toEqual({ status: 'loading', id: link });
+      expect(effects).toEqual([{ type: 'loadPlaylist', reference: link }, { type: 'broadcast' }]);
+      expect(hostPlaylist(loadedState)).toMatchObject({
+        status: 'loaded',
+        id: 'party',
+        loadedCount: 3,
+      });
+    });
+
+    it('locks the Playlist against a pasted link once the Session has started', () => {
+      const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+
+      const { state, effects } = decide(
+        joining,
+        { type: 'pickPlaylistLink', link: 'https://music.example/playlist/party' },
+        2_000,
+      );
+
+      expect(state).toEqual(joining);
+      expect(effects).toEqual([]);
+    });
+
     it('ignores a load that finishes after the Host picked another Playlist', () => {
       const state = run(
         { type: 'pickPlaylist', playlistId: 'party' },
         { type: 'pickPlaylist', playlistId: 'chill' },
-        { type: 'playlistLoaded', playlist: PARTY },
-        { type: 'playlistLoadFailed', playlistId: 'party', error: 'Too late.' },
+        { type: 'playlistLoaded', reference: 'party', playlist: PARTY },
+        { type: 'playlistLoadFailed', reference: 'party', error: 'Too late.' },
       );
 
       expect(hostPlaylist(state)).toEqual({ status: 'loading', id: 'chill' });
@@ -207,7 +243,7 @@ describe('decide', () => {
         'the Playlist failed to load',
         run(
           { type: 'pickPlaylist', playlistId: 'ten' },
-          { type: 'playlistLoadFailed', playlistId: 'ten', error: 'Gone.' },
+          { type: 'playlistLoadFailed', reference: 'ten', error: 'Gone.' },
         ),
       ],
       [

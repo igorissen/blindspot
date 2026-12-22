@@ -1,0 +1,68 @@
+{
+  "href": "https://api.spotify.com/v1/me/playlists?offset=0&limit=50",
+  "limit": 50,
+  "next": "https://api.spotify.com/v1/me/playlists?offset=50&limit=50",
+  "offset": 0,
+  "previous": null,
+  "total": 52,
+  "items": [
+    {
+      "collaborative": false,
+      "description": "",
+      "external_urls": { "spotify": "https://open.spotify.com/playlist/3cEYpjA9oz9GiPac4AsH4n" },
+      "href": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n",
+      "id": "3cEYpjA9oz9GiPac4AsH4n",
+      "images": [
+        { "height": 640, "url": "https://mosaic.scdn.co/640/ab67616d0000b273mosaic", "width": 640 }
+      ],
+      "name": "Friday Night Classics",
+      "owner": {
+        "display_name": "The Host",
+        "external_urls": { "spotify": "https://open.spotify.com/user/the-host" },
+        "href": "https://api.spotify.com/v1/users/the-host",
+        "id": "the-host",
+        "type": "user",
+        "uri": "spotify:user:the-host"
+      },
+      "public": false,
+      "snapshot_id": "AAAAB3NnYXBzaG90SWQ",
+      "items": {
+        "href": "https://api.spotify.com/v1/playlists/3cEYpjA9oz9GiPac4AsH4n/items",
+        "total": 78
+      },
+      "type": "playlist",
+      "uri": "spotify:playlist:3cEYpjA9oz9GiPac4AsH4n"
+    },
+    {
+      "collaborative": false,
+      "description": "Every banger from the 2000s",
+      "external_urls": { "spotify": "https://open.spotify.com/playlist/6UeSakyzhiEt4NB3UAd6NQ" },
+      "href": "https://api.spotify.com/v1/playlists/6UeSakyzhiEt4NB3UAd6NQ",
+      "id": "6UeSakyzhiEt4NB3UAd6NQ",
+      "images": [
+        {
+          "height": null,
+          "url": "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84cover",
+          "width": null
+        }
+      ],
+      "name": "2000s Party",
+      "owner": {
+        "display_name": "A Friend",
+        "external_urls": { "spotify": "https://open.spotify.com/user/a-friend" },
+        "href": "https://api.spotify.com/v1/users/a-friend",
+        "id": "a-friend",
+        "type": "user",
+        "uri": "spotify:user:a-friend"
+      },
+      "public": true,
+      "snapshot_id": "AAAAC3NnYXBzaG90SWQ",
+      "items": {
+        "href": "https://api.spotify.com/v1/playlists/6UeSakyzhiEt4NB3UAd6NQ/items",
+        "total": 120
+      },
+      "type": "playlist",
+      "uri": "spotify:playlist:6UeSakyzhiEt4NB3UAd6NQ"
+    }
+  ]
+}

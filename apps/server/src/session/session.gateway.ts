@@ -25,7 +25,7 @@ import {
 import type { Server, Socket } from 'socket.io';
 import * as v from 'valibot';
 import { stackOf } from '../errors.js';
-import { MUSIC_SOURCE, type MusicSource } from '../music/music-source.js';
+import { MUSIC_SOURCE, type MusicSource, MusicSourceError } from '../music/music-source.js';
 import type { SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
 import { isLoopback } from './loopback.js';
@@ -45,25 +45,29 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         this.reportBack(
           this.music.listPlaylists().then(
             (playlists) => ({ type: 'playlistsListed', playlists }),
-            (error: unknown) => {
-              this.logger.error('The music source failed to list the Playlists', stackOf(error));
-              return { type: 'playlistsListFailed', error: 'Could not list your Playlists.' };
-            },
+            (error: unknown) => ({
+              type: 'playlistsListFailed',
+              error: this.hostMessage(
+                error,
+                'The music source failed to list the Playlists',
+                'Could not list your Playlists.',
+              ),
+            }),
           ),
         ),
-      loadPlaylist: ({ playlistId }) =>
+      loadPlaylist: ({ reference }) =>
         this.reportBack(
-          this.music.loadPlaylist(playlistId).then(
-            (playlist) => ({ type: 'playlistLoaded', playlist }),
-            (error: unknown) => {
-              const message = `The music source failed to load Playlist ${playlistId}`;
-              this.logger.error(message, stackOf(error));
-              return {
-                type: 'playlistLoadFailed',
-                playlistId,
-                error: 'Could not load this Playlist.',
-              };
-            },
+          this.music.loadPlaylist(reference).then(
+            (playlist) => ({ type: 'playlistLoaded', reference, playlist }),
+            (error: unknown) => ({
+              type: 'playlistLoadFailed',
+              reference,
+              error: this.hostMessage(
+                error,
+                `The music source failed to load Playlist ${reference}`,
+                'Could not load this Playlist.',
+              ),
+            }),
           ),
         ),
     },
@@ -150,6 +154,17 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     command
       .then((settled) => this.dispatch(settled))
       .catch((error: unknown) => this.logger.error('An adapter report failed', stackOf(error)));
+  }
+
+  /**
+   * What the Host Console shows for a music source failure: the source's own
+   * message for a `MusicSourceError`, which the Host can act on; otherwise
+   * `fallback`, with the error logged under `logMessage`.
+   */
+  private hostMessage(error: unknown, logMessage: string, fallback: string): string {
+    if (error instanceof MusicSourceError) return error.message;
+    this.logger.error(logMessage, stackOf(error));
+    return fallback;
   }
 
   private broadcast(): void {

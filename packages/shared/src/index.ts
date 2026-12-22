@@ -55,12 +55,17 @@ interface SnapshotBase {
   serverNow: number;
 }
 
+/** The longest Playlist link the Host Console may paste: share links are far shorter. */
+export const MAX_PLAYLIST_LINK_LENGTH = 500;
+
 /** A Playlist the Host can pick, as the music source lists it. */
 export interface PlaylistSummary {
   id: string;
   name: string;
-  /** Every item in the Playlist, including those a load would skip. */
-  itemCount: number;
+  /** Every item in the Playlist, including those a load would skip, or `null` when the music source can't tell. */
+  itemCount: number | null;
+  /** Why the Host can't pick this Playlist, shown beside it greyed out; `null` when they can. */
+  unavailableReason: string | null;
 }
 
 /** The Playlists offered on the Host Console Setup screen, once the Host Console has asked for them. */
@@ -70,7 +75,8 @@ export type PlaylistList =
   | { status: 'failed'; error: string };
 
 /**
- * The Playlist the Host picked. Once loaded it shows how many tracks the
+ * The Playlist the Host picked. While it loads, or once it failed, `id` is what
+ * the Host picked: a listed Playlist's id or the link they pasted. Once loaded it shows how many tracks the
  * Session can play and how many were skipped (unplayable tracks, episodes,
  * local files). It is locked from *Start Session* until *Back to Setup*.
  */
