@@ -8,11 +8,13 @@
     "serve": "node dist/main.js",
     "dev": "tsc -p tsconfig.build.json && concurrently -k -r \"tsc -p tsconfig.build.json --watch --preserveWatchOutput\" \"node --watch-path=dist --watch-preserve-output dist/main.js\"",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@nestjs/testing": "^12.7.6",
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "socket.io-client": "^4.8.4",
     "typescript": "~6.0.2",
     "vitest": "^5.1.2"
