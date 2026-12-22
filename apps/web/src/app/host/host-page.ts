@@ -23,135 +23,139 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
   selector: 'bs-host-page',
   template: `
     <h1>Host Console</h1>
-    <p data-phase>{{ phase() }}</p>
+    @if (session.closedMessage(); as message) {
+      <p role="alert">{{ message }}</p>
+    } @else {
+      <p data-phase>{{ phase() }}</p>
 
-    @if (snapshot(); as snapshot) {
-      @switch (snapshot.phase) {
-        @case ('setup') {
-          @if (snapshot.signIn.status === 'signedOut') {
-            <section aria-labelledby="sign-in">
-              <h2 id="sign-in">Sign in</h2>
-              @if (snapshot.signIn.error; as error) {
-                <p role="alert">{{ error }}</p>
-              }
-              <p>Blindspot plays the music from your own Spotify Playlists.</p>
-              <a href="/login">Sign in to Spotify</a>
-            </section>
-          } @else {
-            <section aria-labelledby="pick-playlist">
-              <h2 id="pick-playlist">Pick a Playlist</h2>
-              @switch (snapshot.playlists?.status) {
-                @case ('loading') {
-                  <p>Loading your Playlists…</p>
+      @if (snapshot(); as snapshot) {
+        @switch (snapshot.phase) {
+          @case ('setup') {
+            @if (snapshot.signIn.status === 'signedOut') {
+              <section aria-labelledby="sign-in">
+                <h2 id="sign-in">Sign in</h2>
+                @if (snapshot.signIn.error; as error) {
+                  <p role="alert">{{ error }}</p>
                 }
-                @case ('failed') {
-                  <p role="alert">{{ playlistsError() }}</p>
+                <p>Blindspot plays the music from your own Spotify Playlists.</p>
+                <a href="/login">Sign in to Spotify</a>
+              </section>
+            } @else {
+              <section aria-labelledby="pick-playlist">
+                <h2 id="pick-playlist">Pick a Playlist</h2>
+                @switch (snapshot.playlists?.status) {
+                  @case ('loading') {
+                    <p>Loading your Playlists…</p>
+                  }
+                  @case ('failed') {
+                    <p role="alert">{{ playlistsError() }}</p>
+                  }
+                  @case ('listed') {
+                    <ul>
+                      @for (playlist of listedPlaylists(); track playlist.id) {
+                        <li>
+                          <button
+                            type="button"
+                            [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
+                            (click)="pickPlaylist(playlist.id)"
+                          >
+                            {{ playlist.name }} · {{ playlist.itemCount }} items
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  }
                 }
-                @case ('listed') {
-                  <ul>
-                    @for (playlist of listedPlaylists(); track playlist.id) {
-                      <li>
-                        <button
-                          type="button"
-                          [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
-                          (click)="pickPlaylist(playlist.id)"
-                        >
-                          {{ playlist.name }} · {{ playlist.itemCount }} items
-                        </button>
-                      </li>
-                    }
-                  </ul>
+                @if (snapshot.playlist; as picked) {
+                  <p data-playlist-status [attr.role]="picked.status === 'failed' ? 'alert' : null">
+                    {{ pickStatus(picked) }}
+                  </p>
                 }
-              }
-              @if (snapshot.playlist; as picked) {
-                <p data-playlist-status [attr.role]="picked.status === 'failed' ? 'alert' : null">
-                  {{ pickStatus(picked) }}
-                </p>
-              }
-              <button
-                type="button"
-                [disabled]="!canStart()"
-                (click)="session.send({ type: 'startSession' })"
-              >
-                Start Session
-              </button>
-            </section>
-          }
-        }
-        @case ('joining') {
-          <section aria-labelledby="joining">
-            <h2 id="joining">Joining</h2>
-            @if (snapshot.playlist; as picked) {
-              @if (picked.status === 'loaded') {
-                <p>{{ picked.name }} · {{ picked.loadedCount }} tracks, locked</p>
-              }
+                <button
+                  type="button"
+                  [disabled]="!canStart()"
+                  (click)="session.send({ type: 'startSession' })"
+                >
+                  Start Session
+                </button>
+              </section>
             }
-            <div>
-              <button
-                type="button"
-                aria-label="More"
-                aria-haspopup="menu"
-                [attr.aria-expanded]="menuOpen()"
-                (click)="menuOpen.set(!menuOpen())"
-              >
-                ⋯
-              </button>
-              @if (menuOpen()) {
-                <div role="menu">
-                  <button type="button" role="menuitem" (click)="backToSetup()">
-                    Back to Setup
-                  </button>
-                </div>
-              }
-            </div>
-          </section>
-        }
-      }
-
-      <fieldset>
-        <legend>Round settings</legend>
-        <label>
-          Round length
-          <input
-            #roundLength
-            type="range"
-            [min]="roundLengthLimits.min"
-            [max]="roundLengthLimits.max"
-            [step]="roundLengthLimits.step"
-            [value]="settings().roundLengthSeconds"
-            (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
-          />
-        </label>
-        <output>{{ settings().roundLengthSeconds }} s</output>
-        <fieldset>
-          <legend>Start position</legend>
-          @for (position of startPositions; track position) {
-            <label>
-              <input
-                type="radio"
-                name="start-position"
-                [checked]="settings().startPosition === position"
-                (change)="setSettings({ startPosition: position })"
-              />
-              {{ startPositionLabels[position] }}
-            </label>
           }
+          @case ('joining') {
+            <section aria-labelledby="joining">
+              <h2 id="joining">Joining</h2>
+              @if (snapshot.playlist; as picked) {
+                @if (picked.status === 'loaded') {
+                  <p>{{ picked.name }} · {{ picked.loadedCount }} tracks, locked</p>
+                }
+              }
+              <div>
+                <button
+                  type="button"
+                  aria-label="More"
+                  aria-haspopup="menu"
+                  [attr.aria-expanded]="menuOpen()"
+                  (click)="menuOpen.set(!menuOpen())"
+                >
+                  ⋯
+                </button>
+                @if (menuOpen()) {
+                  <div role="menu">
+                    <button type="button" role="menuitem" (click)="backToSetup()">
+                      Back to Setup
+                    </button>
+                  </div>
+                }
+              </div>
+            </section>
+          }
+        }
+
+        <fieldset>
+          <legend>Round settings</legend>
           <label>
-            Offset
+            Round length
             <input
-              #fixedOffset
+              #roundLength
               type="range"
-              [min]="fixedOffsetLimits.min"
-              [max]="fixedOffsetLimits.max"
-              [step]="fixedOffsetLimits.step"
-              [disabled]="settings().startPosition !== 'fixed'"
-              [value]="settings().fixedOffsetSeconds"
-              (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
+              [min]="roundLengthLimits.min"
+              [max]="roundLengthLimits.max"
+              [step]="roundLengthLimits.step"
+              [value]="settings().roundLengthSeconds"
+              (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
             />
           </label>
-          <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
+          <output>{{ settings().roundLengthSeconds }} s</output>
+          <fieldset>
+            <legend>Start position</legend>
+            @for (position of startPositions; track position) {
+              <label>
+                <input
+                  type="radio"
+                  name="start-position"
+                  [checked]="settings().startPosition === position"
+                  (change)="setSettings({ startPosition: position })"
+                />
+                {{ startPositionLabels[position] }}
+              </label>
+            }
+            <label>
+              Offset
+              <input
+                #fixedOffset
+                type="range"
+                [min]="fixedOffsetLimits.min"
+                [max]="fixedOffsetLimits.max"
+                [step]="fixedOffsetLimits.step"
+                [disabled]="settings().startPosition !== 'fixed'"
+                [value]="settings().fixedOffsetSeconds"
+                (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
+              />
+            </label>
+            <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
+          </fieldset>
         </fieldset>
-      </fieldset>
+      }
     }
   `,
 })

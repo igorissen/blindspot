@@ -1,4 +1,4 @@
-import { type HostSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
+import { DISPLAY_CLOSED_EVENT, type HostSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
@@ -360,6 +360,30 @@ describe('the Host Console', () => {
       receive(LISTED);
 
       expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
+    });
+  });
+
+  describe('when the server closes it', () => {
+    it('says it was opened in another tab and hides the Session', () => {
+      receive(LOADED);
+
+      socket.emit(DISPLAY_CLOSED_EVENT, { reason: 'takenOver' });
+      fixture.detectChanges();
+
+      expect(page().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        'Opened in another tab',
+      );
+      expect(page().querySelector('[data-phase]')).toBeNull();
+      expect(text()).not.toContain('Start Session');
+    });
+
+    it('says it opens only on the laptop when it came from another device', () => {
+      socket.emit(DISPLAY_CLOSED_EVENT, { reason: 'notLoopback' });
+      fixture.detectChanges();
+
+      expect(page().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        'The Host Console opens only on the laptop running Blindspot, at 127.0.0.1.',
+      );
     });
   });
 });

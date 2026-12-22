@@ -2,10 +2,14 @@ import {
   COMMAND_EVENT,
   type Command,
   type CommandAck,
+  DISPLAY_CLOSED_EVENT,
+  type Display,
+  type DisplayClosed,
   type HostSnapshot,
   type RoundSettings,
 } from '@blindspot/shared';
-import { io } from 'socket.io-client';
+import { networkInterfaces } from 'node:os';
+import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
 import { startTestServer, type TestDisplay, type TestServer } from '../support/test-server.js';
@@ -32,6 +36,20 @@ function send(display: TestDisplay<'host'>, command: Command): Promise<CommandAc
 
 const loadedParty = (snapshot: HostSnapshot) => snapshot.playlist?.status === 'loaded';
 
+/** Resolves with why the server closed `socket`, once it has disconnected it. */
+function closedBy(socket: Socket): Promise<{ closed: DisplayClosed; reason: string }> {
+  return new Promise((resolve) => {
+    let closed: DisplayClosed;
+    socket.on(DISPLAY_CLOSED_EVENT, (event: DisplayClosed) => (closed = event));
+    socket.on('disconnect', (reason) => resolve({ closed, reason }));
+  });
+}
+
+/** An address of this machine on its network, as a phone on the LAN would reach it. */
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((address) => address?.family === 'IPv4' && !address.internal)?.address;
+
 describe('the Session gateway', () => {
   let server: TestServer;
 
@@ -42,6 +60,14 @@ describe('the Session gateway', () => {
   afterEach(async () => {
     await server.close();
   });
+
+  /** Connects as `display` through the LAN address, as a phone would. */
+  const connectFromLan = (display: Display) =>
+    io(`http://${lanAddress}:${new URL(server.baseUrl).port}`, {
+      auth: { display },
+      transports: ['websocket'],
+      forceNew: true,
+    });
 
   it('sends the Host Console a snapshot of the Session in Setup on connect', async () => {
     const { snapshots } = await server.connect('host');
@@ -74,6 +100,91 @@ describe('the Session gateway', () => {
 
     expect(socket.connected).toBe(false);
     socket.close();
+  });
+
+  it.each(['host', 'board'] as const)(
+    'lets a new %s connection take over: the old one is told so and closed',
+    async (display) => {
+      const old = await server.connect(display);
+      const closed = closedBy(old.socket);
+
+      const taker = await server.connect(display);
+
+      expect(await closed).toEqual({
+        closed: { reason: 'takenOver' },
+        reason: 'io server disconnect',
+      });
+      expect(taker.socket.connected).toBe(true);
+    },
+  );
+
+  it('sends snapshots only to the Board that took over', async () => {
+    const host = await server.connect('host');
+    const old = await server.connect('board');
+    const taker = await server.connect('board');
+
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+    await host.snapshotWhere(loadedParty);
+    await send(host, { type: 'startSession' });
+
+    expect((await taker.snapshotWhere(({ phase }) => phase === 'joining')).phase).toBe('joining');
+    expect(old.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
+  });
+
+  it('keeps every Player Controller connected when another one connects', async () => {
+    const first = await server.connect('play');
+
+    await server.connect('play');
+
+    expect(first.socket.connected).toBe(true);
+  });
+
+  it.skipIf(!lanAddress).each(['host', 'board'] as const)(
+    'refuses a %s connection from an address other than the laptop itself',
+    async (display) => {
+      const socket = connectFromLan(display);
+
+      expect(await closedBy(socket)).toEqual({
+        closed: { reason: 'notLoopback' },
+        reason: 'io server disconnect',
+      });
+      socket.close();
+    },
+  );
+
+  it.skipIf(!lanAddress)(
+    'keeps the Host Console connected when a display from the LAN is refused',
+    async () => {
+      const host = await server.connect('host');
+      const socket = connectFromLan('host');
+
+      await closedBy(socket);
+
+      expect(host.socket.connected).toBe(true);
+      socket.close();
+    },
+  );
+
+  it.skipIf(!lanAddress)('lets a Player Controller connect from the LAN', async () => {
+    const socket = connectFromLan('play');
+
+    await new Promise((resolve) => socket.once('snapshot', resolve));
+
+    expect(socket.connected).toBe(true);
+    socket.close();
+  });
+
+  it('refuses commands from any display but the Host Console', async () => {
+    const player = await server.connect('play');
+    const board = await server.connect('board');
+
+    for (const display of [player, board]) {
+      const ack: CommandAck = await display.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'listPlaylists',
+      });
+      expect(ack).toEqual({ ok: false, error: 'Only the Host Console can send commands.' });
+    }
+    expect(board.snapshots).toHaveLength(1);
   });
 
   it('lists the music source Playlists for the Host Console', async () => {
@@ -162,10 +273,11 @@ describe('the Session gateway', () => {
     await host.snapshotWhere(loadedParty);
     await send(host, { type: 'startSession' });
     const board = await server.connect('board');
+    const next = board.nextSnapshot();
 
     await send(host, { type: 'backToSetup' });
 
-    expect((await board.nextSnapshot()).phase).toBe('setup');
+    expect((await next).phase).toBe('setup');
   });
 
   it('applies the Round settings the Host sets', async () => {

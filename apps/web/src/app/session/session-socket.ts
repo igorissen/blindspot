@@ -1,8 +1,12 @@
 import {
   COMMAND_EVENT,
   type Command,
+  DISPLAY_CLOSED_EVENT,
   type DisplayAuth,
   type Display,
+  type DisplayClosed,
+  isLaptopDisplay,
+  type LaptopDisplay,
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
@@ -12,6 +16,7 @@ import { io } from 'socket.io-client';
 /** The part of a Socket.IO client socket the displays use. */
 export interface SessionSocket {
   on(event: typeof SNAPSHOT_EVENT, listener: (snapshot: never) => void): void;
+  on(event: typeof DISPLAY_CLOSED_EVENT, listener: (closed: DisplayClosed) => void): void;
   emit(event: typeof COMMAND_EVENT, command: Command): void;
   disconnect(): void;
 }
@@ -29,17 +34,34 @@ export interface SessionConnection<D extends Display> {
   snapshot: Signal<SnapshotFor[D] | undefined>;
   /** Sends a command to the Session. The server answers with a new snapshot if it changed anything. */
   send(command: Command): void;
+  /**
+   * What the page shows instead of the Session once the server has closed this Host Console or Board,
+   * or `undefined` while it is open. A closed display does not reconnect on its own.
+   */
+  closedMessage: Signal<string | undefined>;
+}
+
+const DISPLAY_NAMES: Record<LaptopDisplay, string> = { host: 'Host Console', board: 'Board' };
+
+function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): string {
+  if (reason === 'takenOver') return 'Opened in another tab';
+  return `The ${DISPLAY_NAMES[display]} opens only on the laptop running Blindspot, at 127.0.0.1.`;
 }
 
 /** Connects the calling page to the Session as `display`. The connection closes with the page. */
 export function injectSession<D extends Display>(display: D): SessionConnection<D> {
   const socket = inject(SESSION_SOCKET_FACTORY)({ display });
   const snapshot = signal<SnapshotFor[D] | undefined>(undefined);
+  const closed = signal<string | undefined>(undefined);
   socket.on(SNAPSHOT_EVENT, (next: SnapshotFor[D]) => snapshot.set(next));
+  if (isLaptopDisplay(display)) {
+    socket.on(DISPLAY_CLOSED_EVENT, (event) => closed.set(closedMessage(display, event)));
+  }
   inject(DestroyRef).onDestroy(() => socket.disconnect());
   return {
     snapshot: snapshot.asReadonly(),
     send: (command) => socket.emit(COMMAND_EVENT, command),
+    closedMessage: closed.asReadonly(),
   };
 }
 

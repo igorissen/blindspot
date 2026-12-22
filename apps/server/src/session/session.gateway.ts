@@ -1,16 +1,22 @@
 import {
   COMMAND_EVENT,
   type CommandAck,
+  DISPLAY_CLOSED_EVENT,
   DISPLAYS,
   type Display,
+  type DisplayClosed,
+  isLaptopDisplay,
+  type LaptopDisplay,
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
 import { CommandSchema, DisplayAuthSchema } from '@blindspot/shared/server';
 import { Inject, Logger } from '@nestjs/common';
 import {
+  ConnectedSocket,
   MessageBody,
   type OnGatewayConnection,
+  type OnGatewayDisconnect,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -21,13 +27,16 @@ import { stackOf } from '../errors.js';
 import { MUSIC_SOURCE, type MusicSource } from '../music/music-source.js';
 import type { SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
+import { isLoopback } from './loopback.js';
 import { SessionStore } from './session.store.js';
 
 /** Takes commands from the displays and pushes each one its role's snapshot after every change. */
 @WebSocketGateway()
-export class SessionGateway implements OnGatewayConnection {
+export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() private readonly server!: Server;
   private readonly logger = new Logger('Session');
+  /** The one connected Host Console and the one connected Board: a new connection takes over. */
+  private readonly laptopSockets = new Map<LaptopDisplay, Socket>();
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
@@ -73,6 +82,7 @@ export class SessionGateway implements OnGatewayConnection {
         return;
       }
       const { display } = auth.output;
+      if (isLaptopDisplay(display) && !this.admitLaptopDisplay(display, socket)) return;
       void socket.join(display);
       socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display));
     } catch (error) {
@@ -80,8 +90,32 @@ export class SessionGateway implements OnGatewayConnection {
     }
   }
 
+  handleDisconnect(socket: Socket): void {
+    for (const [display, current] of this.laptopSockets) {
+      if (current === socket) this.laptopSockets.delete(display);
+    }
+  }
+
+  /**
+   * Makes `socket` the one Host Console or Board, closing the tab it replaces.
+   * Refuses it, and returns false, unless it comes from the laptop itself (ADR 0003).
+   */
+  private admitLaptopDisplay(display: LaptopDisplay, socket: Socket): boolean {
+    if (!isLoopback(socket.handshake.address)) {
+      closeDisplay(socket, { reason: 'notLoopback' });
+      return false;
+    }
+    const replaced = this.laptopSockets.get(display);
+    this.laptopSockets.set(display, socket);
+    if (replaced) closeDisplay(replaced, { reason: 'takenOver' });
+    return true;
+  }
+
   @SubscribeMessage(COMMAND_EVENT)
-  handleCommand(@MessageBody() body: unknown): CommandAck {
+  handleCommand(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown): CommandAck {
+    if (socket !== this.laptopSockets.get('host')) {
+      return { ok: false, error: 'Only the Host Console can send commands.' };
+    }
     const command = v.safeParse(CommandSchema, body);
     if (!command.success) {
       return { ok: false, error: `Invalid command: ${v.summarize(command.issues)}` };
@@ -118,4 +152,10 @@ export class SessionGateway implements OnGatewayConnection {
   private emitSnapshot(display: Display): void {
     this.server.to(display).emit(SNAPSHOT_EVENT, this.snapshotFor(display));
   }
+}
+
+/** Tells a display why it is being closed, then disconnects it, so it does not reconnect on its own. */
+function closeDisplay(socket: Socket, closed: DisplayClosed): void {
+  socket.emit(DISPLAY_CLOSED_EVENT, closed);
+  socket.disconnect(true);
 }
