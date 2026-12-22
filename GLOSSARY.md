@@ -11,7 +11,7 @@ The person who creates, configures and runs a **Session**. The Host is not a **P
 _Avoid_: Admin, game master, DJ
 
 **Player**:
-A person who joins a **Session** from a **Player Controller** and submits guesses.
+A person who joins a **Session** from a **Player Controller** and submits **Guesses**.
 _Avoid_: User, participant, contestant
 
 ### Displays
@@ -21,11 +21,11 @@ The private display the **Host** uses to create, configure and run a **Session**
 _Avoid_: Admin panel, dashboard
 
 **Board**:
-The shared public display everyone in the room watches, typically a TV. It never shows an answer before its reveal.
+The shared public display everyone in the room watches, typically a TV. It never shows an answer before its **Reveal**.
 _Avoid_: Ditto board, dashboard, scoreboard, display board
 
 **Player Controller**:
-The display on a **Player**'s own phone, used to join a **Session** and submit guesses.
+The display on a **Player**'s own phone, used to join a **Session** and submit **Guesses**.
 _Avoid_: Client, remote, buzzer
 
 ### Play
@@ -39,5 +39,13 @@ The tracks the **Host** picks for a **Session**, each played in one **Round**.
 _Avoid_: Music source, tracklist, library
 
 **Round**:
-One track from the **Playlist** played to the **Players**, who then guess it. A **Session** has one Round per track in its **Playlist**.
+One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. A **Session** has one Round per track in its **Playlist**.
 _Avoid_: Turn, question, song
+
+**Guess**:
+What a **Player** submits for one field of a **Round**, either the track's title or its artist. It is locked once submitted, and a Player may pass instead. It is judged only at the **Reveal**.
+_Avoid_: Answer, response, attempt
+
+**Reveal**:
+The end of a **Round**, when the track and every **Player**'s **Guesses** are shown and scored.
+_Avoid_: Result, solution
