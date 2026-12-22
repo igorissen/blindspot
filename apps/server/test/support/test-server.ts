@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { io, type Socket } from 'socket.io-client';
 import { AppModule } from '../../src/app.module.js';
+import { FakeMusicSource } from '../../src/music/fake-music-source.js';
+import { MUSIC_SOURCE } from '../../src/music/music-source.js';
 import { CLOCK } from '../../src/session/clock.js';
 import { FakeClock } from './fake-clock.js';
 
@@ -24,6 +26,7 @@ export class RecordingLogger implements LoggerService {
 export interface TestServer {
   app: INestApplication;
   clock: FakeClock;
+  music: FakeMusicSource;
   logger: RecordingLogger;
   baseUrl: string;
   /** Connects a real Socket.IO client as `display` and resolves once it has its first snapshot. */
@@ -37,16 +40,29 @@ export interface TestDisplay<D extends Display> {
   snapshots: SnapshotFor[D][];
   /** Resolves with the next snapshot this display receives. */
   nextSnapshot(): Promise<SnapshotFor[D]>;
+  /** Resolves with the first snapshot, received so far or later, that `matches`. */
+  snapshotWhere(matches: (snapshot: SnapshotFor[D]) => boolean): Promise<SnapshotFor[D]>;
 }
 
-/** Boots the real Nest app on a random port with a fake Clock, which also schedules (#24). */
-export async function startTestServer(): Promise<TestServer> {
+export interface TestServerOptions {
+  /** The music source the app runs with: the fake with its demo Playlists when left out. */
+  music?: FakeMusicSource;
+}
+
+/** Boots the real Nest app on a random port with a fake Clock, which also schedules, and a fake music source (#24). */
+export async function startTestServer({
+  music = new FakeMusicSource(),
+}: TestServerOptions = {}): Promise<TestServer> {
   const clientDir = await mkdtemp(join(tmpdir(), 'blindspot-client-'));
   const clock = new FakeClock();
   const logger = new RecordingLogger();
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule.forRoot({ clientDir })] })
+  const moduleRef = await Test.createTestingModule({
+    imports: [AppModule.forRoot({ clientDir, musicSource: 'fake' })],
+  })
     .overrideProvider(CLOCK)
     .useValue(clock)
+    .overrideProvider(MUSIC_SOURCE)
+    .useValue(music)
     .compile();
   const app = moduleRef.createNestApplication({ logger });
   await app.listen(0);
@@ -57,6 +73,7 @@ export async function startTestServer(): Promise<TestServer> {
   return {
     app,
     clock,
+    music,
     logger,
     baseUrl,
     async connect<D extends Display>(display: D) {
@@ -84,9 +101,16 @@ function recordSnapshots<D extends Display>(socket: Socket): TestDisplay<D> {
     waiting = [];
     for (const resolve of resolvers) resolve(snapshot);
   });
+  const nextSnapshot = () => new Promise<SnapshotFor[D]>((resolve) => waiting.push(resolve));
   return {
     socket,
     snapshots,
-    nextSnapshot: () => new Promise((resolve) => waiting.push(resolve)),
+    nextSnapshot,
+    async snapshotWhere(matches) {
+      for (let checked = 0; ; checked++) {
+        if (checked === snapshots.length) await nextSnapshot();
+        if (matches(snapshots[checked])) return snapshots[checked];
+      }
+    },
   };
 }

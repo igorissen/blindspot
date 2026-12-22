@@ -1,20 +1,51 @@
-import { COMMAND_EVENT, type CommandAck, DISPLAYS } from '@blindspot/shared';
+import { COMMAND_EVENT, type Command, type CommandAck, type HostSnapshot } from '@blindspot/shared';
 import { io } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { startTestServer, type TestServer } from '../support/test-server.js';
+import { FakeMusicSource } from '../../src/music/fake-music-source.js';
+import { startTestServer, type TestDisplay, type TestServer } from '../support/test-server.js';
+
+/** Two playable tracks, an episode and an unplayable track. */
+const music = () =>
+  new FakeMusicSource([
+    {
+      id: 'party',
+      name: 'Party',
+      items: [
+        { kind: 'track', id: 'p1', title: 'One', artists: ['A'] },
+        { kind: 'episode', id: 'p2', title: 'A podcast' },
+        { kind: 'track', id: 'p3', title: 'Three', artists: ['B'], playable: false },
+        { kind: 'track', id: 'p4', title: 'Four', artists: ['C'] },
+      ],
+    },
+    { id: 'chill', name: 'Chill', items: [{ kind: 'localFile', id: 'c1', title: 'Demo' }] },
+  ]);
+
+function send(display: TestDisplay<'host'>, command: Command): Promise<CommandAck> {
+  return display.socket.emitWithAck(COMMAND_EVENT, command);
+}
+
+const loadedParty = (snapshot: HostSnapshot) => snapshot.playlist?.status === 'loaded';
 
 describe('the Session gateway', () => {
   let server: TestServer;
 
   beforeEach(async () => {
-    server = await startTestServer();
+    server = await startTestServer({ music: music() });
   });
 
   afterEach(async () => {
     await server.close();
   });
 
-  it.each(DISPLAYS)(
+  it('sends the Host Console a snapshot of the Session in Setup on connect', async () => {
+    const { snapshots } = await server.connect('host');
+
+    expect(snapshots).toEqual([
+      { phase: 'setup', serverNow: server.clock.now(), playlists: null, playlist: null },
+    ]);
+  });
+
+  it.each(['board', 'play'] as const)(
     'sends the %s display a snapshot of the Session in Setup on connect',
     async (display) => {
       const { snapshots } = await server.connect(display);
@@ -32,21 +63,94 @@ describe('the Session gateway', () => {
     socket.close();
   });
 
-  it('pushes every display the new phase after a command changes the Session', async () => {
+  it('lists the music source Playlists for the Host Console', async () => {
     const host = await server.connect('host');
+
+    expect(await send(host, { type: 'listPlaylists' })).toEqual({ ok: true });
+
+    const listed = await host.snapshotWhere(({ playlists }) => playlists?.status === 'listed');
+    expect(listed.playlists).toEqual({
+      status: 'listed',
+      playlists: [
+        { id: 'party', name: 'Party', itemCount: 4 },
+        { id: 'chill', name: 'Chill', itemCount: 1 },
+      ],
+    });
+  });
+
+  it('shows the Host Console how many tracks of the picked Playlist loaded and how many were skipped', async () => {
+    const host = await server.connect('host');
+
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+
+    expect((await host.snapshotWhere(loadedParty)).playlist).toEqual({
+      status: 'loaded',
+      id: 'party',
+      name: 'Party',
+      loadedCount: 2,
+      skippedCount: 2,
+    });
+  });
+
+  it('reports a Playlist the music source failed to load, and logs why', async () => {
+    const host = await server.connect('host');
+    server.music.failNext('loadPlaylist', new Error('Spotify is down'));
+
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+
+    const failed = await host.snapshotWhere(({ playlist }) => playlist?.status === 'failed');
+    expect(failed.playlist).toEqual({
+      status: 'failed',
+      id: 'party',
+      error: 'Could not load this Playlist.',
+    });
+    expect(server.logger.errors).toEqual([expect.stringContaining('Spotify is down')]);
+  });
+
+  it('starts the Session: every display moves to Joining, and only the Host Console sees the Playlist', async () => {
+    const host = await server.connect('host');
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+    await host.snapshotWhere(loadedParty);
     const board = await server.connect('board');
     const player = await server.connect('play');
     server.clock.advance(5_000);
     const next = [host, board, player].map((display) => display.nextSnapshot());
 
-    const ack: CommandAck = await host.socket.emitWithAck(COMMAND_EVENT, { type: 'startSession' });
+    const ack = await send(host, { type: 'startSession' });
 
     expect(ack).toEqual({ ok: true });
+    const serverNow = server.clock.now();
     expect(await Promise.all(next)).toEqual([
-      { phase: 'joining', serverNow: server.clock.now() },
-      { phase: 'joining', serverNow: server.clock.now() },
-      { phase: 'joining', serverNow: server.clock.now() },
+      {
+        phase: 'joining',
+        serverNow,
+        playlists: null,
+        playlist: { status: 'loaded', id: 'party', name: 'Party', loadedCount: 2, skippedCount: 2 },
+      },
+      { phase: 'joining', serverNow },
+      { phase: 'joining', serverNow },
     ]);
+  });
+
+  it('keeps the Session in Setup when the Host starts it before picking a Playlist', async () => {
+    const host = await server.connect('host');
+
+    await send(host, { type: 'startSession' });
+
+    const board = await server.connect('board');
+    expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
+  });
+
+  it('goes back to Setup from Joining', async () => {
+    const host = await server.connect('host');
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+    await host.snapshotWhere(loadedParty);
+    await send(host, { type: 'startSession' });
+    const board = await server.connect('board');
+
+    await send(host, { type: 'backToSetup' });
+
+    expect((await board.nextSnapshot()).phase).toBe('setup');
   });
 
   it.each([

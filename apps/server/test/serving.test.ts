@@ -19,7 +19,7 @@ describe('the server serves the client app', () => {
     await writeFile(join(clientDir, 'index.html'), INDEX_HTML);
     await writeFile(join(clientDir, 'main-ABC123.js'), 'console.log("main");');
 
-    app = await startServer({ port: 0, clientDir });
+    app = await startServer({ port: 0, clientDir, musicSource: 'fake' });
     const { port } = app.getHttpServer().address() as AddressInfo;
     baseUrl = `http://127.0.0.1:${port}`;
   });

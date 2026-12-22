@@ -1,10 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EffectRunner } from '../../src/session/effect-runner.js';
+import { EffectRunner, type EffectHandlers } from '../../src/session/effect-runner.js';
+
+/** Handlers that do nothing, except those a test passes in. */
+function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
+  return { broadcast: vi.fn(), listPlaylists: vi.fn(), loadPlaylist: vi.fn(), ...overrides };
+}
 
 describe('the effect runner', () => {
   it('carries out each effect with its handler', () => {
     const broadcast = vi.fn();
-    const runner = new EffectRunner({ broadcast }, { error: vi.fn() });
+    const runner = new EffectRunner(handlers({ broadcast }), { error: vi.fn() });
 
     runner.run([{ type: 'broadcast' }, { type: 'broadcast' }]);
 
@@ -17,7 +22,7 @@ describe('the effect runner', () => {
       throw failure;
     });
     const error = vi.fn();
-    const runner = new EffectRunner({ broadcast }, { error });
+    const runner = new EffectRunner(handlers({ broadcast }), { error });
 
     runner.run([{ type: 'broadcast' }, { type: 'broadcast' }]);
 

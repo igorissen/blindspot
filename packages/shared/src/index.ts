@@ -24,7 +24,36 @@ interface SnapshotBase {
   serverNow: number;
 }
 
-export type HostSnapshot = SnapshotBase;
+/** A Playlist the Host can pick, as the music source lists it. */
+export interface PlaylistSummary {
+  id: string;
+  name: string;
+  /** Every item in the Playlist, including those a load would skip. */
+  itemCount: number;
+}
+
+/** The Playlists offered on the Host Console Setup screen, once the Host Console has asked for them. */
+export type PlaylistList =
+  | { status: 'loading' }
+  | { status: 'listed'; playlists: PlaylistSummary[] }
+  | { status: 'failed'; error: string };
+
+/**
+ * The Playlist the Host picked. Once loaded it shows how many tracks the
+ * Session can play and how many were skipped (unplayable tracks, episodes,
+ * local files). It is locked from *Start Session* until *Back to Setup*.
+ */
+export type PlaylistPick =
+  | { status: 'loading'; id: string }
+  | { status: 'loaded'; id: string; name: string; loadedCount: number; skippedCount: number }
+  | { status: 'failed'; id: string; error: string };
+
+export interface HostSnapshot extends SnapshotBase {
+  /** `null` until the Host Console asks for the Playlists. */
+  playlists: PlaylistList | null;
+  playlist: PlaylistPick | null;
+}
+
 export type BoardSnapshot = SnapshotBase;
 export type PlayerSnapshot = SnapshotBase;
 

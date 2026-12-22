@@ -10,4 +10,9 @@ export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
 });
 
-export const CommandSchema = v.variant('type', [v.object({ type: v.literal('startSession') })]);
+export const CommandSchema = v.variant('type', [
+  v.object({ type: v.literal('listPlaylists') }),
+  v.object({ type: v.literal('pickPlaylist'), playlistId: v.pipe(v.string(), v.nonEmpty()) }),
+  v.object({ type: v.literal('startSession') }),
+  v.object({ type: v.literal('backToSetup') }),
+]);

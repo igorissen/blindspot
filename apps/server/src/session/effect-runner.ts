@@ -21,7 +21,8 @@ export class EffectRunner {
   run(effects: readonly Effect[]): void {
     for (const effect of effects) {
       try {
-        this.handlers[effect.type](effect);
+        // TypeScript can't pair each effect with its own handler through the union, so widen once here.
+        (this.handlers[effect.type] as (effect: Effect) => void)(effect);
       } catch (error) {
         this.log.error(`The ${effect.type} effect failed`, stackOf(error));
       }

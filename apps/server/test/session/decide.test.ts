@@ -1,24 +1,270 @@
+import type { PlaylistSummary } from '@blindspot/shared';
 import { describe, expect, it } from 'vitest';
-import { decide, initialSession } from '../../src/session/core/session.js';
+import {
+  decide,
+  initialSession,
+  type SessionCommand,
+  type SessionState,
+} from '../../src/session/core/session.js';
+import { snapshotFor } from '../../src/session/core/snapshots.js';
+import type { LoadedPlaylist, PlaylistItem, Track } from '../../src/music/music-source.js';
+
+/** Runs commands in order from a fresh Session, one second apart. */
+function run(...commands: SessionCommand[]): SessionState {
+  return commands.reduce(
+    (state, command, index) => decide(state, command, 1_000 * (index + 1)).state,
+    initialSession(42),
+  );
+}
+
+const PLAYLISTS: PlaylistSummary[] = [
+  { id: 'party', name: 'Party', itemCount: 3 },
+  { id: 'chill', name: 'Chill', itemCount: 1 },
+];
+
+function track(id: string): Track {
+  return { id, title: `Song ${id}`, artists: ['Band'], durationMs: 200_000, coverUrl: null };
+}
+
+function playable(id: string): PlaylistItem {
+  return { kind: 'track', playable: true, track: track(id) };
+}
+
+/** Three playable tracks, then one of each kind of item a load skips. */
+const PARTY: LoadedPlaylist = {
+  id: 'party',
+  name: 'Party',
+  items: [
+    playable('t1'),
+    { kind: 'episode' },
+    playable('t2'),
+    { kind: 'track', playable: false, track: track('greyed') },
+    { kind: 'localFile' },
+    playable('t3'),
+  ],
+};
+
+/** Ten playable tracks, t1 to t10 in Playlist order. */
+const TEN: LoadedPlaylist = {
+  id: 'ten',
+  name: 'Ten',
+  items: Array.from({ length: 10 }, (_, index) => playable(`t${index + 1}`)),
+};
+const TEN_IDS = TEN.items.map((item) => (item.kind === 'track' ? item.track.id : ''));
+
+/** A Session in Setup with `playlist` picked and loaded. */
+function loaded(playlist: LoadedPlaylist, seed = 42): SessionState {
+  const commands: SessionCommand[] = [
+    { type: 'pickPlaylist', playlistId: playlist.id },
+    { type: 'playlistLoaded', playlist },
+  ];
+  return commands.reduce((state, command) => decide(state, command, 0).state, initialSession(seed));
+}
+
+const trackIds = (state: SessionState) => state.tracks.map(({ id }) => id);
+
+function hostPlaylist(state: SessionState) {
+  return snapshotFor(state, 'host', 0).playlist;
+}
 
 describe('decide', () => {
   it('starts a Session in Setup', () => {
-    expect(initialSession().phase).toBe('setup');
+    expect(initialSession(42).phase).toBe('setup');
   });
 
-  it('moves from Setup to Joining on startSession and broadcasts the change', () => {
-    const { state, effects } = decide(initialSession(), { type: 'startSession' }, 1_000);
+  describe('listing Playlists', () => {
+    it('asks the music source for the Playlists when the Host Console wants them', () => {
+      const { state, effects } = decide(initialSession(42), { type: 'listPlaylists' }, 1_000);
 
-    expect(state.phase).toBe('joining');
-    expect(effects).toEqual([{ type: 'broadcast' }]);
+      expect(state.playlists).toEqual({ status: 'loading' });
+      expect(effects).toEqual([{ type: 'listPlaylists' }, { type: 'broadcast' }]);
+    });
+
+    it('offers the Playlists once the music source has listed them', () => {
+      const listing = run({ type: 'listPlaylists' });
+
+      const { state, effects } = decide(
+        listing,
+        { type: 'playlistsListed', playlists: PLAYLISTS },
+        2_000,
+      );
+
+      expect(state.playlists).toEqual({ status: 'listed', playlists: PLAYLISTS });
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+    });
+
+    it('reports a listing that failed', () => {
+      const state = run(
+        { type: 'listPlaylists' },
+        { type: 'playlistsListFailed', error: 'Could not list your Playlists.' },
+      );
+
+      expect(state.playlists).toEqual({
+        status: 'failed',
+        error: 'Could not list your Playlists.',
+      });
+    });
   });
 
-  it('ignores startSession once the Session has started', () => {
-    const joining = decide(initialSession(), { type: 'startSession' }, 1_000).state;
+  describe('picking a Playlist', () => {
+    it('loads the Playlist the Host picks', () => {
+      const { state, effects } = decide(
+        initialSession(42),
+        { type: 'pickPlaylist', playlistId: 'party' },
+        1_000,
+      );
 
-    const { state, effects } = decide(joining, { type: 'startSession' }, 2_000);
+      expect(hostPlaylist(state)).toEqual({ status: 'loading', id: 'party' });
+      expect(effects).toEqual([
+        { type: 'loadPlaylist', playlistId: 'party' },
+        { type: 'broadcast' },
+      ]);
+    });
 
-    expect(state).toEqual(joining);
-    expect(effects).toEqual([]);
+    it('keeps the playable tracks and counts the unplayable tracks, episodes and local files it skips', () => {
+      const state = run(
+        { type: 'pickPlaylist', playlistId: 'party' },
+        { type: 'playlistLoaded', playlist: PARTY },
+      );
+
+      expect(hostPlaylist(state)).toEqual({
+        status: 'loaded',
+        id: 'party',
+        name: 'Party',
+        loadedCount: 3,
+        skippedCount: 3,
+      });
+    });
+
+    it('reports a Playlist that failed to load', () => {
+      const state = run(
+        { type: 'pickPlaylist', playlistId: 'party' },
+        { type: 'playlistLoadFailed', playlistId: 'party', error: 'Could not load this Playlist.' },
+      );
+
+      expect(hostPlaylist(state)).toEqual({
+        status: 'failed',
+        id: 'party',
+        error: 'Could not load this Playlist.',
+      });
+    });
+
+    it('ignores a load that finishes after the Host picked another Playlist', () => {
+      const state = run(
+        { type: 'pickPlaylist', playlistId: 'party' },
+        { type: 'pickPlaylist', playlistId: 'chill' },
+        { type: 'playlistLoaded', playlist: PARTY },
+        { type: 'playlistLoadFailed', playlistId: 'party', error: 'Too late.' },
+      );
+
+      expect(hostPlaylist(state)).toEqual({ status: 'loading', id: 'chill' });
+    });
+  });
+
+  describe('starting the Session', () => {
+    it('moves from Setup to Joining and broadcasts the change', () => {
+      const { state, effects } = decide(loaded(TEN), { type: 'startSession' }, 1_000);
+
+      expect(state.phase).toBe('joining');
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+    });
+
+    it('snapshots the Playlist tracks in a shuffled order', () => {
+      const { state } = decide(loaded(TEN), { type: 'startSession' }, 1_000);
+
+      expect(trackIds(state)).not.toEqual(TEN_IDS);
+      expect([...trackIds(state)].sort()).toEqual([...TEN_IDS].sort());
+    });
+
+    it('shuffles the same way for the same seed and differently for another', () => {
+      const start = (seed: number) =>
+        trackIds(decide(loaded(TEN, seed), { type: 'startSession' }, 1_000).state);
+
+      expect(start(7)).toEqual(start(7));
+      expect(start(7)).not.toEqual(start(8));
+    });
+
+    it('locks the Playlist: picking another one in Joining changes nothing', () => {
+      const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+
+      const { state, effects } = decide(
+        joining,
+        { type: 'pickPlaylist', playlistId: 'party' },
+        2_000,
+      );
+
+      expect(state).toEqual(joining);
+      expect(effects).toEqual([]);
+    });
+
+    it.each<[string, SessionState]>([
+      ['no Playlist is picked', initialSession(42)],
+      ['the Playlist is still loading', run({ type: 'pickPlaylist', playlistId: 'ten' })],
+      [
+        'the Playlist failed to load',
+        run(
+          { type: 'pickPlaylist', playlistId: 'ten' },
+          { type: 'playlistLoadFailed', playlistId: 'ten', error: 'Gone.' },
+        ),
+      ],
+      [
+        'the Playlist has no playable track',
+        loaded({ id: 'empty', name: 'Empty', items: [{ kind: 'episode' }] }),
+      ],
+    ])('stays in Setup when %s', (_, setup) => {
+      const { state, effects } = decide(setup, { type: 'startSession' }, 1_000);
+
+      expect(state).toEqual(setup);
+      expect(effects).toEqual([]);
+    });
+
+    it('ignores startSession once the Session has started', () => {
+      const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+
+      const { state, effects } = decide(joining, { type: 'startSession' }, 2_000);
+
+      expect(state).toEqual(joining);
+      expect(effects).toEqual([]);
+    });
+  });
+
+  describe('going back to Setup', () => {
+    const joining = () => decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+
+    it('returns from Joining to Setup with the Playlist still picked, and broadcasts the change', () => {
+      const { state, effects } = decide(joining(), { type: 'backToSetup' }, 2_000);
+
+      expect(state.phase).toBe('setup');
+      expect(state.tracks).toEqual([]);
+      expect(hostPlaylist(state)).toMatchObject({ status: 'loaded', id: 'ten', loadedCount: 10 });
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+    });
+
+    it('unlocks the Playlist, so the Host can pick another one', () => {
+      const setup = decide(joining(), { type: 'backToSetup' }, 2_000).state;
+
+      const { state } = decide(setup, { type: 'pickPlaylist', playlistId: 'party' }, 3_000);
+
+      expect(hostPlaylist(state)).toEqual({ status: 'loading', id: 'party' });
+    });
+
+    it('shuffles again on the next Start Session', () => {
+      const first = joining();
+      const setup = decide(first, { type: 'backToSetup' }, 2_000).state;
+
+      const second = decide(setup, { type: 'startSession' }, 3_000).state;
+
+      expect(second.phase).toBe('joining');
+      expect(trackIds(second)).not.toEqual(trackIds(first));
+    });
+
+    it('ignores backToSetup in Setup', () => {
+      const setup = loaded(TEN);
+
+      const { state, effects } = decide(setup, { type: 'backToSetup' }, 1_000);
+
+      expect(state).toEqual(setup);
+      expect(effects).toEqual([]);
+    });
   });
 });
