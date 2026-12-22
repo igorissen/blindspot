@@ -1,9 +1,14 @@
 import { COMMAND_EVENT, type Command, type CommandAck, type HostSnapshot } from '@blindspot/shared';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FakeSpotifyFetch, SPOTIFY_TOKEN_URL } from '../../support/fake-spotify-fetch.js';
+import {
+  FakeSpotifyFetch,
+  FRIDAY_NIGHT_CLASSICS,
+  SPOTIFY_TOKEN_URL,
+  WEB_API,
+} from '../../support/fake-spotify-fetch.js';
 import { startTestServer, type TestDisplay, type TestServer } from '../../support/test-server.js';
 
-const FRIDAY = '3cEYpjA9oz9GiPac4AsH4n';
+const FRIDAY = FRIDAY_NIGHT_CLASSICS;
 
 describe('picking a Spotify Playlist on the Host Console', () => {
   let spotify: FakeSpotifyFetch;
@@ -29,8 +34,10 @@ describe('picking a Spotify Playlist on the Host Console', () => {
 
   it('lists the Host’s Playlists, with the one Spotify owns greyed out', async () => {
     spotify
-      .respond('https://api.spotify.com/v1/me/playlists?limit=50', 'me-playlists')
-      .respond('https://api.spotify.com/v1/me/playlists?offset=50&limit=50', 'me-playlists-page-2');
+
+      .respond(WEB_API.myPlaylists, 'me-playlists')
+
+      .respond(WEB_API.myPlaylistsPage2, 'me-playlists-page-2');
 
     await send({ type: 'listPlaylists' });
 
@@ -47,18 +54,12 @@ describe('picking a Spotify Playlist on the Host Console', () => {
 
   it('loads a pasted Playlist link and shows how many tracks loaded and how many were skipped', async () => {
     spotify
-      .respond(
-        `https://api.spotify.com/v1/playlists/${FRIDAY}?fields=id,name,owner(id)`,
-        'playlist',
-      )
-      .respond(
-        `https://api.spotify.com/v1/playlists/${FRIDAY}/items?market=from_token&additional_types=episode&limit=50`,
-        'playlist-items',
-      )
-      .respond(
-        `https://api.spotify.com/v1/playlists/${FRIDAY}/items?offset=50&limit=50&market=from_token&additional_types=episode`,
-        'playlist-items-page-2',
-      );
+
+      .respond(WEB_API.playlist(FRIDAY), 'playlist')
+
+      .respond(WEB_API.items(FRIDAY), 'playlist-items')
+
+      .respond(WEB_API.itemsPage2(FRIDAY), 'playlist-items-page-2');
 
     const ack = await send({
       type: 'pickPlaylistLink',

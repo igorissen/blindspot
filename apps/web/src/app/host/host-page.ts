@@ -53,14 +53,16 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   }
                   @case ('listed') {
                     <ul>
-                      @for (playlist of listedPlaylists(); track playlist.id; let index = $index) {
+                      @for (playlist of listedPlaylists(); track playlist.id) {
                         <li>
                           <button
                             type="button"
                             [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
                             [disabled]="playlist.unavailableReason !== null"
                             [attr.aria-describedby]="
-                              playlist.unavailableReason === null ? null : 'unavailable-' + index
+                              playlist.unavailableReason === null
+                                ? null
+                                : 'unavailable-' + playlist.id
                             "
                             (click)="pickPlaylist(playlist.id)"
                           >
@@ -70,7 +72,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                             }
                           </button>
                           @if (playlist.unavailableReason; as reason) {
-                            <p [id]="'unavailable-' + index">{{ reason }}</p>
+                            <p [id]="'unavailable-' + playlist.id">{{ reason }}</p>
                           }
                         </li>
                       }

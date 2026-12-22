@@ -71,3 +71,18 @@ export class FakeSpotifyFetch {
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8' };
 
 export const SPOTIFY_TOKEN_URL = 'https://accounts.spotify.com/api/token';
+
+/** The Web API URLs the Spotify music source calls, for the Playlists in the fixtures. */
+export const WEB_API = {
+  myPlaylists: 'https://api.spotify.com/v1/me/playlists?limit=50',
+  myPlaylistsPage2: 'https://api.spotify.com/v1/me/playlists?offset=50&limit=50',
+  playlist: (id: string) => `https://api.spotify.com/v1/playlists/${id}?fields=id,name,owner(id)`,
+  items: (id: string) =>
+    `https://api.spotify.com/v1/playlists/${id}/items?market=from_token&additional_types=episode&limit=50`,
+  itemsPage2: (id: string) =>
+    `https://api.spotify.com/v1/playlists/${id}/items?offset=50&limit=50&market=from_token&additional_types=episode`,
+};
+
+/** The ids of the Playlists in the fixtures: one of the Host's own, and one Spotify owns. */
+export const FRIDAY_NIGHT_CLASSICS = '3cEYpjA9oz9GiPac4AsH4n';
+export const TODAYS_TOP_HITS = '37i9dQZF1DXcBWIGoYBM5M';

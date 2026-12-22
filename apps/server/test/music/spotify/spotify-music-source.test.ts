@@ -2,16 +2,22 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { MusicSourceError } from '../../../src/music/music-source.js';
 import { SpotifyAuth } from '../../../src/music/spotify/spotify-auth.js';
 import { SpotifyMusicSource } from '../../../src/music/spotify/spotify-music-source.js';
-import { FakeSpotifyFetch, SPOTIFY_TOKEN_URL } from '../../support/fake-spotify-fetch.js';
+import {
+  FakeSpotifyFetch,
+  FRIDAY_NIGHT_CLASSICS,
+  SPOTIFY_TOKEN_URL,
+  TODAYS_TOP_HITS,
+  WEB_API,
+} from '../../support/fake-spotify-fetch.js';
 import { TEST_SPOTIFY } from '../../support/test-server.js';
 
-const MY_PLAYLISTS = 'https://api.spotify.com/v1/me/playlists?limit=50';
-const MY_PLAYLISTS_PAGE_2 = 'https://api.spotify.com/v1/me/playlists?offset=50&limit=50';
-const FRIDAY = '3cEYpjA9oz9GiPac4AsH4n';
-const FRIDAY_PLAYLIST = `https://api.spotify.com/v1/playlists/${FRIDAY}?fields=id,name,owner(id)`;
-const FRIDAY_ITEMS = `https://api.spotify.com/v1/playlists/${FRIDAY}/items?market=from_token&additional_types=episode&limit=50`;
-const FRIDAY_ITEMS_PAGE_2 = `https://api.spotify.com/v1/playlists/${FRIDAY}/items?offset=50&limit=50&market=from_token&additional_types=episode`;
-const TOP_HITS = '37i9dQZF1DXcBWIGoYBM5M';
+const MY_PLAYLISTS = WEB_API.myPlaylists;
+const MY_PLAYLISTS_PAGE_2 = WEB_API.myPlaylistsPage2;
+const FRIDAY = FRIDAY_NIGHT_CLASSICS;
+const FRIDAY_PLAYLIST = WEB_API.playlist(FRIDAY);
+const FRIDAY_ITEMS = WEB_API.items(FRIDAY);
+const FRIDAY_ITEMS_PAGE_2 = WEB_API.itemsPage2(FRIDAY);
+const TOP_HITS = TODAYS_TOP_HITS;
 
 describe('the Spotify music source', () => {
   let spotify: FakeSpotifyFetch;
@@ -150,10 +156,7 @@ describe('the Spotify music source', () => {
     });
 
     it('refuses a Playlist Spotify owns before asking for its items, which Spotify won’t give', async () => {
-      spotify.respond(
-        `https://api.spotify.com/v1/playlists/${TOP_HITS}?fields=id,name,owner(id)`,
-        'playlist-spotify-owned',
-      );
+      spotify.respond(WEB_API.playlist(TOP_HITS), 'playlist-spotify-owned');
 
       const loading = music.loadPlaylist(`https://open.spotify.com/playlist/${TOP_HITS}`);
 

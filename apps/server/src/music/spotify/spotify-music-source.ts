@@ -9,8 +9,10 @@ import type { SpotifyAuth } from './spotify-auth.js';
 
 const API = 'https://api.spotify.com/v1';
 
-/** The account that owns Spotify's editorial and algorithmic Playlists. */
-const SPOTIFY_OWNER_ID = 'spotify';
+/** Whether Spotify's own account owns the Playlist, as it does its editorial and algorithmic ones. */
+function isSpotifyOwned(owner: { id: string }): boolean {
+  return owner.id === 'spotify';
+}
 
 const SPOTIFY_OWNED =
   'Spotify doesn’t let apps read its own Playlists: copy the tracks into one of yours.';
@@ -38,7 +40,7 @@ export class SpotifyMusicSource implements MusicSource {
       id,
       name,
       itemCount: items?.total ?? null,
-      unavailableReason: owner.id === SPOTIFY_OWNER_ID ? SPOTIFY_OWNED : null,
+      unavailableReason: isSpotifyOwned(owner) ? SPOTIFY_OWNED : null,
     }));
   }
 
@@ -55,7 +57,7 @@ export class SpotifyMusicSource implements MusicSource {
         ? new MusicSourceError(PLAYLIST_NOT_FOUND)
         : error;
     });
-    if (details.owner.id === SPOTIFY_OWNER_ID) throw new MusicSourceError(SPOTIFY_OWNED);
+    if (isSpotifyOwned(details.owner)) throw new MusicSourceError(SPOTIFY_OWNED);
     const items = await this.everyPage<SpotifyPlaylistItem>(
       `${API}/playlists/${playlistId}/items?market=from_token&additional_types=episode&limit=50`,
     );
@@ -162,18 +164,16 @@ interface Page<Item> {
   next: string | null;
 }
 
-interface SimplifiedPlaylist {
-  id: string;
-  name: string;
-  owner: { id: string };
-  /** `null` for a Playlist whose items the app can't read. */
-  items: { total: number } | null;
-}
-
+/** What `/playlists/{id}?fields=id,name,owner(id)` returns, and the part of each `/me/playlists` entry Blindspot reads. */
 interface PlaylistDetails {
   id: string;
   name: string;
   owner: { id: string };
+}
+
+interface SimplifiedPlaylist extends PlaylistDetails {
+  /** `null` for a Playlist whose items the app can't read. */
+  items: { total: number } | null;
 }
 
 /** One entry of `/playlists/{id}/items`. `item` is `null` once Spotify has removed it. */

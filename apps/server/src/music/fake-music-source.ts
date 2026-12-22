@@ -22,7 +22,7 @@ export interface FakePlaylist {
   id: string;
   name: string;
   items: FakeItem[];
-  /** Greys the Playlist out with this explanation, as Spotify's own Playlists are. */
+  /** Greys the Playlist out with this explanation, and makes loading it fail with it. */
   unavailableReason?: string;
 }
 
@@ -126,6 +126,6 @@ export const DEMO_PLAYLISTS: FakePlaylist[] = [
     id: 'demo-weekly-hits',
     name: 'Weekly Hits',
     items: [track('wh-1', 'Number One Again', 'The Charts')],
-    unavailableReason: 'Greyed out as Spotify’s own Playlists are: pick another one.',
+    unavailableReason: 'The fake music source can’t read this Playlist: pick another one.',
   },
 ];
