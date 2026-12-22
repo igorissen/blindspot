@@ -1,0 +1,108 @@
+import type { PlaylistSummary } from '@blindspot/shared';
+import type { LoadedPlaylist, MusicSource, PlaylistItem } from './music-source.js';
+
+/** One entry of a fake Playlist, written short: a track is playable and 3 minutes long unless it says otherwise. */
+export type FakeItem =
+  | {
+      kind: 'track';
+      id: string;
+      title: string;
+      artists: string[];
+      durationMs?: number;
+      playable?: boolean;
+    }
+  | { kind: 'episode' | 'localFile'; id: string; title: string };
+
+export interface FakePlaylist {
+  id: string;
+  name: string;
+  items: FakeItem[];
+}
+
+/**
+ * The in-memory music source behind `MUSIC_SOURCE=fake` and the tests: no
+ * Spotify, no sound. It records every `play` and `pause`, and a test can make
+ * its next call to a method fail.
+ */
+export class FakeMusicSource implements MusicSource {
+  readonly plays: { trackId: string; offsetMs: number }[] = [];
+  pauses = 0;
+  private readonly failures = new Map<keyof MusicSource, Error>();
+
+  constructor(private readonly playlists: FakePlaylist[] = DEMO_PLAYLISTS) {}
+
+  /** Makes the next call to `method` reject with `error`. */
+  failNext(method: keyof MusicSource, error = new Error(`The fake ${method} failed`)): void {
+    this.failures.set(method, error);
+  }
+
+  async listPlaylists(): Promise<PlaylistSummary[]> {
+    this.throwIfFailing('listPlaylists');
+    return this.playlists.map(({ id, name, items }) => ({ id, name, itemCount: items.length }));
+  }
+
+  async loadPlaylist(playlistId: string): Promise<LoadedPlaylist> {
+    this.throwIfFailing('loadPlaylist');
+    const playlist = this.playlists.find(({ id }) => id === playlistId);
+    if (!playlist) throw new Error(`The fake has no Playlist ${playlistId}`);
+    return { id: playlist.id, name: playlist.name, items: playlist.items.map(toPlaylistItem) };
+  }
+
+  async play(trackId: string, offsetMs: number): Promise<void> {
+    this.throwIfFailing('play');
+    this.plays.push({ trackId, offsetMs });
+  }
+
+  async pause(): Promise<void> {
+    this.throwIfFailing('pause');
+    this.pauses++;
+  }
+
+  private throwIfFailing(method: keyof MusicSource): void {
+    const error = this.failures.get(method);
+    if (!error) return;
+    this.failures.delete(method);
+    throw error;
+  }
+}
+
+function toPlaylistItem(item: FakeItem): PlaylistItem {
+  if (item.kind !== 'track') return { kind: item.kind };
+  const { id, title, artists, durationMs = 180_000, playable = true } = item;
+  return { kind: 'track', playable, track: { id, title, artists, durationMs, coverUrl: null } };
+}
+
+function track(id: string, title: string, ...artists: string[]): FakeItem {
+  return { kind: 'track', id, title, artists };
+}
+
+/** What `MUSIC_SOURCE=fake` offers: made-up tracks, with a few items for a load to skip. */
+export const DEMO_PLAYLISTS: FakePlaylist[] = [
+  {
+    id: 'demo-neon-nights',
+    name: 'Neon Nights',
+    items: [
+      track('nn-1', 'Midnight Arcade', 'The Pixel Hearts'),
+      track('nn-2', 'Glowstick Summer', 'Luna Vega', 'DJ Parallax'),
+      track('nn-3', 'Cassette Love', 'Synthwave Social Club'),
+      { kind: 'episode', id: 'nn-4', title: 'The Neon Podcast, Episode 12' },
+      track('nn-5', 'Satellite Heart', 'Orbit & The Moons'),
+      { kind: 'track', id: 'nn-6', title: 'Gone Grey', artists: ['Vanished'], playable: false },
+      track('nn-7', 'Laser Tag', 'Kid Voltage'),
+      { kind: 'localFile', id: 'nn-8', title: 'my-demo-final-v3.mp3' },
+      track('nn-9', 'Electric Avenue Parade', 'The Night Shift'),
+      track('nn-10', 'Disco Comet', 'Stellar Ray', 'Mira Bloom'),
+    ],
+  },
+  {
+    id: 'demo-sunday-coffee',
+    name: 'Sunday Coffee',
+    items: [
+      track('sc-1', 'Slow Pour', 'Maple & Oak'),
+      track('sc-2', 'Window Seat', 'Juniper Lane'),
+      track('sc-3', 'Crossword Morning', 'The Quiet Hours'),
+      track('sc-4', 'Oat Milk Blues', 'Harbor Lights', 'Penny Gale'),
+      track('sc-5', 'Second Cup', 'Ellis Moon'),
+    ],
+  },
+];

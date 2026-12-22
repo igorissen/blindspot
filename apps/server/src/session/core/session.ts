@@ -1,4 +1,12 @@
-import type { Command, Phase } from '@blindspot/shared';
+import type {
+  Command,
+  Phase,
+  PlaylistList,
+  PlaylistPick,
+  PlaylistSummary,
+} from '@blindspot/shared';
+import type { LoadedPlaylist, Track } from '../../music/music-source.js';
+import { shuffle } from './shuffle.js';
 
 /**
  * The Session core (ADR 0003): plain TypeScript with no clock, timers or I/O.
@@ -7,25 +15,109 @@ import type { Command, Phase } from '@blindspot/shared';
 
 export interface SessionState {
   phase: Phase;
+  playlists: PlaylistList | null;
+  /** The Playlist the Host picked in Setup, `null` until they pick one. */
+  playlist: PickedPlaylist | null;
+  /** The Session's tracks, snapshotted and shuffled from the Playlist at *Start Session*; empty in Setup. */
+  tracks: Track[];
+  /** Feeds the shuffle, so the core needs no randomness of its own. */
+  seed: number;
 }
 
-/** Push a fresh snapshot to every connected display. */
-export type Effect = { type: 'broadcast' };
+/** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
+export type PickedPlaylist =
+  | Exclude<PlaylistPick, { status: 'loaded' }>
+  | { status: 'loaded'; id: string; name: string; tracks: Track[]; skippedCount: number };
+
+/** What the adapters report back once an effect has finished: never sent by a display. */
+export type AdapterCommand =
+  | { type: 'playlistsListed'; playlists: PlaylistSummary[] }
+  | { type: 'playlistsListFailed'; error: string }
+  | { type: 'playlistLoaded'; playlist: LoadedPlaylist }
+  | { type: 'playlistLoadFailed'; playlistId: string; error: string };
+
+export type SessionCommand = Command | AdapterCommand;
+
+export type Effect =
+  /** Push a fresh snapshot to every connected display. */
+  | { type: 'broadcast' }
+  /** Ask the music source for the Playlists, then report back with `playlistsListed` or `playlistsListFailed`. */
+  | { type: 'listPlaylists' }
+  /** Load one Playlist from the music source, then report back with `playlistLoaded` or `playlistLoadFailed`. */
+  | { type: 'loadPlaylist'; playlistId: string };
 
 export interface Decision {
   state: SessionState;
   effects: Effect[];
 }
 
-export function initialSession(): SessionState {
-  return { phase: 'setup' };
+/** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
+export function initialSession(seed: number): SessionState {
+  return { phase: 'setup', playlists: null, playlist: null, tracks: [], seed };
 }
 
-export function decide(state: SessionState, command: Command, now: number): Decision {
+const BROADCAST: Effect = { type: 'broadcast' };
+
+export function decide(state: SessionState, command: SessionCommand, now: number): Decision {
   void now; // No rule needs the time yet: Round timing will.
   switch (command.type) {
-    case 'startSession':
+    case 'listPlaylists':
+      return {
+        state: { ...state, playlists: { status: 'loading' } },
+        effects: [{ type: 'listPlaylists' }, BROADCAST],
+      };
+    case 'playlistsListed':
+      return {
+        state: { ...state, playlists: { status: 'listed', playlists: command.playlists } },
+        effects: [BROADCAST],
+      };
+    case 'playlistsListFailed':
+      return {
+        state: { ...state, playlists: { status: 'failed', error: command.error } },
+        effects: [BROADCAST],
+      };
+    case 'startSession': {
+      const { phase, playlist } = state;
+      if (phase !== 'setup' || playlist?.status !== 'loaded' || playlist.tracks.length === 0) {
+        return { state, effects: [] };
+      }
+      const { items: tracks, seed } = shuffle(playlist.tracks, state.seed);
+      return { state: { ...state, phase: 'joining', tracks, seed }, effects: [BROADCAST] };
+    }
+    case 'pickPlaylist':
       if (state.phase !== 'setup') return { state, effects: [] };
-      return { state: { ...state, phase: 'joining' }, effects: [{ type: 'broadcast' }] };
+      return {
+        state: { ...state, playlist: { status: 'loading', id: command.playlistId } },
+        effects: [{ type: 'loadPlaylist', playlistId: command.playlistId }, BROADCAST],
+      };
+    case 'playlistLoaded': {
+      const { id, name, items } = command.playlist;
+      if (!isLoading(state, id)) return { state, effects: [] };
+      const tracks = items.flatMap((item) =>
+        item.kind === 'track' && item.playable ? [item.track] : [],
+      );
+      const skippedCount = items.length - tracks.length;
+      return {
+        state: { ...state, playlist: { status: 'loaded', id, name, tracks, skippedCount } },
+        effects: [BROADCAST],
+      };
+    }
+    case 'playlistLoadFailed': {
+      const { playlistId: id, error } = command;
+      if (!isLoading(state, id)) return { state, effects: [] };
+      return {
+        state: { ...state, playlist: { status: 'failed', id, error } },
+        effects: [BROADCAST],
+      };
+    }
+    case 'backToSetup':
+      // Joining is the only phase before the first Round, so it is the only way back.
+      if (state.phase !== 'joining') return { state, effects: [] };
+      return { state: { ...state, phase: 'setup', tracks: [] }, effects: [BROADCAST] };
   }
+}
+
+/** Whether `playlistId` is the Playlist still loading: a load for any other one finished too late. */
+function isLoading(state: SessionState, playlistId: string): boolean {
+  return state.playlist?.status === 'loading' && state.playlist.id === playlistId;
 }

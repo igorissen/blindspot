@@ -17,6 +17,8 @@ import {
 import type { Server, Socket } from 'socket.io';
 import * as v from 'valibot';
 import { stackOf } from '../errors.js';
+import { MUSIC_SOURCE, type MusicSource } from '../music/music-source.js';
+import type { SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
 import { SessionStore } from './session.store.js';
 
@@ -25,9 +27,42 @@ import { SessionStore } from './session.store.js';
 export class SessionGateway implements OnGatewayConnection {
   @WebSocketServer() private readonly server!: Server;
   private readonly logger = new Logger('Session');
-  private readonly effects = new EffectRunner({ broadcast: () => this.broadcast() }, this.logger);
+  private readonly effects = new EffectRunner(
+    {
+      broadcast: () => this.broadcast(),
+      listPlaylists: () =>
+        this.reportBack(
+          this.music.listPlaylists().then(
+            (playlists) => ({ type: 'playlistsListed', playlists }),
+            (error: unknown) => {
+              this.logger.error('The music source failed to list the Playlists', stackOf(error));
+              return { type: 'playlistsListFailed', error: 'Could not list your Playlists.' };
+            },
+          ),
+        ),
+      loadPlaylist: ({ playlistId }) =>
+        this.reportBack(
+          this.music.loadPlaylist(playlistId).then(
+            (playlist) => ({ type: 'playlistLoaded', playlist }),
+            (error: unknown) => {
+              const message = `The music source failed to load Playlist ${playlistId}`;
+              this.logger.error(message, stackOf(error));
+              return {
+                type: 'playlistLoadFailed',
+                playlistId,
+                error: 'Could not load this Playlist.',
+              };
+            },
+          ),
+        ),
+    },
+    this.logger,
+  );
 
-  constructor(@Inject(SessionStore) private readonly store: SessionStore) {}
+  constructor(
+    @Inject(SessionStore) private readonly store: SessionStore,
+    @Inject(MUSIC_SOURCE) private readonly music: MusicSource,
+  ) {}
 
   handleConnection(socket: Socket): void {
     try {
@@ -51,12 +86,24 @@ export class SessionGateway implements OnGatewayConnection {
       return { ok: false, error: `Invalid command: ${v.summarize(command.issues)}` };
     }
     try {
-      this.effects.run(this.store.dispatch(command.output));
+      this.dispatch(command.output);
       return { ok: true };
     } catch (error) {
       this.logger.error(`The ${command.output.type} command failed`, stackOf(error));
       return { ok: false, error: 'The server could not carry out this command.' };
     }
+  }
+
+  /** Applies a command from a display or an adapter, then carries out its effects. */
+  private dispatch(command: SessionCommand): void {
+    this.effects.run(this.store.dispatch(command));
+  }
+
+  /** Feeds the core the command an adapter reports once its work is done. A failure is logged, never left unhandled. */
+  private reportBack(command: Promise<SessionCommand>): void {
+    command
+      .then((settled) => this.dispatch(settled))
+      .catch((error: unknown) => this.logger.error('An adapter report failed', stackOf(error)));
   }
 
   private broadcast(): void {
