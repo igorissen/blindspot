@@ -1,0 +1,33 @@
+{
+  "name": "blindspot",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "workspaces": [
+    "packages/shared",
+    "apps/web",
+    "apps/server"
+  ],
+  "scripts": {
+    "postinstall": "npm run build -w @blindspot/shared",
+    "build": "npm run build -w @blindspot/shared && npm run build -w @blindspot/web && npm run build -w @blindspot/server",
+    "start": "npm run build && npm run serve -w @blindspot/server",
+    "dev": "npm run build -w @blindspot/shared && concurrently -k -n shared,server,web -c gray,blue,magenta \"npm run dev -w @blindspot/shared\" \"npm run dev -w @blindspot/server\" \"npm run dev -w @blindspot/web\"",
+    "test": "npm run build -w @blindspot/shared && npm test --workspaces --if-present",
+    "typecheck": "npm run build -w @blindspot/shared && npm run typecheck --workspaces --if-present",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "angular-eslint": "^22.9.0",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.77.0"
+  }
+}
