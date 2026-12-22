@@ -7,6 +7,7 @@ import HostPage from './host-page';
 const LISTED: HostSnapshot = {
   phase: 'setup',
   serverNow: 0,
+  signIn: { status: 'notNeeded' },
   playlists: {
     status: 'listed',
     playlists: [
@@ -58,8 +59,48 @@ describe('the Host Console', () => {
     fixture.detectChanges();
   }
 
-  it('asks the server for the Playlists when it opens', () => {
+  const SIGNED_OUT: HostSnapshot = {
+    ...LISTED,
+    signIn: { status: 'signedOut', error: null },
+    playlists: null,
+  };
+
+  it.each<[string, HostSnapshot['signIn']]>([
+    ['needs no sign-in', { status: 'notNeeded' }],
+    ['is signed in', { status: 'signedIn' }],
+  ])('asks the server for the Playlists once, when the Host %s', (_, signIn) => {
+    expect(socket.sent).toEqual([]);
+
+    receive({ ...LISTED, signIn, playlists: null });
+    receive({ ...LISTED, signIn });
+
     expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
+  });
+
+  describe('while the Host is signed out of Spotify', () => {
+    const signInLink = () =>
+      [...page().querySelectorAll('a')].find((link) => link.textContent?.includes('Sign in'));
+
+    it('offers to sign in to Spotify instead of the Playlists', () => {
+      receive(SIGNED_OUT);
+
+      expect(signInLink()?.textContent?.trim()).toBe('Sign in to Spotify');
+      expect(signInLink()?.getAttribute('href')).toBe('/login');
+      expect(text()).not.toContain('Pick a Playlist');
+      expect(socket.sent).toEqual([]);
+    });
+
+    it('says why the last sign-in failed', () => {
+      receive({
+        ...SIGNED_OUT,
+        signIn: { status: 'signedOut', error: 'This sign-in has expired. Sign in again.' },
+      });
+
+      expect(page().querySelector('[role="alert"]')?.textContent?.trim()).toBe(
+        'This sign-in has expired. Sign in again.',
+      );
+      expect(signInLink()).toBeDefined();
+    });
   });
 
   it('says the Playlists are loading', () => {

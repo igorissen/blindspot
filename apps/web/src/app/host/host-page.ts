@@ -1,9 +1,12 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, effect, signal } from '@angular/core';
 import type { PlaylistPick } from '@blindspot/shared';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 
-/** The Host Console, opened on the Host's laptop at 127.0.0.1: Setup picks the Playlist and starts the Session. */
+/**
+ * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
+ * Host in to the music source if it needs it, picks the Playlist and starts the Session.
+ */
 @Component({
   selector: 'bs-host-page',
   template: `
@@ -13,44 +16,55 @@ import { injectSession } from '../session/session-socket';
     @if (snapshot(); as snapshot) {
       @switch (snapshot.phase) {
         @case ('setup') {
-          <section aria-labelledby="pick-playlist">
-            <h2 id="pick-playlist">Pick a Playlist</h2>
-            @switch (snapshot.playlists?.status) {
-              @case ('loading') {
-                <p>Loading your Playlists…</p>
+          @if (snapshot.signIn.status === 'signedOut') {
+            <section aria-labelledby="sign-in">
+              <h2 id="sign-in">Sign in</h2>
+              @if (snapshot.signIn.error; as error) {
+                <p role="alert">{{ error }}</p>
               }
-              @case ('failed') {
-                <p role="alert">{{ playlistsError() }}</p>
+              <p>Blindspot plays the music from your own Spotify Playlists.</p>
+              <a href="/login">Sign in to Spotify</a>
+            </section>
+          } @else {
+            <section aria-labelledby="pick-playlist">
+              <h2 id="pick-playlist">Pick a Playlist</h2>
+              @switch (snapshot.playlists?.status) {
+                @case ('loading') {
+                  <p>Loading your Playlists…</p>
+                }
+                @case ('failed') {
+                  <p role="alert">{{ playlistsError() }}</p>
+                }
+                @case ('listed') {
+                  <ul>
+                    @for (playlist of listedPlaylists(); track playlist.id) {
+                      <li>
+                        <button
+                          type="button"
+                          [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
+                          (click)="session.send({ type: 'pickPlaylist', playlistId: playlist.id })"
+                        >
+                          {{ playlist.name }} · {{ playlist.itemCount }} items
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
               }
-              @case ('listed') {
-                <ul>
-                  @for (playlist of listedPlaylists(); track playlist.id) {
-                    <li>
-                      <button
-                        type="button"
-                        [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
-                        (click)="session.send({ type: 'pickPlaylist', playlistId: playlist.id })"
-                      >
-                        {{ playlist.name }} · {{ playlist.itemCount }} items
-                      </button>
-                    </li>
-                  }
-                </ul>
+              @if (snapshot.playlist; as picked) {
+                <p data-playlist-status [attr.role]="picked.status === 'failed' ? 'alert' : null">
+                  {{ pickStatus(picked) }}
+                </p>
               }
-            }
-            @if (snapshot.playlist; as picked) {
-              <p data-playlist-status [attr.role]="picked.status === 'failed' ? 'alert' : null">
-                {{ pickStatus(picked) }}
-              </p>
-            }
-            <button
-              type="button"
-              [disabled]="!canStart()"
-              (click)="session.send({ type: 'startSession' })"
-            >
-              Start Session
-            </button>
-          </section>
+              <button
+                type="button"
+                [disabled]="!canStart()"
+                (click)="session.send({ type: 'startSession' })"
+              >
+                Start Session
+              </button>
+            </section>
+          }
         }
         @case ('joining') {
           <section aria-labelledby="joining">
@@ -107,7 +121,13 @@ export default class HostPage {
   });
 
   constructor() {
-    this.session.send({ type: 'listPlaylists' });
+    let askedForPlaylists = false;
+    effect(() => {
+      const signIn = this.snapshot()?.signIn;
+      if (askedForPlaylists || !signIn || signIn.status === 'signedOut') return;
+      askedForPlaylists = true;
+      this.session.send({ type: 'listPlaylists' });
+    });
   }
 
   protected pickStatus(playlist: PlaylistPick): string {
