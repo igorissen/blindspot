@@ -15,6 +15,7 @@ const LISTED: HostSnapshot = {
     ],
   },
   playlist: null,
+  settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
 };
 
 const LOADED: HostSnapshot = {
@@ -26,14 +27,21 @@ describe('the Host Console', () => {
   let fixture: ComponentFixture<HostPage>;
   let socket: FakeSessionSocket;
 
-  beforeEach(() => {
+  /** Opens the Host Console, as a fresh page load would. */
+  function open() {
     const sockets = fakeSessionSockets();
+    TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [{ provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory }],
     });
     fixture = TestBed.createComponent(HostPage);
     fixture.detectChanges();
     socket = sockets.opened[0];
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    open();
   });
 
   function receive(snapshot: HostSnapshot) {
@@ -55,6 +63,22 @@ describe('the Host Console', () => {
 
   function click(name: string) {
     button(name).click();
+    fixture.detectChanges();
+  }
+
+  function input(label: string): HTMLInputElement {
+    const found = [...page().querySelectorAll('label')].find((candidate) =>
+      candidate.textContent?.includes(label),
+    )?.control;
+    if (!(found instanceof HTMLInputElement)) throw new Error(`No input labelled ${label}`);
+    return found;
+  }
+
+  function change(label: string, value?: string) {
+    const control = input(label);
+    if (value === undefined) control.checked = true;
+    else control.value = value;
+    control.dispatchEvent(new Event('change'));
     fixture.detectChanges();
   }
 
@@ -142,6 +166,146 @@ describe('the Host Console', () => {
       click('Back to Setup');
 
       expect(socket.sent).toContainEqual({ type: 'backToSetup' });
+    });
+  });
+
+  describe('Round settings', () => {
+    const settingsSent = () => socket.sent.filter(({ type }) => type === 'setRoundSettings');
+
+    it('shows the settings the Session plays with', () => {
+      receive({
+        ...LISTED,
+        settings: { roundLengthSeconds: 45, startPosition: 'fixed', fixedOffsetSeconds: 70 },
+      });
+
+      expect(input('Round length').value).toBe('45');
+      expect(text()).toContain('45 s');
+      expect(input('Fixed offset').checked).toBe(true);
+      expect(input('Offset').value).toBe('70');
+      expect(text()).toContain('1:10');
+    });
+
+    it('offers Round lengths from 10 to 90 s in 5 s steps, and offsets from 0:00 to 2:00', () => {
+      receive(LISTED);
+
+      const length = input('Round length');
+      expect([length.min, length.max, length.step]).toEqual(['10', '90', '5']);
+      const offset = input('Offset');
+      expect([offset.min, offset.max]).toEqual(['0', '120']);
+    });
+
+    it('sets the Round length', () => {
+      receive(LISTED);
+
+      change('Round length', '60');
+
+      expect(settingsSent()).toEqual([
+        {
+          type: 'setRoundSettings',
+          settings: { roundLengthSeconds: 60, startPosition: 'start', fixedOffsetSeconds: 30 },
+        },
+      ]);
+    });
+
+    it('sets a random start, keeping the fixed offset for later', () => {
+      receive(LISTED);
+
+      change('Random');
+
+      expect(settingsSent()).toEqual([
+        {
+          type: 'setRoundSettings',
+          settings: { roundLengthSeconds: 30, startPosition: 'random', fixedOffsetSeconds: 30 },
+        },
+      ]);
+    });
+
+    it('sets the fixed offset, which only a fixed start can edit', () => {
+      receive(LISTED);
+      expect(input('Offset').disabled).toBe(true);
+
+      receive({ ...LISTED, settings: { ...LISTED.settings, startPosition: 'fixed' } });
+      change('Offset', '90');
+
+      expect(settingsSent()).toEqual([
+        {
+          type: 'setRoundSettings',
+          settings: { roundLengthSeconds: 30, startPosition: 'fixed', fixedOffsetSeconds: 90 },
+        },
+      ]);
+    });
+
+    it('can change the settings in Joining too', () => {
+      receive({ ...LOADED, phase: 'joining' });
+
+      change('Round length', '20');
+
+      expect(settingsSent()).toHaveLength(1);
+    });
+  });
+
+  describe('after a server restart', () => {
+    const MINE = {
+      roundLengthSeconds: 50,
+      startPosition: 'random',
+      fixedOffsetSeconds: 15,
+    } as const;
+
+    /** The Host picks Neon Nights and sets a 50 s Round, then the server restarts and the page reloads. */
+    function restart() {
+      receive({ ...LISTED, settings: { ...MINE, roundLengthSeconds: 30 } });
+      click('Neon Nights');
+      change('Round length', '50');
+      open();
+    }
+
+    it('prefills the last settings and Playlist', () => {
+      restart();
+      receive(LISTED);
+
+      expect(socket.sent).toEqual([
+        { type: 'listPlaylists' },
+        { type: 'setRoundSettings', settings: MINE },
+        { type: 'pickPlaylist', playlistId: 'neon' },
+      ]);
+    });
+
+    it('waits for the Playlists before picking the last one', () => {
+      restart();
+      receive({ ...LISTED, playlists: { status: 'loading' } });
+
+      expect(socket.sent).not.toContainEqual({ type: 'pickPlaylist', playlistId: 'neon' });
+
+      receive(LISTED);
+      receive(LISTED);
+
+      expect(socket.sent.filter(({ type }) => type === 'pickPlaylist')).toHaveLength(1);
+    });
+
+    it('picks nothing when the last Playlist is no longer listed', () => {
+      restart();
+      receive({
+        ...LISTED,
+        playlists: {
+          status: 'listed',
+          playlists: [{ id: 'coffee', name: 'Coffee', itemCount: 5 }],
+        },
+      });
+
+      expect(socket.sent.filter(({ type }) => type === 'pickPlaylist')).toEqual([]);
+    });
+
+    it('changes nothing when the Session still has its Playlist, as after a page reload', () => {
+      restart();
+      receive({ ...LOADED, playlist: { ...LOADED.playlist!, id: 'coffee' } });
+
+      expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
+    });
+
+    it('changes nothing on a first visit', () => {
+      receive(LISTED);
+
+      expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
     });
   });
 });

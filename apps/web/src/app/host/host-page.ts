@@ -1,9 +1,21 @@
-import { Component, computed, signal } from '@angular/core';
-import type { PlaylistPick } from '@blindspot/shared';
+import { Component, computed, effect, signal } from '@angular/core';
+import {
+  DEFAULT_ROUND_SETTINGS,
+  FIXED_OFFSET_SECONDS,
+  type HostSnapshot,
+  type PlaylistPick,
+  ROUND_LENGTH_SECONDS,
+  type RoundSettings,
+  type StartPosition,
+} from '@blindspot/shared';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
+import { type HostPreferences, loadHostPreferences, saveHostPreferences } from './host-preferences';
 
-/** The Host Console, opened on the Host's laptop at 127.0.0.1: Setup picks the Playlist and starts the Session. */
+/**
+ * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup picks the
+ * Playlist and starts the Session, and the Round settings can change at any time.
+ */
 @Component({
   selector: 'bs-host-page',
   template: `
@@ -29,7 +41,7 @@ import { injectSession } from '../session/session-socket';
                       <button
                         type="button"
                         [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
-                        (click)="session.send({ type: 'pickPlaylist', playlistId: playlist.id })"
+                        (click)="pickPlaylist(playlist.id)"
                       >
                         {{ playlist.name }} · {{ playlist.itemCount }} items
                       </button>
@@ -82,6 +94,55 @@ import { injectSession } from '../session/session-socket';
         }
       }
     }
+
+    @if (snapshot(); as snapshot) {
+      @if (snapshot.phase === 'setup' || snapshot.phase === 'joining') {
+        <fieldset>
+          <legend>Round settings</legend>
+          <label>
+            Round length
+            <input
+              #roundLength
+              type="range"
+              [min]="roundLengthLimits.min"
+              [max]="roundLengthLimits.max"
+              [step]="roundLengthLimits.step"
+              [value]="settings().roundLengthSeconds"
+              (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
+            />
+          </label>
+          <output>{{ settings().roundLengthSeconds }} s</output>
+          <fieldset>
+            <legend>Start position</legend>
+            @for (position of startPositions; track position.value) {
+              <label>
+                <input
+                  type="radio"
+                  name="start-position"
+                  [checked]="settings().startPosition === position.value"
+                  (change)="setSettings({ startPosition: position.value })"
+                />
+                {{ position.label }}
+              </label>
+            }
+            <label>
+              Offset
+              <input
+                #fixedOffset
+                type="range"
+                [min]="fixedOffsetLimits.min"
+                [max]="fixedOffsetLimits.max"
+                step="5"
+                [disabled]="settings().startPosition !== 'fixed'"
+                [value]="settings().fixedOffsetSeconds"
+                (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
+              />
+            </label>
+            <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
+          </fieldset>
+        </fieldset>
+      }
+    }
   `,
 })
 export default class HostPage {
@@ -106,8 +167,63 @@ export default class HostPage {
     return playlist?.status === 'loaded' && playlist.loadedCount > 0;
   });
 
+  protected readonly roundLengthLimits = ROUND_LENGTH_SECONDS;
+  protected readonly fixedOffsetLimits = FIXED_OFFSET_SECONDS;
+  protected readonly startPositions: { value: StartPosition; label: string }[] = [
+    { value: 'start', label: 'From the start' },
+    { value: 'fixed', label: 'Fixed offset' },
+    { value: 'random', label: 'Random, 20–60% in' },
+  ];
+  protected readonly settings = computed(() => this.snapshot()?.settings ?? DEFAULT_ROUND_SETTINGS);
+
+  /** The stored preferences still to restore once the server's Session turns out to be fresh, `null` once settled. */
+  private prefill: HostPreferences | null = loadHostPreferences();
+
   constructor() {
     this.session.send({ type: 'listPlaylists' });
+    effect(() => {
+      const snapshot = this.snapshot();
+      if (snapshot) this.restorePreferences(snapshot);
+    });
+  }
+
+  protected pickPlaylist(playlistId: string): void {
+    saveHostPreferences({ playlistId });
+    this.session.send({ type: 'pickPlaylist', playlistId });
+  }
+
+  /** Sends the settings with `changes` applied: they apply from the next Round. */
+  protected setSettings(changes: Partial<RoundSettings>): void {
+    const settings = { ...this.settings(), ...changes };
+    saveHostPreferences({ settings });
+    this.session.send({ type: 'setRoundSettings', settings });
+  }
+
+  protected minutesAndSeconds(seconds: number): string {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  }
+
+  /**
+   * After a server restart the Session is back in Setup with no Playlist: the
+   * first snapshot then restores the last settings, and the last Playlist once
+   * it is listed. A Session that already has a Playlist is left as it is.
+   */
+  private restorePreferences(snapshot: HostSnapshot): void {
+    const prefill = this.prefill;
+    if (!prefill) return;
+    if (snapshot.phase !== 'setup' || snapshot.playlist) {
+      this.prefill = null;
+      return;
+    }
+    const { settings, playlistId } = prefill;
+    if (settings) this.session.send({ type: 'setRoundSettings', settings });
+    this.prefill = playlistId ? { playlistId } : null;
+    const { playlists } = snapshot;
+    if (!playlistId || playlists?.status !== 'listed') return;
+    this.prefill = null;
+    if (playlists.playlists.some(({ id }) => id === playlistId)) {
+      this.session.send({ type: 'pickPlaylist', playlistId });
+    }
   }
 
   protected pickStatus(playlist: PlaylistPick): string {
