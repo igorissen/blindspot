@@ -53,4 +53,10 @@ describe('the production build', () => {
     expect(filesWithPage).not.toHaveLength(0);
     expect(filesWithPage.filter((file) => initialFiles.has(file))).toEqual([]);
   });
+
+  it('ships no Valibot to the displays, since schemas stay in the server-only entry', () => {
+    const filesWithValibot = allFiles.filter((file) => /valibot|ValiError/i.test(read(file)));
+
+    expect(filesWithValibot).toEqual([]);
+  });
 });
