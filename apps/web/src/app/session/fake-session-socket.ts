@@ -1,14 +1,16 @@
-import { COMMAND_EVENT, type Command, type DisplayAuth } from '@blindspot/shared';
+import { COMMAND_EVENT, type Command, type CommandAck, type DisplayAuth } from '@blindspot/shared';
 import type { SessionSocket, SessionSocketFactory } from './session-socket';
 
 /**
  * A SessionSocket a spec drives by hand: `emit` with a server event plays it
  * as if the server sent it, and every command the page sends lands in `sent`.
+ * `emitWithAck` resolves with the ack the spec queued with `nextAck`.
  */
 export class FakeSessionSocket implements SessionSocket {
   disconnected = false;
   readonly sent: Command[] = [];
   private readonly listeners = new Map<string, ((payload: never) => void)[]>();
+  private readonly acks: CommandAck[] = [];
 
   constructor(readonly auth: DisplayAuth) {}
 
@@ -26,6 +28,16 @@ export class FakeSessionSocket implements SessionSocket {
       return;
     }
     for (const listener of this.listeners.get(event) ?? []) listener(payload as never);
+  }
+
+  emitWithAck(event: string, payload: unknown): Promise<CommandAck> {
+    if (event === COMMAND_EVENT) this.sent.push(payload as Command);
+    return Promise.resolve(this.acks.shift() ?? { ok: true });
+  }
+
+  /** Queues the ack the next `emitWithAck` resolves with. */
+  nextAck(ack: CommandAck): void {
+    this.acks.push(ack);
   }
 }
 

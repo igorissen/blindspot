@@ -25,7 +25,12 @@ export class SessionStore {
     return effects;
   }
 
-  snapshotFor<D extends Display>(display: D, signIn: SignIn): SnapshotFor[D] {
-    return snapshotFor(this.state, display, this.clock.now(), signIn);
+  snapshotFor<D extends Display>(display: D, signIn: SignIn, playerToken?: string): SnapshotFor[D] {
+    return snapshotFor(this.state, display, this.clock.now(), signIn, playerToken);
+  }
+
+  /** Whether a Player with this token exists in the Session: a reconnect is accepted only then. */
+  hasPlayer(token: string): boolean {
+    return this.state.players.some((player) => player.token === token);
   }
 }

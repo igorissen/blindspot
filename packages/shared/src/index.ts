@@ -46,6 +46,29 @@ export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
   fixedOffsetSeconds: 30,
 };
 
+/** At most 12 Players per Session; a 13th join is refused. */
+export const MAX_PLAYERS = 12;
+
+/** A nickname is trimmed and must be 1–16 characters long. */
+export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
+
+/**
+ * The Guess normalization (#8): lowercase, no accents, `&`→`and`, no punctuation,
+ * collapsed whitespace, no leading "The". Nicknames are compared after it, so
+ * "Alice", "ALICE" and " Álice! " all collide.
+ */
+export function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/&/g, 'and')
+    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^the /, '');
+}
+
 /** The server's acknowledgement of a command. */
 export type CommandAck = { ok: true } | { ok: false; error: string };
 
@@ -92,16 +115,31 @@ export type PlaylistPick =
 export type SignIn =
   { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
 
+/** A Player as the Host Console and the Board see them: their nickname and whether they are online. */
+export interface PlayerSummary {
+  nickname: string;
+  online: boolean;
+}
+
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
   playlists: PlaylistList | null;
   playlist: PlaylistPick | null;
   settings: RoundSettings;
+  /** The Players who joined, in join order. */
+  players: PlayerSummary[];
 }
 
-export type BoardSnapshot = SnapshotBase;
-export type PlayerSnapshot = SnapshotBase;
+export interface BoardSnapshot extends SnapshotBase {
+  /** The Players who joined, in join order. */
+  players: PlayerSummary[];
+}
+
+export interface PlayerSnapshot extends SnapshotBase {
+  /** The Player this Controller belongs to, `null` until they join. */
+  you: { nickname: string; token: string } | null;
+}
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */
 export interface SnapshotFor {

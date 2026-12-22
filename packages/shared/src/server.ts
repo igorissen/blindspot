@@ -10,12 +10,15 @@ import {
   DISPLAYS,
   FIXED_OFFSET_SECONDS,
   MAX_PLAYLIST_LINK_LENGTH,
+  NICKNAME_LIMITS,
   ROUND_LENGTH_SECONDS,
   START_POSITIONS,
 } from './index.js';
 
 export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
+  /** A Player Controller reconnects with the token the server issued at join. */
+  playerToken: v.optional(v.string()),
 });
 
 export const RoundSettingsSchema = v.object({
@@ -48,6 +51,15 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('startSession') }),
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
+  v.object({
+    type: v.literal('joinSession'),
+    nickname: v.pipe(
+      v.string(),
+      v.trim(),
+      v.minLength(NICKNAME_LIMITS.min),
+      v.maxLength(NICKNAME_LIMITS.max),
+    ),
+  }),
 ]);
 
 /**
@@ -62,4 +74,5 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   startSession: 'host',
   backToSetup: 'host',
   setRoundSettings: 'host',
+  joinSession: 'play',
 };

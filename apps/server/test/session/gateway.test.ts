@@ -81,18 +81,22 @@ describe('the Session gateway', () => {
         playlists: null,
         playlist: null,
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
+        players: [],
       },
     ]);
   });
 
-  it.each(['board', 'play'] as const)(
-    'sends the %s display a snapshot of the Session in Setup on connect',
-    async (display) => {
-      const { snapshots } = await server.connect(display);
+  it('sends the Board a snapshot of the Session in Setup on connect', async () => {
+    const { snapshots } = await server.connect('board');
 
-      expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now() }]);
-    },
-  );
+    expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now(), players: [] }]);
+  });
+
+  it('sends the Player Controller a snapshot of the Session in Setup on connect', async () => {
+    const { snapshots } = await server.connect('play');
+
+    expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now(), you: null }]);
+  });
 
   it('refuses a connection that names no known display', async () => {
     const socket = io(server.baseUrl, { auth: { display: 'admin' }, transports: ['websocket'] });
@@ -303,9 +307,10 @@ describe('the Session gateway', () => {
         playlists: null,
         playlist: { status: 'loaded', id: 'party', name: 'Party', loadedCount: 2, skippedCount: 2 },
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
+        players: [],
       },
-      { phase: 'joining', serverNow },
-      { phase: 'joining', serverNow },
+      { phase: 'joining', serverNow, players: [] },
+      { phase: 'joining', serverNow, you: null },
     ]);
   });
 
@@ -413,5 +418,145 @@ describe('the Session gateway', () => {
       type: 'startSession',
     });
     expect(retried).toEqual({ ok: true });
+  });
+
+  describe('joining', () => {
+    /** Starts a Session so joining is open. */
+    async function startJoining() {
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+      await host.snapshotWhere(loadedParty);
+      await send(host, { type: 'startSession' });
+      return host;
+    }
+
+    it('lets a Player join with a nickname and receive a playerToken', async () => {
+      await startJoining();
+      const player = await server.connect('play');
+
+      const ack: CommandAck = await player.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'joinSession',
+        nickname: 'Alice',
+      });
+
+      expect(ack).toEqual({ ok: true });
+      const snapshot = await player.snapshotWhere((s) => s.you !== null);
+      expect(snapshot.you).toMatchObject({ nickname: 'Alice' });
+      expect(snapshot.you?.token).toEqual(expect.any(String));
+    });
+
+    it('refuses a join during Setup: the game is not open yet', async () => {
+      const player = await server.connect('play');
+
+      const ack: CommandAck = await player.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'joinSession',
+        nickname: 'Alice',
+      });
+
+      expect(ack).toEqual({ ok: false, error: 'The game is not open yet.' });
+    });
+
+    it('refuses a nickname that an online Player holds, after normalization', async () => {
+      await startJoining();
+      const first = await server.connect('play');
+      await first.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      await first.snapshotWhere((s) => s.you !== null);
+      const second = await server.connect('play');
+
+      const ack: CommandAck = await second.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'joinSession',
+        nickname: 'ALICE',
+      });
+
+      expect(ack).toEqual({ ok: false, error: 'That nickname is taken.' });
+    });
+
+    it('refuses the 13th join: this game is full', async () => {
+      await startJoining();
+      for (let index = 0; index < 12; index++) {
+        const player = await server.connect('play');
+        await player.socket.emitWithAck(COMMAND_EVENT, {
+          type: 'joinSession',
+          nickname: `Player ${index + 1}`,
+        });
+      }
+      const latecomer = await server.connect('play');
+
+      const ack: CommandAck = await latecomer.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'joinSession',
+        nickname: 'Latecomer',
+      });
+
+      expect(ack).toEqual({ ok: false, error: 'This game is full.' });
+    });
+
+    it('shows the Host Console the Player list as Players join, with online dots', async () => {
+      const host = await startJoining();
+      const player = await server.connect('play');
+
+      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+
+      const snapshot = await host.snapshotWhere((s) => s.players.length === 1);
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true }]);
+    });
+
+    it('shows the Board the Player list as Players join', async () => {
+      await startJoining();
+      const board = await server.connect('board');
+      const player = await server.connect('play');
+
+      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+
+      const snapshot = await board.snapshotWhere((s) => s.players.length === 1);
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true }]);
+    });
+
+    it('marks a Player offline on the Host Console when their Controller disconnects', async () => {
+      const host = await startJoining();
+      const player = await server.connect('play');
+      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      await host.snapshotWhere((s) => s.players.length === 1 && s.players[0].online);
+
+      player.socket.disconnect();
+
+      const snapshot = await host.snapshotWhere(
+        (s) => s.players.length === 1 && !s.players[0].online,
+      );
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: false }]);
+    });
+
+    it('lets a Player reconnect with their token and see their own snapshot', async () => {
+      await startJoining();
+      const first = await server.connect('play');
+      await first.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      const joined = await first.snapshotWhere((s) => s.you !== null);
+      const token = joined.you!.token;
+      first.socket.disconnect();
+
+      const reconnected = await server.connect('play', token);
+
+      expect(reconnected.snapshots[0].you).toEqual({ nickname: 'Alice', token });
+    });
+
+    it('gives a Player with a stale token no Player: the Session restarted', async () => {
+      await startJoining();
+      const player = await server.connect('play', 'stale-token-from-an-old-session');
+
+      expect(player.snapshots[0].you).toBeNull();
+    });
+
+    it('refuses a joinSession command from the Host Console', async () => {
+      const host = await server.connect('host');
+
+      const ack: CommandAck = await host.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'joinSession',
+        nickname: 'Alice',
+      });
+
+      expect(ack).toEqual({
+        ok: false,
+        error: 'Only the Player Controller can send joinSession.',
+      });
+    });
   });
 });

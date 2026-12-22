@@ -30,6 +30,24 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
       <p data-phase>{{ phase() }}</p>
 
       @if (snapshot(); as snapshot) {
+        @if (snapshot.players.length > 0) {
+          <section aria-labelledby="players">
+            <h2 id="players">Players</h2>
+            <ul data-players>
+              @for (player of snapshot.players; track player.nickname) {
+                <li>
+                  <span
+                    data-online-dot
+                    [attr.data-online]="player.online"
+                    [attr.aria-label]="player.online ? 'online' : 'offline'"
+                    >●</span
+                  >
+                  {{ player.nickname }}
+                </li>
+              }
+            </ul>
+          </section>
+        }
         @switch (snapshot.phase) {
           @case ('setup') {
             @if (snapshot.signIn.status === 'signedOut') {

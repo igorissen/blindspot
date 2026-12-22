@@ -3,7 +3,6 @@ import {
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
   DISPLAY_NAMES,
-  DISPLAYS,
   type Display,
   type DisplayClosed,
   isLaptopDisplay,
@@ -12,6 +11,7 @@ import {
   type SnapshotFor,
 } from '@blindspot/shared';
 import { COMMAND_SENDERS, CommandSchema, DisplayAuthSchema } from '@blindspot/shared/server';
+import { randomUUID } from 'node:crypto';
 import { Inject, Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -26,7 +26,7 @@ import type { Server, Socket } from 'socket.io';
 import * as v from 'valibot';
 import { stackOf } from '../errors.js';
 import { MUSIC_SOURCE, type MusicSource, MusicSourceError } from '../music/music-source.js';
-import type { SessionCommand } from './core/session.js';
+import type { JoinRefusal, SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
 import { isLoopback } from './loopback.js';
 import { SessionStore } from './session.store.js';
@@ -38,6 +38,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private readonly logger = new Logger('Session');
   /** The one connected Host Console and the one connected Board: a new connection takes over. */
   private readonly laptopSockets = new Map<LaptopDisplay, Socket>();
+  /** Every connected Player Controller, by socket, with the token it joined or reconnected under. */
+  private readonly playSockets = new Map<Socket, string | undefined>();
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
@@ -70,6 +72,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             }),
           ),
         ),
+      // The gateway answers a refused join inline in handleCommand; there is nothing to carry out.
+      joinRefused: () => {},
     },
     this.logger,
   );
@@ -86,11 +90,21 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         socket.disconnect(true);
         return;
       }
-      const { display } = auth.output;
+      const { display, playerToken } = auth.output;
       if (isLaptopDisplay(display) && !this.admitLaptopDisplay(display, socket)) return;
       (socket.data as ConnectedDisplay).display = display;
+      if (display === 'play') {
+        const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
+        (socket.data as ConnectedDisplay).playerToken = token;
+        this.playSockets.set(socket, token);
+        if (token) {
+          // A reconnecting Player: the playerConnected broadcast sends this socket its snapshot.
+          this.dispatch({ type: 'playerConnected', token });
+          return;
+        }
+      }
       void socket.join(display);
-      socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display));
+      socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display, playerToken));
     } catch (error) {
       this.logger.error('A display failed to connect', stackOf(error));
     }
@@ -99,6 +113,11 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   handleDisconnect(socket: Socket): void {
     for (const [display, current] of this.laptopSockets) {
       if (current === socket) this.laptopSockets.delete(display);
+    }
+    if (this.playSockets.has(socket)) {
+      const token = this.playSockets.get(socket);
+      this.playSockets.delete(socket);
+      if (token) this.dispatch({ type: 'playerDisconnected', token });
     }
   }
 
@@ -130,12 +149,36 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       return { ok: false, error: `Only the ${DISPLAY_NAMES[sender]} can send ${type}.` };
     }
     try {
+      if (command.output.type === 'joinSession') {
+        return this.handleJoin(socket, command.output.nickname);
+      }
       this.dispatch(command.output);
       return { ok: true };
     } catch (error) {
       this.logger.error(`The ${command.output.type} command failed`, stackOf(error));
       return { ok: false, error: 'The server could not carry out this command.' };
     }
+  }
+
+  /**
+   * Joins the Player Controller behind `socket` with `nickname`. The gateway generates the
+   * token (the core stays pure), then words any refusal the core returns into a message.
+   */
+  private handleJoin(socket: Socket, nickname: string): CommandAck {
+    const token = randomUUID();
+    const effects = this.store.dispatch({ type: 'joinSession', nickname, token, online: true });
+    const refusal = effects.find(
+      (effect): effect is { type: 'joinRefused'; reason: JoinRefusal } =>
+        effect.type === 'joinRefused',
+    );
+    if (refusal) {
+      this.effects.run(effects);
+      return { ok: false, error: joinRefusalMessage(refusal.reason) };
+    }
+    (socket.data as ConnectedDisplay).playerToken = token;
+    this.playSockets.set(socket, token);
+    this.effects.run(effects);
+    return { ok: true };
   }
 
   /** Whether `socket` connected as `display` and, for the Host Console or Board, is the tab that took over last. */
@@ -168,14 +211,18 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   private broadcast(): void {
-    for (const display of DISPLAYS) this.emitSnapshot(display);
+    this.emitSnapshot('host');
+    this.emitSnapshot('board');
+    for (const [socket, token] of this.playSockets) {
+      socket.emit(SNAPSHOT_EVENT, this.snapshotFor('play', token));
+    }
   }
 
-  private snapshotFor<D extends Display>(display: D): SnapshotFor[D] {
-    return this.store.snapshotFor(display, this.music.signIn());
+  private snapshotFor<D extends Display>(display: D, playerToken?: string): SnapshotFor[D] {
+    return this.store.snapshotFor(display, this.music.signIn(), playerToken);
   }
 
-  private emitSnapshot(display: Display): void {
+  private emitSnapshot(display: 'host' | 'board'): void {
     this.server.to(display).emit(SNAPSHOT_EVENT, this.snapshotFor(display));
   }
 }
@@ -183,6 +230,22 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 /** What the gateway keeps on a socket once its display is admitted. */
 interface ConnectedDisplay {
   display: Display;
+  /** The Player token this Controller reconnected with or joined under. */
+  playerToken?: string;
+}
+
+/** The message a refused join shows the Player, worded for a person to read. */
+function joinRefusalMessage(reason: JoinRefusal): string {
+  switch (reason) {
+    case 'setup':
+      return 'The game is not open yet.';
+    case 'full':
+      return 'This game is full.';
+    case 'taken':
+      return 'That nickname is taken.';
+    case 'invalid':
+      return 'Nicknames are 1–16 characters.';
+  }
 }
 
 /** Tells a display why it is being closed, then disconnects it, so it does not reconnect on its own. */
