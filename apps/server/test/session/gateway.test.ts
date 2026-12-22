@@ -2,10 +2,13 @@ import {
   COMMAND_EVENT,
   type Command,
   type CommandAck,
+  DISPLAY_CLOSED_EVENT,
+  type DisplayClosed,
   type HostSnapshot,
   type RoundSettings,
 } from '@blindspot/shared';
-import { io } from 'socket.io-client';
+import { networkInterfaces } from 'node:os';
+import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
 import { startTestServer, type TestDisplay, type TestServer } from '../support/test-server.js';
@@ -31,6 +34,20 @@ function send(display: TestDisplay<'host'>, command: Command): Promise<CommandAc
 }
 
 const loadedParty = (snapshot: HostSnapshot) => snapshot.playlist?.status === 'loaded';
+
+/** Resolves with why the server closed `socket`, once it has disconnected it. */
+function closedBy(socket: Socket): Promise<{ closed: DisplayClosed; reason: string }> {
+  return new Promise((resolve) => {
+    let closed: DisplayClosed;
+    socket.on(DISPLAY_CLOSED_EVENT, (event: DisplayClosed) => (closed = event));
+    socket.on('disconnect', (reason) => resolve({ closed, reason }));
+  });
+}
+
+/** An address of this machine on its network, as a phone on the LAN would reach it. */
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((address) => address?.family === 'IPv4' && !address.internal)?.address;
 
 describe('the Session gateway', () => {
   let server: TestServer;
@@ -73,6 +90,90 @@ describe('the Session gateway', () => {
     await new Promise<void>((resolve) => socket.on('disconnect', () => resolve()));
 
     expect(socket.connected).toBe(false);
+    socket.close();
+  });
+
+  it.each(['host', 'board'] as const)(
+    'lets a new %s connection take over: the old one is told so and closed',
+    async (display) => {
+      const old = await server.connect(display);
+      const closed = closedBy(old.socket);
+
+      const taker = await server.connect(display);
+
+      expect(await closed).toEqual({
+        closed: { reason: 'takenOver' },
+        reason: 'io server disconnect',
+      });
+      expect(taker.socket.connected).toBe(true);
+    },
+  );
+
+  it('sends snapshots only to the Board that took over', async () => {
+    const host = await server.connect('host');
+    const old = await server.connect('board');
+    const taker = await server.connect('board');
+
+    await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+    await host.snapshotWhere(loadedParty);
+    await send(host, { type: 'startSession' });
+
+    expect((await taker.snapshotWhere(({ phase }) => phase === 'joining')).phase).toBe('joining');
+    expect(old.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
+  });
+
+  it('keeps every Player Controller connected when another one connects', async () => {
+    const first = await server.connect('play');
+
+    await server.connect('play');
+
+    expect(first.socket.connected).toBe(true);
+  });
+
+  it.skipIf(!lanAddress).each(['host', 'board'] as const)(
+    'refuses a %s connection from an address other than the laptop itself',
+    async (display) => {
+      const socket = io(server.baseUrl.replace('127.0.0.1', lanAddress!), {
+        auth: { display },
+        transports: ['websocket'],
+        forceNew: true,
+      });
+
+      expect(await closedBy(socket)).toEqual({
+        closed: { reason: 'notLoopback' },
+        reason: 'io server disconnect',
+      });
+      socket.close();
+    },
+  );
+
+  it.skipIf(!lanAddress)(
+    'keeps the Host Console connected when a display from the LAN is refused',
+    async () => {
+      const host = await server.connect('host');
+      const socket = io(server.baseUrl.replace('127.0.0.1', lanAddress!), {
+        auth: { display: 'host' },
+        transports: ['websocket'],
+        forceNew: true,
+      });
+
+      await closedBy(socket);
+
+      expect(host.socket.connected).toBe(true);
+      socket.close();
+    },
+  );
+
+  it.skipIf(!lanAddress)('lets a Player Controller connect from the LAN', async () => {
+    const socket = io(server.baseUrl.replace('127.0.0.1', lanAddress!), {
+      auth: { display: 'play' },
+      transports: ['websocket'],
+      forceNew: true,
+    });
+
+    await new Promise((resolve) => socket.once('snapshot', resolve));
+
+    expect(socket.connected).toBe(true);
     socket.close();
   });
 

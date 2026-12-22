@@ -97,6 +97,24 @@ export interface SnapshotFor {
   play: PlayerSnapshot;
 }
 
+/** The displays that open only on the laptop running Blindspot, one of each at a time (ADR 0003). */
+export const LAPTOP_DISPLAYS = ['host', 'board'] as const satisfies readonly Display[];
+
+export type LaptopDisplay = (typeof LAPTOP_DISPLAYS)[number];
+
+export function isLaptopDisplay(display: Display): display is LaptopDisplay {
+  return (LAPTOP_DISPLAYS as readonly Display[]).includes(display);
+}
+
+/**
+ * Why the server closed a Host Console or Board connection, sent just before it disconnects:
+ * a newer tab took over, or the connection came from another device than the laptop.
+ */
+export interface DisplayClosed {
+  reason: 'takenOver' | 'notLoopback';
+}
+
 /** Socket.IO event names. */
 export const COMMAND_EVENT = 'command';
 export const SNAPSHOT_EVENT = 'snapshot';
+export const DISPLAY_CLOSED_EVENT = 'displayClosed';
