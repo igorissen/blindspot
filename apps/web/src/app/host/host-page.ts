@@ -5,7 +5,7 @@ import { injectSession } from '../session/session-socket';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
- * Host in to the music source if it needs it, picks the Playlist and starts the Session.
+ * Host in to Spotify if the server needs it, picks the Playlist and starts the Session.
  */
 @Component({
   selector: 'bs-host-page',

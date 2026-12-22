@@ -1,8 +1,6 @@
 /** The music sources Blindspot can run with. */
 export const MUSIC_SOURCE_KINDS = ['fake', 'spotify'] as const;
 
-export type MusicSourceKind = (typeof MUSIC_SOURCE_KINDS)[number];
-
 /** What the Spotify sign-in needs: the Host's own app, and no client secret (#10). */
 export interface SpotifyConfig {
   clientId: string;

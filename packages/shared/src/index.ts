@@ -49,7 +49,7 @@ export type PlaylistPick =
   | { status: 'failed'; id: string; error: string };
 
 /**
- * Whether the Host has signed in to the music source. The in-memory fake needs
+ * Whether the Host has signed in to the `MusicSource`. The in-memory fake needs
  * no sign-in. After a failed sign-in, `error` says why, for the Host Console to show.
  */
 export type SignIn =

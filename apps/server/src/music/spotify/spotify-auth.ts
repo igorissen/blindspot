@@ -44,23 +44,28 @@ interface Tokens {
   expiresAt: number;
 }
 
-/** A failed sign-in: `message` is for the Host, `detail` for the log. */
-class SignInFailure extends Error {
-  constructor(
-    message: string,
-    readonly detail: string,
-  ) {
-    super(message);
-  }
-}
+/** Why a sign-in or refresh failed. Only `refused`, Spotify's 400, means the grant is spent for good. */
+type FailureReason = 'denied' | 'expired' | 'refused' | 'unreachable' | 'malformed';
 
-const MESSAGES = {
+/** What the Host sees for each failure. */
+const MESSAGES: Record<FailureReason | 'ranOut', string> = {
   denied: 'Blindspot can’t play without access to your Spotify account. Sign in and allow it.',
   expired: 'This sign-in has expired. Sign in again.',
   refused: 'Spotify refused the sign-in. Sign in again.',
+  malformed: 'Spotify refused the sign-in. Sign in again.',
   unreachable: 'Blindspot couldn’t reach Spotify. Check the connection and sign in again.',
   ranOut: 'Your Spotify sign-in ran out. Sign in again.',
 };
+
+/** A failed sign-in or refresh: the message is for the Host, `detail` for the log. */
+class SignInFailure extends Error {
+  constructor(
+    readonly reason: FailureReason,
+    readonly detail: string,
+  ) {
+    super(MESSAGES[reason]);
+  }
+}
 
 /**
  * The Host's Spotify sign-in: Authorization Code with PKCE run by the server,
@@ -112,12 +117,11 @@ export class SpotifyAuth {
     const verifier = state === undefined ? undefined : this.pending.get(state);
     if (state !== undefined) this.pending.delete(state);
     try {
-      if (!verifier) throw new SignInFailure(MESSAGES.expired, 'unknown or spent state');
+      if (!verifier) throw new SignInFailure('expired', 'unknown or spent state');
       if (error) {
-        const message = error === 'access_denied' ? MESSAGES.denied : MESSAGES.refused;
-        throw new SignInFailure(message, error);
+        throw new SignInFailure(error === 'access_denied' ? 'denied' : 'refused', error);
       }
-      if (!code) throw new SignInFailure(MESSAGES.refused, 'no code');
+      if (!code) throw new SignInFailure('refused', 'no code');
       this.tokens = await this.requestTokens(
         {
           grant_type: 'authorization_code',
@@ -158,8 +162,7 @@ export class SpotifyAuth {
       if (this.tokens === tokens) this.tokens = refreshed;
       return refreshed;
     } catch (failure) {
-      if (!(failure instanceof SignInFailure) || failure.message !== MESSAGES.refused)
-        throw failure;
+      if (!(failure instanceof SignInFailure) || failure.reason !== 'refused') throw failure;
       this.logger.error(`Spotify refused to refresh the sign-in: ${failure.detail}`);
       if (this.tokens === tokens) {
         this.tokens = null;
@@ -183,15 +186,14 @@ export class SpotifyAuth {
         body: new URLSearchParams({ ...grant, client_id: this.config.clientId }).toString(),
       });
     } catch (failure) {
-      throw new SignInFailure(MESSAGES.unreachable, stackOf(failure));
+      throw new SignInFailure('unreachable', stackOf(failure));
     }
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      const reason =
+      const code =
         isRecord(body) && typeof body['error'] === 'string' ? body['error'] : 'no error code';
-      if (response.status === 400)
-        throw new SignInFailure(MESSAGES.refused, `${response.status} ${reason}`);
-      throw new SignInFailure(MESSAGES.unreachable, `${response.status} ${reason}`);
+      const detail = `${response.status} ${code}`;
+      throw new SignInFailure(response.status === 400 ? 'refused' : 'unreachable', detail);
     }
     return tokensFrom(body, currentRefreshToken, requestedAt);
   }
@@ -213,7 +215,7 @@ function tokensFrom(
       };
     }
   }
-  throw new SignInFailure(MESSAGES.refused, 'Spotify answered without the expected tokens');
+  throw new SignInFailure('malformed', 'Spotify answered without the expected tokens');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
