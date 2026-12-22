@@ -89,7 +89,7 @@ describe('the Session gateway', () => {
   it('sends the Board a snapshot of the Session in Setup on connect', async () => {
     const { snapshots } = await server.connect('board');
 
-    expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now(), players: [] }]);
+    expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now() }]);
   });
 
   it('sends the Player Controller a snapshot of the Session in Setup on connect', async () => {
@@ -309,7 +309,7 @@ describe('the Session gateway', () => {
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
         players: [],
       },
-      { phase: 'joining', serverNow, players: [] },
+      { phase: 'joining', serverNow },
       { phase: 'joining', serverNow, you: null },
     ]);
   });
@@ -445,7 +445,7 @@ describe('the Session gateway', () => {
       expect(snapshot.you?.token).toEqual(expect.any(String));
     });
 
-    it('refuses a join during Setup: the game is not open yet', async () => {
+    it('refuses a join during Setup: the Session is not open yet', async () => {
       const player = await server.connect('play');
 
       const ack: CommandAck = await player.socket.emitWithAck(COMMAND_EVENT, {
@@ -453,7 +453,7 @@ describe('the Session gateway', () => {
         nickname: 'Alice',
       });
 
-      expect(ack).toEqual({ ok: false, error: 'The game is not open yet.' });
+      expect(ack).toEqual({ ok: false, error: 'The Session is not open yet.' });
     });
 
     it('refuses a nickname that an online Player holds, after normalization', async () => {
@@ -468,10 +468,25 @@ describe('the Session gateway', () => {
         nickname: 'ALICE',
       });
 
-      expect(ack).toEqual({ ok: false, error: 'That nickname is taken.' });
+      expect(ack).toEqual({ ok: false, error: 'That Nickname is taken.' });
     });
 
-    it('refuses the 13th join: this game is full', async () => {
+    it.each([
+      ['only whitespace', '   '],
+      ['longer than 16 characters', 'ABCDEFGHIJKLMNOPQ'],
+    ])('refuses a Nickname that is %s, saying how long one may be', async (_, nickname) => {
+      await startJoining();
+      const player = await server.connect('play');
+
+      const ack: CommandAck = await player.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'joinSession',
+        nickname,
+      });
+
+      expect(ack).toEqual({ ok: false, error: 'Nicknames are 1–16 characters.' });
+    });
+
+    it('refuses the 13th join: the Session is full', async () => {
       await startJoining();
       for (let index = 0; index < 12; index++) {
         const player = await server.connect('play');
@@ -487,7 +502,7 @@ describe('the Session gateway', () => {
         nickname: 'Latecomer',
       });
 
-      expect(ack).toEqual({ ok: false, error: 'This game is full.' });
+      expect(ack).toEqual({ ok: false, error: 'This Session is full: it has 12 Players.' });
     });
 
     it('shows the Host Console the Player list as Players join, with online dots', async () => {
@@ -497,17 +512,6 @@ describe('the Session gateway', () => {
       await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
 
       const snapshot = await host.snapshotWhere((s) => s.players.length === 1);
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true }]);
-    });
-
-    it('shows the Board the Player list as Players join', async () => {
-      await startJoining();
-      const board = await server.connect('board');
-      const player = await server.connect('play');
-
-      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
-
-      const snapshot = await board.snapshotWhere((s) => s.players.length === 1);
       expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true }]);
     });
 

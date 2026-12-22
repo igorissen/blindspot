@@ -46,7 +46,7 @@ describe('the Player Controller', () => {
     fixture.detectChanges();
   }
 
-  it('says the game is not open yet during Setup', () => {
+  it('says the Session is not open yet during Setup', () => {
     receive(SETUP);
 
     expect(text()).toContain('not open yet');
@@ -66,17 +66,31 @@ describe('the Player Controller', () => {
     expect(text()).toContain('Keep your screen on');
   });
 
-  it('sends the nickname as a joinSession command', () => {
+  it('keeps the screen-on tip once joined', () => {
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+
+    expect(page().querySelectorAll('.tip')).toHaveLength(1);
+  });
+
+  it('limits the Nickname field to 16 characters', () => {
     receive(JOINING);
 
-    join('Alice');
+    const input = page().querySelector('input[name="nickname"]') as HTMLInputElement;
+    expect(input.maxLength).toBe(16);
+    expect(input.minLength).toBe(1);
+  });
 
-    expect(socket.sent).toContainEqual({ type: 'joinSession', nickname: 'Alice' });
+  it('sends the Nickname as typed in a joinSession command: the server trims it', () => {
+    receive(JOINING);
+
+    join(' Alice ');
+
+    expect(socket.sent).toContainEqual({ type: 'joinSession', nickname: ' Alice ' });
   });
 
   it('shows the refusal when the server refuses the join', async () => {
     receive(JOINING);
-    socket.nextAck({ ok: false, error: 'That nickname is taken.' });
+    socket.nextAck({ ok: false, error: 'That Nickname is taken.' });
 
     join('Alice');
     // Flush the microtask queue: the ack resolves as a promise, then the signal updates.
@@ -84,7 +98,7 @@ describe('the Player Controller', () => {
     await Promise.resolve();
     fixture.detectChanges();
 
-    expect(alert()).toBe('That nickname is taken.');
+    expect(alert()).toBe('That Nickname is taken.');
   });
 
   it('keeps the playerToken in localStorage once joined', async () => {

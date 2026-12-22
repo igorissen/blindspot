@@ -28,7 +28,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     settings: DEFAULT_ROUND_SETTINGS,
     players: [],
   },
-  board: { phase: 'joining', serverNow: 0, players: [] },
+  board: { phase: 'joining', serverNow: 0 },
   play: { phase: 'joining', serverNow: 0, you: null },
 };
 

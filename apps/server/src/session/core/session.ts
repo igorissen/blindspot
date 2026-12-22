@@ -5,6 +5,7 @@ import {
   NICKNAME_LIMITS,
   normalize,
   type Phase,
+  type PlayerToken,
   type PlaylistList,
   type PlaylistPick,
   type PlaylistSummary,
@@ -20,10 +21,10 @@ import { shuffle } from './shuffle.js';
 
 /** A Player who joined the Session. The token is secret: only its owner's Controller receives it. */
 export interface Player {
-  token: string;
+  token: PlayerToken;
   nickname: string;
-  /** The nickname after Guess normalization, for duplicate comparison. */
-  normalized: string;
+  /** The Nickname after Guess normalization, to find a duplicate. */
+  normalizedNickname: string;
   /** Whether a Player Controller currently holds the token open. */
   online: boolean;
 }
@@ -57,17 +58,17 @@ export type AdapterCommand =
   | { type: 'playlistsListFailed'; error: string }
   | { type: 'playlistLoaded'; reference: string; playlist: LoadedPlaylist }
   | { type: 'playlistLoadFailed'; reference: string; error: string }
-  | { type: 'playerConnected'; token: string }
-  | { type: 'playerDisconnected'; token: string };
+  | { type: 'playerConnected'; token: PlayerToken }
+  | { type: 'playerDisconnected'; token: PlayerToken };
 
 /**
  * A command the core decides on. `joinSession` carries the token the gateway
- * generated for the join and whether the Player's Controller is connected:
- * the core stays pure and never invents either itself.
+ * generated for the join from the Player's connected Controller: the core stays
+ * pure and never invents a token itself.
  */
 export type SessionCommand =
   | Exclude<Command, { type: 'joinSession' }>
-  | { type: 'joinSession'; nickname: string; token: string; online: boolean }
+  | { type: 'joinSession'; nickname: string; token: PlayerToken }
   | AdapterCommand;
 
 /** Why a join was refused, for the gateway to word into a message. */
@@ -82,13 +83,13 @@ export type Effect =
    * Load one Playlist from the music source by `reference`, a listed Playlist's id or a pasted link,
    * then report back with `playlistLoaded` or `playlistLoadFailed`.
    */
-  | { type: 'loadPlaylist'; reference: string }
-  /** The join was refused; the gateway answers the Player Controller with the reason. */
-  | { type: 'joinRefused'; reason: JoinRefusal };
+  | { type: 'loadPlaylist'; reference: string };
 
 export interface Decision {
   state: SessionState;
   effects: Effect[];
+  /** Why a join was refused, for the gateway to answer the Player Controller with. Absent otherwise. */
+  refusal?: JoinRefusal;
 }
 
 /** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
@@ -165,7 +166,7 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       // Allowed in every phase: the settings apply from the next Round.
       return { state: { ...state, settings: command.settings }, effects: [BROADCAST] };
     case 'joinSession':
-      return join(state, command.nickname, command.token, command.online);
+      return join(state, command.nickname, command.token);
     case 'playerConnected':
       return setOnline(state, command.token, true);
     case 'playerDisconnected':
@@ -187,28 +188,35 @@ function isLoading(state: SessionState, reference: string): boolean {
   return state.playlist?.status === 'loading' && state.playlist.id === reference;
 }
 
-/** Decides a join: the phase must be open, the nickname valid and free, and a slot free. */
-function join(state: SessionState, rawNickname: string, token: string, online: boolean): Decision {
-  if (state.phase === 'setup') {
-    return { state, effects: [{ type: 'joinRefused', reason: 'setup' }] };
-  }
+/**
+ * Decides a join: the phase must be open, the Nickname valid and free, and a slot free.
+ * The joining Controller is connected, so the Player starts online.
+ *
+ * A Nickname held by an offline Player is refused too: reclaiming it is *Rejoin as …?*
+ * (PRD #29), which revokes the old token. Until that exists, a second Player with the
+ * same Nickname would take another slot and show twice on the Host Console.
+ */
+function join(state: SessionState, rawNickname: string, token: PlayerToken): Decision {
+  if (state.phase === 'setup') return refuse(state, 'setup');
   const nickname = rawNickname.trim();
   if (nickname.length < NICKNAME_LIMITS.min || nickname.length > NICKNAME_LIMITS.max) {
-    return { state, effects: [{ type: 'joinRefused', reason: 'invalid' }] };
+    return refuse(state, 'invalid');
   }
-  if (state.players.length >= MAX_PLAYERS) {
-    return { state, effects: [{ type: 'joinRefused', reason: 'full' }] };
+  if (state.players.length >= MAX_PLAYERS) return refuse(state, 'full');
+  const normalizedNickname = normalize(nickname);
+  if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
+    return refuse(state, 'taken');
   }
-  const normalized = normalize(nickname);
-  if (state.players.some((player) => player.online && player.normalized === normalized)) {
-    return { state, effects: [{ type: 'joinRefused', reason: 'taken' }] };
-  }
-  const player: Player = { token, nickname, normalized, online };
+  const player: Player = { token, nickname, normalizedNickname, online: true };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }
 
+function refuse(state: SessionState, refusal: JoinRefusal): Decision {
+  return { state, effects: [], refusal };
+}
+
 /** Marks the Player behind `token` online or offline. An unknown token changes nothing. */
-function setOnline(state: SessionState, token: string, online: boolean): Decision {
+function setOnline(state: SessionState, token: PlayerToken, online: boolean): Decision {
   if (!state.players.some((player) => player.token === token)) {
     return { state, effects: [] };
   }

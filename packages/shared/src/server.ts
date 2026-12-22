@@ -10,10 +10,12 @@ import {
   DISPLAYS,
   FIXED_OFFSET_SECONDS,
   MAX_PLAYLIST_LINK_LENGTH,
-  NICKNAME_LIMITS,
   ROUND_LENGTH_SECONDS,
   START_POSITIONS,
 } from './index.js';
+
+/** The longest raw Nickname accepted before trimming: well past the limit, so the core words the refusal. */
+const MAX_NICKNAME_INPUT_LENGTH = 100;
 
 export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
@@ -51,14 +53,13 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('startSession') }),
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
+  /**
+   * The Nickname is checked by the Session core, which trims it and words a refusal the Player
+   * can read; the schema only bounds it, so a phone can't send megabytes.
+   */
   v.object({
     type: v.literal('joinSession'),
-    nickname: v.pipe(
-      v.string(),
-      v.trim(),
-      v.minLength(NICKNAME_LIMITS.min),
-      v.maxLength(NICKNAME_LIMITS.max),
-    ),
+    nickname: v.pipe(v.string(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
   }),
 ]);
 

@@ -30,8 +30,8 @@ export class FakeSessionSocket implements SessionSocket {
     for (const listener of this.listeners.get(event) ?? []) listener(payload as never);
   }
 
-  emitWithAck(event: string, payload: unknown): Promise<CommandAck> {
-    if (event === COMMAND_EVENT) this.sent.push(payload as Command);
+  emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck> {
+    this.emit(event, command);
     return Promise.resolve(this.acks.shift() ?? { ok: true });
   }
 

@@ -27,14 +27,14 @@ describe('the Board', () => {
   const alert = () => page().querySelector('[role="alert"]')?.textContent?.trim();
 
   it('shows the phase it receives', () => {
-    emit(SNAPSHOT_EVENT, { phase: 'joining', serverNow: 0, players: [] } satisfies BoardSnapshot);
+    emit(SNAPSHOT_EVENT, { phase: 'joining', serverNow: 0 } satisfies BoardSnapshot);
 
     expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
     expect(alert()).toBeUndefined();
   });
 
   it('says it was opened in another tab once another Board takes over', () => {
-    emit(SNAPSHOT_EVENT, { phase: 'joining', serverNow: 0, players: [] } satisfies BoardSnapshot);
+    emit(SNAPSHOT_EVENT, { phase: 'joining', serverNow: 0 } satisfies BoardSnapshot);
 
     emit(DISPLAY_CLOSED_EVENT, { reason: 'takenOver' });
 
@@ -46,29 +46,5 @@ describe('the Board', () => {
     emit(DISPLAY_CLOSED_EVENT, { reason: 'notLoopback' });
 
     expect(alert()).toBe('The Board opens only on the laptop running Blindspot, at 127.0.0.1.');
-  });
-
-  it('lists the joined Players with their online dots', () => {
-    emit(SNAPSHOT_EVENT, {
-      phase: 'joining',
-      serverNow: 0,
-      players: [
-        { nickname: 'Alice', online: true },
-        { nickname: 'Bob', online: false },
-      ],
-    } satisfies BoardSnapshot);
-
-    const items = [...page().querySelectorAll('[data-players] li')];
-    expect(items).toHaveLength(2);
-    expect(items[0].textContent).toContain('Alice');
-    expect(items[0].querySelector('[data-online-dot]')?.getAttribute('data-online')).toBe('true');
-    expect(items[1].textContent).toContain('Bob');
-    expect(items[1].querySelector('[data-online-dot]')?.getAttribute('data-online')).toBe('false');
-  });
-
-  it('shows no Players list when nobody joined', () => {
-    emit(SNAPSHOT_EVENT, { phase: 'joining', serverNow: 0, players: [] } satisfies BoardSnapshot);
-
-    expect(page().querySelector('[data-players]')).toBeNull();
   });
 });

@@ -6,7 +6,11 @@ import {
   type Display,
   type DisplayClosed,
   isLaptopDisplay,
+  LAPTOP_DISPLAYS,
   type LaptopDisplay,
+  MAX_PLAYERS,
+  NICKNAME_LIMITS,
+  type PlayerToken,
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
@@ -39,9 +43,9 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   /** The one connected Host Console and the one connected Board: a new connection takes over. */
   private readonly laptopSockets = new Map<LaptopDisplay, Socket>();
   /** Every connected Player Controller, by socket, with the token it joined or reconnected under. */
-  private readonly playSockets = new Map<Socket, string | undefined>();
+  private readonly playSockets = new Map<Socket, PlayerToken | undefined>();
   /** The sockets holding each Player token open: a Player is online while at least one holds it. */
-  private readonly tokenSockets = new Map<string, Set<Socket>>();
+  private readonly tokenSockets = new Map<PlayerToken, Set<Socket>>();
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
@@ -74,8 +78,6 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             }),
           ),
         ),
-      // The gateway answers a refused join inline in handleCommand; there is nothing to carry out.
-      joinRefused: () => {},
     },
     this.logger,
   );
@@ -96,6 +98,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       if (isLaptopDisplay(display) && !this.admitLaptopDisplay(display, socket)) return;
       (socket.data as ConnectedDisplay).display = display;
       if (display === 'play') {
+        // Only a token the Session knows is held open: a stale one (from before a restart)
+        // leaves the Controller free to join again.
         const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
         this.playSockets.set(socket, token);
         // addTokenSocket broadcasts when the first socket for the token connects,
@@ -126,7 +130,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * Tracks a socket holding `token` open, and reports the Player online when the first one
    * connects. Returns whether a broadcast went out (which reaches the new socket too).
    */
-  private addTokenSocket(token: string, socket: Socket): boolean {
+  private addTokenSocket(token: PlayerToken, socket: Socket): boolean {
     const sockets = this.tokenSockets.get(token) ?? new Set<Socket>();
     const wasEmpty = sockets.size === 0;
     sockets.add(socket);
@@ -137,7 +141,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   /** Releases a socket from `token`, and reports the Player offline when the last one lets go. */
-  private removeTokenSocket(token: string, socket: Socket): void {
+  private removeTokenSocket(token: PlayerToken, socket: Socket): void {
     const sockets = this.tokenSockets.get(token);
     if (!sockets) return;
     sockets.delete(socket);
@@ -189,22 +193,17 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   /**
    * Joins the Player Controller behind `socket` with `nickname`. The gateway generates the
    * token (the core stays pure), then words any refusal the core returns into a message.
-   * A Controller that already joined is refused: one socket holds one Player.
+   *
+   * A socket that already holds a token is refused before the core sees the command: which
+   * socket holds which token is the gateway's bookkeeping, and the core knows no sockets.
    */
   private handleJoin(socket: Socket, nickname: string): CommandAck {
     if (this.playSockets.get(socket)) {
       return { ok: false, error: 'This Controller already joined.' };
     }
     const token = randomUUID();
-    const effects = this.store.dispatch({ type: 'joinSession', nickname, token, online: true });
-    const refusal = effects.find(
-      (effect): effect is { type: 'joinRefused'; reason: JoinRefusal } =>
-        effect.type === 'joinRefused',
-    );
-    if (refusal) {
-      this.effects.run(effects);
-      return { ok: false, error: joinRefusalMessage(refusal.reason) };
-    }
+    const { effects, refusal } = this.store.dispatch({ type: 'joinSession', nickname, token });
+    if (refusal) return { ok: false, error: joinRefusalMessage(refusal) };
     this.playSockets.set(socket, token);
     // The join already added the Player online; just track the socket for disconnect.
     this.tokenSockets.set(token, new Set([socket]));
@@ -220,7 +219,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 
   /** Applies a command from a display or an adapter, then carries out its effects. */
   private dispatch(command: SessionCommand): void {
-    this.effects.run(this.store.dispatch(command));
+    this.effects.run(this.store.dispatch(command).effects);
   }
 
   /** Feeds the core the command an adapter reports once its work is done. A failure is logged, never left unhandled. */
@@ -241,19 +240,19 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     return fallback;
   }
 
+  /** The Host Console and the Board share one snapshot per room; each Player Controller gets its own. */
   private broadcast(): void {
-    this.emitSnapshot('host');
-    this.emitSnapshot('board');
+    for (const display of LAPTOP_DISPLAYS) this.emitSnapshot(display);
     for (const [socket, token] of this.playSockets) {
       socket.emit(SNAPSHOT_EVENT, this.snapshotFor('play', token));
     }
   }
 
-  private snapshotFor<D extends Display>(display: D, playerToken?: string): SnapshotFor[D] {
+  private snapshotFor<D extends Display>(display: D, playerToken?: PlayerToken): SnapshotFor[D] {
     return this.store.snapshotFor(display, this.music.signIn(), playerToken);
   }
 
-  private emitSnapshot(display: 'host' | 'board'): void {
+  private emitSnapshot(display: LaptopDisplay): void {
     this.server.to(display).emit(SNAPSHOT_EVENT, this.snapshotFor(display));
   }
 }
@@ -267,13 +266,13 @@ interface ConnectedDisplay {
 function joinRefusalMessage(reason: JoinRefusal): string {
   switch (reason) {
     case 'setup':
-      return 'The game is not open yet.';
+      return 'The Session is not open yet.';
     case 'full':
-      return 'This game is full.';
+      return `This Session is full: it has ${MAX_PLAYERS} Players.`;
     case 'taken':
-      return 'That nickname is taken.';
+      return 'That Nickname is taken.';
     case 'invalid':
-      return 'Nicknames are 1–16 characters.';
+      return `Nicknames are ${NICKNAME_LIMITS.min}–${NICKNAME_LIMITS.max} characters.`;
   }
 }
 

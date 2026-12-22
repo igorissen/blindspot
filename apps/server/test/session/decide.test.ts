@@ -356,11 +356,10 @@ describe('decide', () => {
 
   describe('joining', () => {
     const joining = () => decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
-    const join = (nickname: string, token: string, online = false): SessionCommand => ({
+    const join = (nickname: string, token: string): SessionCommand => ({
       type: 'joinSession',
       nickname,
       token,
-      online,
     });
 
     it.each([
@@ -374,19 +373,21 @@ describe('decide', () => {
         ).state,
       ],
     ])('refuses a join during %s: the Session is not open', (_, state) => {
-      const { state: next, effects } = decide(state, join('Bob', 'tok-1'), 4_000);
+      const { state: next, effects, refusal } = decide(state, join('Bob', 'tok-1'), 4_000);
 
       expect(next.players).toEqual(state.players);
-      expect(effects).toEqual([{ type: 'joinRefused', reason: 'setup' }]);
+      expect(effects).toEqual([]);
+      expect(refusal).toBe('setup');
     });
 
-    it('adds a Player who joins during Joining, and broadcasts the change', () => {
-      const { state, effects } = decide(joining(), join('Alice', 'tok-1'), 2_000);
+    it('adds a Player who joins during Joining, online, and broadcasts the change', () => {
+      const { state, effects, refusal } = decide(joining(), join('Alice', 'tok-1'), 2_000);
 
       expect(state.players).toEqual([
-        { token: 'tok-1', nickname: 'Alice', normalized: 'alice', online: false },
+        { token: 'tok-1', nickname: 'Alice', normalizedNickname: 'alice', online: true },
       ]);
       expect(effects).toEqual([{ type: 'broadcast' }]);
+      expect(refusal).toBeUndefined();
     });
 
     it('trims the nickname', () => {
@@ -400,10 +401,11 @@ describe('decide', () => {
       ['only whitespace', '   '],
       ['longer than 16 characters', 'ABCDEFGHIJKLMNOPQ'],
     ])('refuses a nickname that is %s', (_, nickname) => {
-      const { state, effects } = decide(joining(), join(nickname, 'tok-1'), 2_000);
+      const { state, effects, refusal } = decide(joining(), join(nickname, 'tok-1'), 2_000);
 
       expect(state.players).toEqual([]);
-      expect(effects).toEqual([{ type: 'joinRefused', reason: 'invalid' }]);
+      expect(effects).toEqual([]);
+      expect(refusal).toBe('invalid');
     });
 
     it('accepts a nickname of exactly 16 characters', () => {
@@ -418,50 +420,53 @@ describe('decide', () => {
       ['accents', 'Álice'],
       ['punctuation', 'Alice!'],
       ['extra whitespace', '  alice  '],
-    ])(
-      'refuses a nickname that matches an online Player after normalization: %s',
-      (_, nickname) => {
-        const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
-        const online = decide(withAlice, { type: 'playerConnected', token: 'tok-1' }, 3_000).state;
-
-        const { state, effects } = decide(online, join(nickname, 'tok-2'), 4_000);
-
-        expect(state.players).toHaveLength(1);
-        expect(effects).toEqual([{ type: 'joinRefused', reason: 'taken' }]);
-      },
-    );
-
-    it('allows a nickname held only by an offline Player', () => {
+    ])('refuses a Nickname that matches a joined Player after normalization: %s', (_, nickname) => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
-      // Alice never connected, so she is offline.
 
-      const { state } = decide(withAlice, join('alice', 'tok-2'), 3_000);
+      const { state, effects, refusal } = decide(withAlice, join(nickname, 'tok-2'), 3_000);
 
-      expect(state.players).toHaveLength(2);
+      expect(state.players).toHaveLength(1);
+      expect(effects).toEqual([]);
+      expect(refusal).toBe('taken');
     });
 
-    it('refuses the 13th join: the game is full', () => {
+    it('refuses a Nickname held by an offline Player: reclaiming it is Rejoin, not a new join', () => {
+      const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
+      const offline = decide(
+        withAlice,
+        { type: 'playerDisconnected', token: 'tok-1' },
+        3_000,
+      ).state;
+
+      const { state, refusal } = decide(offline, join('alice', 'tok-2'), 4_000);
+
+      expect(state.players).toHaveLength(1);
+      expect(refusal).toBe('taken');
+    });
+
+    it('refuses the 13th join: the Session is full', () => {
       const state = Array.from({ length: 12 }, (_, index) => `Player ${index + 1}`).reduce(
         (current, nickname, index) =>
           decide(current, join(nickname, `tok-${index}`), 2_000 + index).state,
         joining(),
       );
 
-      const { state: full, effects } = decide(state, join('Latecomer', 'tok-13'), 3_000);
+      const { state: full, effects, refusal } = decide(state, join('Latecomer', 'tok-13'), 3_000);
 
       expect(full.players).toHaveLength(12);
-      expect(effects).toEqual([{ type: 'joinRefused', reason: 'full' }]);
+      expect(effects).toEqual([]);
+      expect(refusal).toBe('full');
     });
 
-    it('marks a Player online when their token connects, and offline when it disconnects', () => {
+    it('marks a Player offline when their token disconnects, and online when it reconnects', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
-      expect(withAlice.players[0].online).toBe(false);
 
-      const online = decide(withAlice, { type: 'playerConnected', token: 'tok-1' }, 3_000).state;
-      expect(online.players[0].online).toBe(true);
+      const offline = decide(withAlice, { type: 'playerDisconnected', token: 'tok-1' }, 3_000);
+      expect(offline.state.players[0].online).toBe(false);
+      expect(offline.effects).toEqual([{ type: 'broadcast' }]);
 
-      const offline = decide(online, { type: 'playerDisconnected', token: 'tok-1' }, 4_000).state;
-      expect(offline.players[0].online).toBe(false);
+      const online = decide(offline.state, { type: 'playerConnected', token: 'tok-1' }, 4_000);
+      expect(online.state.players[0].online).toBe(true);
     });
 
     it('ignores a connection report for an unknown token', () => {
@@ -486,20 +491,11 @@ describe('decide', () => {
       const withPlayers = () => {
         const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
         const withBob = decide(withAlice, join('Bob', 'tok-2'), 3_000).state;
-        return decide(withBob, { type: 'playerConnected', token: 'tok-1' }, 4_000).state;
+        return decide(withBob, { type: 'playerDisconnected', token: 'tok-2' }, 4_000).state;
       };
 
       it('shows the Host Console every Player with their online dot', () => {
         const snapshot = snapshotFor(withPlayers(), 'host', 0, NO_SIGN_IN);
-
-        expect(snapshot.players).toEqual([
-          { nickname: 'Alice', online: true },
-          { nickname: 'Bob', online: false },
-        ]);
-      });
-
-      it('shows the Board every Player with their online dot', () => {
-        const snapshot = snapshotFor(withPlayers(), 'board', 0, NO_SIGN_IN);
 
         expect(snapshot.players).toEqual([
           { nickname: 'Alice', online: true },
@@ -531,9 +527,10 @@ describe('decide', () => {
         expect(snapshotFor(state, 'host', 0, NO_SIGN_IN).players).not.toEqual(
           expect.arrayContaining([expect.objectContaining({ token: expect.any(String) })]),
         );
-        expect(snapshotFor(state, 'board', 0, NO_SIGN_IN).players).not.toEqual(
-          expect.arrayContaining([expect.objectContaining({ token: expect.any(String) })]),
-        );
+        expect(snapshotFor(state, 'board', 0, NO_SIGN_IN)).toEqual({
+          phase: 'joining',
+          serverNow: 0,
+        });
       });
     });
   });

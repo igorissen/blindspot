@@ -49,8 +49,14 @@ export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
 /** At most 12 Players per Session; a 13th join is refused. */
 export const MAX_PLAYERS = 12;
 
-/** A nickname is trimmed and must be 1–16 characters long. */
+/** A Nickname is trimmed and must be 1–16 characters long. */
 export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
+
+/**
+ * The secret the server issues a Player at join. Their Player Controller keeps it
+ * and reconnects with it; only that Controller's snapshot ever carries it.
+ */
+export type PlayerToken = string;
 
 /**
  * The Guess normalization (#8): lowercase, no accents, `&`→`and`, no punctuation,
@@ -115,7 +121,7 @@ export type PlaylistPick =
 export type SignIn =
   { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
 
-/** A Player as the Host Console and the Board see them: their nickname and whether they are online. */
+/** A Player as the Host Console sees them: their Nickname and whether they are online. */
 export interface PlayerSummary {
   nickname: string;
   online: boolean;
@@ -131,14 +137,17 @@ export interface HostSnapshot extends SnapshotBase {
   players: PlayerSummary[];
 }
 
-export interface BoardSnapshot extends SnapshotBase {
-  /** The Players who joined, in join order. */
-  players: PlayerSummary[];
+export type BoardSnapshot = SnapshotBase;
+
+/** The Player a Player Controller belongs to, as only that Controller sees them. */
+export interface OwnPlayer {
+  nickname: string;
+  token: PlayerToken;
 }
 
 export interface PlayerSnapshot extends SnapshotBase {
   /** The Player this Controller belongs to, `null` until they join. */
-  you: { nickname: string; token: string } | null;
+  you: OwnPlayer | null;
 }
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */

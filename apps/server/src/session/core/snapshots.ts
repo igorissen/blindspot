@@ -1,4 +1,12 @@
-import type { Display, PlayerSummary, PlaylistPick, SignIn, SnapshotFor } from '@blindspot/shared';
+import type {
+  Display,
+  OwnPlayer,
+  PlayerSummary,
+  PlayerToken,
+  PlaylistPick,
+  SignIn,
+  SnapshotFor,
+} from '@blindspot/shared';
 import type { PickedPlaylist, Player, SessionState } from './session.js';
 
 /**
@@ -11,7 +19,7 @@ const PROJECTIONS: {
     state: SessionState,
     now: number,
     signIn: SignIn,
-    playerToken: string | undefined,
+    playerToken: PlayerToken | undefined,
   ) => SnapshotFor[D];
 } = {
   host: (state, now, signIn) => ({
@@ -23,11 +31,7 @@ const PROJECTIONS: {
     settings: state.settings,
     players: playerSummaries(state.players),
   }),
-  board: (state, now) => ({
-    phase: state.phase,
-    serverNow: now,
-    players: playerSummaries(state.players),
-  }),
+  board: (state, now) => ({ phase: state.phase, serverNow: now }),
   play: (state, now, _signIn, playerToken) => ({
     phase: state.phase,
     serverNow: now,
@@ -41,7 +45,7 @@ export function snapshotFor<D extends Display>(
   display: D,
   now: number,
   signIn: SignIn,
-  playerToken?: string,
+  playerToken?: PlayerToken,
 ): SnapshotFor[D] {
   return PROJECTIONS[display](state, now, signIn, playerToken);
 }
@@ -53,13 +57,13 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
   return { status: 'loaded', id, name, loadedCount: tracks.length, skippedCount };
 }
 
-/** The Player list the Host Console and the Board see: nicknames and online dots, never tokens. */
+/** The Player list the Host Console sees: Nicknames and online dots, never tokens. */
 function playerSummaries(players: Player[]): PlayerSummary[] {
   return players.map(({ nickname, online }) => ({ nickname, online }));
 }
 
 /** The Player a Controller belongs to, or `null` when the token is unknown (a stale Session). */
-function ownPlayer(players: Player[], token: string): { nickname: string; token: string } | null {
+function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
   const player = players.find((candidate) => candidate.token === token);
   return player ? { nickname: player.nickname, token: player.token } : null;
 }
