@@ -13,6 +13,7 @@ import {
 import { CommandSchema, DisplayAuthSchema } from '@blindspot/shared/server';
 import { Inject, Logger } from '@nestjs/common';
 import {
+  ConnectedSocket,
   MessageBody,
   type OnGatewayConnection,
   type OnGatewayDisconnect,
@@ -81,7 +82,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         return;
       }
       const { display } = auth.output;
-      if (isLaptopDisplay(display) && !this.takeOver(display, socket)) return;
+      if (isLaptopDisplay(display) && !this.admitLaptopDisplay(display, socket)) return;
       void socket.join(display);
       socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display));
     } catch (error) {
@@ -99,19 +100,22 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * Makes `socket` the one Host Console or Board, closing the tab it replaces.
    * Refuses it, and returns false, unless it comes from the laptop itself (ADR 0003).
    */
-  private takeOver(display: LaptopDisplay, socket: Socket): boolean {
+  private admitLaptopDisplay(display: LaptopDisplay, socket: Socket): boolean {
     if (!isLoopback(socket.handshake.address)) {
-      close(socket, { reason: 'notLoopback' });
+      closeDisplay(socket, { reason: 'notLoopback' });
       return false;
     }
     const replaced = this.laptopSockets.get(display);
     this.laptopSockets.set(display, socket);
-    if (replaced) close(replaced, { reason: 'takenOver' });
+    if (replaced) closeDisplay(replaced, { reason: 'takenOver' });
     return true;
   }
 
   @SubscribeMessage(COMMAND_EVENT)
-  handleCommand(@MessageBody() body: unknown): CommandAck {
+  handleCommand(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown): CommandAck {
+    if (socket !== this.laptopSockets.get('host')) {
+      return { ok: false, error: 'Only the Host Console can send commands.' };
+    }
     const command = v.safeParse(CommandSchema, body);
     if (!command.success) {
       return { ok: false, error: `Invalid command: ${v.summarize(command.issues)}` };
@@ -151,7 +155,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 }
 
 /** Tells a display why it is being closed, then disconnects it, so it does not reconnect on its own. */
-function close(socket: Socket, closed: DisplayClosed): void {
+function closeDisplay(socket: Socket, closed: DisplayClosed): void {
   socket.emit(DISPLAY_CLOSED_EVENT, closed);
   socket.disconnect(true);
 }

@@ -3,6 +3,7 @@ import {
   type Command,
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
+  type Display,
   type DisplayClosed,
   type HostSnapshot,
   type RoundSettings,
@@ -59,6 +60,14 @@ describe('the Session gateway', () => {
   afterEach(async () => {
     await server.close();
   });
+
+  /** Connects as `display` through the LAN address, as a phone would. */
+  const connectFromLan = (display: Display) =>
+    io(`http://${lanAddress}:${new URL(server.baseUrl).port}`, {
+      auth: { display },
+      transports: ['websocket'],
+      forceNew: true,
+    });
 
   it('sends the Host Console a snapshot of the Session in Setup on connect', async () => {
     const { snapshots } = await server.connect('host');
@@ -133,11 +142,7 @@ describe('the Session gateway', () => {
   it.skipIf(!lanAddress).each(['host', 'board'] as const)(
     'refuses a %s connection from an address other than the laptop itself',
     async (display) => {
-      const socket = io(server.baseUrl.replace('127.0.0.1', lanAddress!), {
-        auth: { display },
-        transports: ['websocket'],
-        forceNew: true,
-      });
+      const socket = connectFromLan(display);
 
       expect(await closedBy(socket)).toEqual({
         closed: { reason: 'notLoopback' },
@@ -151,11 +156,7 @@ describe('the Session gateway', () => {
     'keeps the Host Console connected when a display from the LAN is refused',
     async () => {
       const host = await server.connect('host');
-      const socket = io(server.baseUrl.replace('127.0.0.1', lanAddress!), {
-        auth: { display: 'host' },
-        transports: ['websocket'],
-        forceNew: true,
-      });
+      const socket = connectFromLan('host');
 
       await closedBy(socket);
 
@@ -165,16 +166,25 @@ describe('the Session gateway', () => {
   );
 
   it.skipIf(!lanAddress)('lets a Player Controller connect from the LAN', async () => {
-    const socket = io(server.baseUrl.replace('127.0.0.1', lanAddress!), {
-      auth: { display: 'play' },
-      transports: ['websocket'],
-      forceNew: true,
-    });
+    const socket = connectFromLan('play');
 
     await new Promise((resolve) => socket.once('snapshot', resolve));
 
     expect(socket.connected).toBe(true);
     socket.close();
+  });
+
+  it('refuses commands from any display but the Host Console', async () => {
+    const player = await server.connect('play');
+    const board = await server.connect('board');
+
+    for (const display of [player, board]) {
+      const ack: CommandAck = await display.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'listPlaylists',
+      });
+      expect(ack).toEqual({ ok: false, error: 'Only the Host Console can send commands.' });
+    }
+    expect(board.snapshots).toHaveLength(1);
   });
 
   it('lists the music source Playlists for the Host Console', async () => {
@@ -263,10 +273,11 @@ describe('the Session gateway', () => {
     await host.snapshotWhere(loadedParty);
     await send(host, { type: 'startSession' });
     const board = await server.connect('board');
+    const next = board.nextSnapshot();
 
     await send(host, { type: 'backToSetup' });
 
-    expect((await board.nextSnapshot()).phase).toBe('setup');
+    expect((await next).phase).toBe('setup');
   });
 
   it('applies the Round settings the Host sets', async () => {

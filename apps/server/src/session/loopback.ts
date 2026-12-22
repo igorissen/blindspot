@@ -15,12 +15,13 @@ export function isLoopback(address: string): boolean {
 
 /** `::1` however it is written: seven zero groups, then 1. */
 function expandsToLoopback(ipv6: string): boolean {
-  const [head = '', tail] = ipv6.split('::');
-  const groups = (part: string) => (part === '' ? [] : part.split(':'));
-  const written = [...groups(head), ...(tail === undefined ? [] : groups(tail))];
-  const zeros = Array<string>(8 - written.length).fill('0');
-  const all = tail === undefined ? written : [...groups(head), ...zeros, ...groups(tail)];
+  const [head, tail] = ipv6.split('::').map((part) => (part === '' ? [] : part.split(':')));
+  const groups =
+    tail === undefined
+      ? head
+      : [...head, ...Array<string>(8 - head.length - tail.length).fill('0'), ...tail];
   return (
-    all.length === 8 && all.every((group, i) => Number.parseInt(group, 16) === (i === 7 ? 1 : 0))
+    groups.length === 8 &&
+    groups.every((group, i) => Number.parseInt(group, 16) === (i === 7 ? 1 : 0))
   );
 }
