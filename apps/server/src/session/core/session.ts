@@ -33,12 +33,15 @@ export type PickedPlaylist =
   | Exclude<PlaylistPick, { status: 'loaded' }>
   | { status: 'loaded'; id: string; name: string; tracks: Track[]; skippedCount: number };
 
-/** What the adapters report back once an effect has finished: never sent by a display. */
+/**
+ * What the adapters report back once an effect has finished: never sent by a display.
+ * A load reports the `reference` it was asked for, which a pasted link makes differ from the loaded Playlist's id.
+ */
 export type AdapterCommand =
   | { type: 'playlistsListed'; playlists: PlaylistSummary[] }
   | { type: 'playlistsListFailed'; error: string }
-  | { type: 'playlistLoaded'; playlist: LoadedPlaylist }
-  | { type: 'playlistLoadFailed'; playlistId: string; error: string };
+  | { type: 'playlistLoaded'; reference: string; playlist: LoadedPlaylist }
+  | { type: 'playlistLoadFailed'; reference: string; error: string };
 
 export type SessionCommand = Command | AdapterCommand;
 
@@ -47,8 +50,11 @@ export type Effect =
   | { type: 'broadcast' }
   /** Ask the music source for the Playlists, then report back with `playlistsListed` or `playlistsListFailed`. */
   | { type: 'listPlaylists' }
-  /** Load one Playlist from the music source, then report back with `playlistLoaded` or `playlistLoadFailed`. */
-  | { type: 'loadPlaylist'; playlistId: string };
+  /**
+   * Load one Playlist from the music source by `reference`, a listed Playlist's id or a pasted link,
+   * then report back with `playlistLoaded` or `playlistLoadFailed`.
+   */
+  | { type: 'loadPlaylist'; reference: string };
 
 export interface Decision {
   state: SessionState;
@@ -96,14 +102,12 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return { state: { ...state, phase: 'joining', tracks, seed }, effects: [BROADCAST] };
     }
     case 'pickPlaylist':
-      if (state.phase !== 'setup') return { state, effects: [] };
-      return {
-        state: { ...state, playlist: { status: 'loading', id: command.playlistId } },
-        effects: [{ type: 'loadPlaylist', playlistId: command.playlistId }, BROADCAST],
-      };
+      return pickPlaylist(state, command.playlistId);
+    case 'pickPlaylistLink':
+      return pickPlaylist(state, command.link);
     case 'playlistLoaded': {
+      if (!isLoading(state, command.reference)) return { state, effects: [] };
       const { id, name, items } = command.playlist;
-      if (!isLoading(state, id)) return { state, effects: [] };
       const tracks = items.flatMap((item) =>
         item.kind === 'track' && item.playable ? [item.track] : [],
       );
@@ -114,7 +118,7 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       };
     }
     case 'playlistLoadFailed': {
-      const { playlistId: id, error } = command;
+      const { reference: id, error } = command;
       if (!isLoading(state, id)) return { state, effects: [] };
       return {
         state: { ...state, playlist: { status: 'failed', id, error } },
@@ -131,7 +135,16 @@ export function decide(state: SessionState, command: SessionCommand, now: number
   }
 }
 
-/** Whether `playlistId` is the Playlist still loading: a load for any other one finished too late. */
-function isLoading(state: SessionState, playlistId: string): boolean {
-  return state.playlist?.status === 'loading' && state.playlist.id === playlistId;
+/** Loads the Playlist the Host picked by `reference`, a listed Playlist's id or a pasted link. Locked after Setup. */
+function pickPlaylist(state: SessionState, reference: string): Decision {
+  if (state.phase !== 'setup') return { state, effects: [] };
+  return {
+    state: { ...state, playlist: { status: 'loading', id: reference } },
+    effects: [{ type: 'loadPlaylist', reference }, BROADCAST],
+  };
+}
+
+/** Whether `reference` is the Playlist still loading: a load for any other one finished too late. */
+function isLoading(state: SessionState, reference: string): boolean {
+  return state.playlist?.status === 'loading' && state.playlist.id === reference;
 }

@@ -1,0 +1,38 @@
+{
+  "href": "https://api.spotify.com/v1/me/playlists?offset=50&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 50,
+  "previous": "https://api.spotify.com/v1/me/playlists?offset=0&limit=50",
+  "total": 52,
+  "items": [
+    {
+      "collaborative": false,
+      "description": "The hottest 50. Cover: a pop star",
+      "external_urls": { "spotify": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M" },
+      "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
+      "id": "37i9dQZF1DXcBWIGoYBM5M",
+      "images": [
+        {
+          "height": null,
+          "url": "https://i.scdn.co/image/ab67706f00000002editorial",
+          "width": null
+        }
+      ],
+      "name": "Today’s Top Hits",
+      "owner": {
+        "display_name": "Spotify",
+        "external_urls": { "spotify": "https://open.spotify.com/user/spotify" },
+        "href": "https://api.spotify.com/v1/users/spotify",
+        "id": "spotify",
+        "type": "user",
+        "uri": "spotify:user:spotify"
+      },
+      "public": true,
+      "snapshot_id": "AAAAD3NnYXBzaG90SWQ",
+      "items": null,
+      "type": "playlist",
+      "uri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
+    }
+  ]
+}

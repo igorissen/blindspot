@@ -9,6 +9,7 @@ import {
   type Display,
   DISPLAYS,
   FIXED_OFFSET_SECONDS,
+  MAX_PLAYLIST_LINK_LENGTH,
   ROUND_LENGTH_SECONDS,
   START_POSITIONS,
 } from './index.js';
@@ -39,6 +40,11 @@ export const RoundSettingsSchema = v.object({
 export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('listPlaylists') }),
   v.object({ type: v.literal('pickPlaylist'), playlistId: v.pipe(v.string(), v.nonEmpty()) }),
+  /** A Playlist link the Host pasted: the music source reads it, so the schema only bounds it. */
+  v.object({
+    type: v.literal('pickPlaylistLink'),
+    link: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(MAX_PLAYLIST_LINK_LENGTH)),
+  }),
   v.object({ type: v.literal('startSession') }),
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
@@ -52,6 +58,7 @@ export const CommandSchema = v.variant('type', [
 export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   listPlaylists: 'host',
   pickPlaylist: 'host',
+  pickPlaylistLink: 'host',
   startSession: 'host',
   backToSetup: 'host',
   setRoundSettings: 'host',

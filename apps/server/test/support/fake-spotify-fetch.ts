@@ -13,7 +13,15 @@ export type SpotifyFixture =
   | 'token-authorization-code'
   | 'token-refresh'
   | 'token-refresh-without-rotation'
-  | 'token-invalid-grant';
+  | 'token-invalid-grant'
+  | 'me-playlists'
+  | 'me-playlists-page-2'
+  | 'playlist'
+  | 'playlist-spotify-owned'
+  | 'playlist-items'
+  | 'playlist-items-page-2'
+  | 'error-premium-required'
+  | 'error-not-found';
 
 /**
  * Stands in for `fetch` in front of Spotify: it answers each request with the

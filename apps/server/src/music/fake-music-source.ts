@@ -1,5 +1,10 @@
 import type { PlaylistSummary, SignIn } from '@blindspot/shared';
-import type { LoadedPlaylist, MusicSource, PlaylistItem } from './music-source.js';
+import {
+  type LoadedPlaylist,
+  type MusicSource,
+  MusicSourceError,
+  type PlaylistItem,
+} from './music-source.js';
 
 /** One entry of a fake Playlist, written short: a track is playable and 3 minutes long unless it says otherwise. */
 export type FakeItem =
@@ -17,6 +22,8 @@ export interface FakePlaylist {
   id: string;
   name: string;
   items: FakeItem[];
+  /** Greys the Playlist out with this explanation, as Spotify's own Playlists are. */
+  unavailableReason?: string;
 }
 
 /**
@@ -42,13 +49,19 @@ export class FakeMusicSource implements MusicSource {
 
   async listPlaylists(): Promise<PlaylistSummary[]> {
     this.throwIfFailing('listPlaylists');
-    return this.playlists.map(({ id, name, items }) => ({ id, name, itemCount: items.length }));
+    return this.playlists.map(({ id, name, items, unavailableReason = null }) => ({
+      id,
+      name,
+      itemCount: items.length,
+      unavailableReason,
+    }));
   }
 
-  async loadPlaylist(playlistId: string): Promise<LoadedPlaylist> {
+  async loadPlaylist(reference: string): Promise<LoadedPlaylist> {
     this.throwIfFailing('loadPlaylist');
-    const playlist = this.playlists.find(({ id }) => id === playlistId);
-    if (!playlist) throw new Error(`The fake has no Playlist ${playlistId}`);
+    const playlist = this.playlists.find(({ id }) => id === reference);
+    if (!playlist) throw new Error(`The fake has no Playlist ${reference}`);
+    if (playlist.unavailableReason) throw new MusicSourceError(playlist.unavailableReason);
     return { id: playlist.id, name: playlist.name, items: playlist.items.map(toPlaylistItem) };
   }
 
@@ -80,7 +93,7 @@ function track(id: string, title: string, ...artists: string[]): FakeItem {
   return { kind: 'track', id, title, artists };
 }
 
-/** What `MUSIC_SOURCE=fake` offers: made-up tracks, with a few items for a load to skip. */
+/** What `MUSIC_SOURCE=fake` offers: made-up tracks, a few items for a load to skip, and one Playlist greyed out. */
 export const DEMO_PLAYLISTS: FakePlaylist[] = [
   {
     id: 'demo-neon-nights',
@@ -108,5 +121,11 @@ export const DEMO_PLAYLISTS: FakePlaylist[] = [
       track('sc-4', 'Oat Milk Blues', 'Harbor Lights', 'Penny Gale'),
       track('sc-5', 'Second Cup', 'Ellis Moon'),
     ],
+  },
+  {
+    id: 'demo-weekly-hits',
+    name: 'Weekly Hits',
+    items: [track('wh-1', 'Number One Again', 'The Charts')],
+    unavailableReason: 'Greyed out as Spotify’s own Playlists are: pick another one.',
   },
 ];

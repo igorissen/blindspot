@@ -10,14 +10,24 @@ export interface MusicSource {
   signIn(): SignIn;
   /** The Playlists the Host can pick. */
   listPlaylists(): Promise<PlaylistSummary[]>;
-  /** Every item of one Playlist, playable or not: the Session core decides what to skip. */
-  loadPlaylist(playlistId: string): Promise<LoadedPlaylist>;
+  /**
+   * Every item of one Playlist, playable or not: the Session core decides what to skip.
+   * `reference` is a listed Playlist's id or a link the Host pasted, which only the source can read.
+   */
+  loadPlaylist(reference: string): Promise<LoadedPlaylist>;
   /** Plays a track on the Host Console from `offsetMs` into it. */
   play(trackId: string, offsetMs: number): Promise<void>;
   pause(): Promise<void>;
 }
 
 export const MUSIC_SOURCE = Symbol('MusicSource');
+
+/**
+ * A failure the Host can act on, such as a Playlist the source can't read or
+ * an account without Premium: its message is shown on the Host Console as it is.
+ * Any other error a source throws is logged, and the Host sees a generic message.
+ */
+export class MusicSourceError extends Error {}
 
 /** A track a Round can play. Only the Host Console sees it before its Reveal (ADR 0003). */
 export interface Track {
@@ -29,9 +39,15 @@ export interface Track {
   coverUrl: string | null;
 }
 
-/** One entry of a Playlist. Only a playable track can be played in a Round. */
+/**
+ * One entry of a Playlist. Only a playable track can be played in a Round. An
+ * `unavailable` entry is one the source no longer has, such as a track removed from its catalogue.
+ */
 export type PlaylistItem =
-  { kind: 'track'; playable: boolean; track: Track } | { kind: 'episode' } | { kind: 'localFile' };
+  | { kind: 'track'; playable: boolean; track: Track }
+  | { kind: 'episode' }
+  | { kind: 'localFile' }
+  | { kind: 'unavailable' };
 
 export interface LoadedPlaylist {
   id: string;
