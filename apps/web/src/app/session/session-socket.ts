@@ -1,6 +1,7 @@
 import {
   COMMAND_EVENT,
   type Command,
+  type CommandAck,
   DISPLAY_CLOSED_EVENT,
   DISPLAY_NAMES,
   type DisplayAuth,
@@ -14,11 +15,15 @@ import {
 import { DestroyRef, InjectionToken, type Signal, inject, signal } from '@angular/core';
 import { io } from 'socket.io-client';
 
+/** The localStorage key a Player Controller keeps its server-issued token under. */
+export const PLAYER_TOKEN_KEY = 'blindspot.playerToken';
+
 /** The part of a Socket.IO client socket the displays use. */
 export interface SessionSocket {
   on(event: typeof SNAPSHOT_EVENT, listener: (snapshot: never) => void): void;
   on(event: typeof DISPLAY_CLOSED_EVENT, listener: (closed: DisplayClosed) => void): void;
   emit(event: typeof COMMAND_EVENT, command: Command): void;
+  emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck>;
   disconnect(): void;
 }
 
@@ -27,7 +32,21 @@ export type SessionSocketFactory = (auth: DisplayAuth) => SessionSocket;
 /** Opens the Socket.IO connection to the server that served the page. Specs swap in a fake. */
 export const SESSION_SOCKET_FACTORY = new InjectionToken<SessionSocketFactory>(
   'SessionSocketFactory',
-  { providedIn: 'root', factory: () => (auth) => io({ auth }) },
+  {
+    providedIn: 'root',
+    factory: () => (auth) => {
+      const socket = io({ auth });
+      const sessionSocket: SessionSocket = {
+        on: (event, listener) => {
+          socket.on(event, listener as (...args: unknown[]) => void);
+        },
+        emit: (event, command) => socket.emit(event, command),
+        emitWithAck: (event, command) => socket.emitWithAck(event, command) as Promise<CommandAck>,
+        disconnect: () => socket.disconnect(),
+      };
+      return sessionSocket;
+    },
+  },
 );
 
 export interface SessionConnection<D extends Display> {
@@ -35,6 +54,8 @@ export interface SessionConnection<D extends Display> {
   snapshot: Signal<SnapshotFor[D] | undefined>;
   /** Sends a command to the Session. The server answers with a new snapshot if it changed anything. */
   send(command: Command): void;
+  /** Sends a command and resolves with the server's acknowledgement. */
+  sendWithAck(command: Command): Promise<CommandAck>;
   /**
    * What the page shows instead of the Session once the server has closed this Host Console or Board,
    * or `undefined` while it is open. A closed display does not reconnect on its own.
@@ -47,9 +68,16 @@ function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): strin
   return `The ${DISPLAY_NAMES[display]} opens only on the laptop running Blindspot, at 127.0.0.1.`;
 }
 
+/** The auth a display connects with: its role, and a Player Controller's stored token. */
+function authFor(display: Display): DisplayAuth {
+  if (display !== 'play') return { display };
+  const playerToken = localStorage.getItem(PLAYER_TOKEN_KEY) ?? undefined;
+  return { display, playerToken };
+}
+
 /** Connects the calling page to the Session as `display`. The connection closes with the page. */
 export function injectSession<D extends Display>(display: D): SessionConnection<D> {
-  const socket = inject(SESSION_SOCKET_FACTORY)({ display });
+  const socket = inject(SESSION_SOCKET_FACTORY)(authFor(display));
   const snapshot = signal<SnapshotFor[D] | undefined>(undefined);
   const closed = signal<string | undefined>(undefined);
   socket.on(SNAPSHOT_EVENT, (next: SnapshotFor[D]) => snapshot.set(next));
@@ -60,6 +88,7 @@ export function injectSession<D extends Display>(display: D): SessionConnection<
   return {
     snapshot: snapshot.asReadonly(),
     send: (command) => socket.emit(COMMAND_EVENT, command),
+    sendWithAck: (command) => socket.emitWithAck(COMMAND_EVENT, command),
     closedMessage: closed.asReadonly(),
   };
 }

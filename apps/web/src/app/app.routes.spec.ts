@@ -26,9 +26,10 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     playlists: null,
     playlist: null,
     settings: DEFAULT_ROUND_SETTINGS,
+    players: [],
   },
   board: { phase: 'joining', serverNow: 0 },
-  play: { phase: 'joining', serverNow: 0 },
+  play: { phase: 'joining', serverNow: 0, you: null },
 };
 
 describe('display routes', () => {

@@ -32,7 +32,7 @@ export interface TestServer {
   logger: RecordingLogger;
   baseUrl: string;
   /** Connects a real Socket.IO client as `display` and resolves once it has its first snapshot. */
-  connect<D extends Display>(display: D): Promise<TestDisplay<D>>;
+  connect<D extends Display>(display: D, playerToken?: string): Promise<TestDisplay<D>>;
   close(): Promise<void>;
 }
 
@@ -94,8 +94,8 @@ export async function startTestServer({
     music,
     logger,
     baseUrl,
-    async connect<D extends Display>(display: D) {
-      const auth: DisplayAuth = { display };
+    async connect<D extends Display>(display: D, playerToken?: string) {
+      const auth: DisplayAuth = { display, playerToken };
       const socket = io(baseUrl, { auth, transports: ['websocket'], forceNew: true });
       sockets.push(socket);
       const testDisplay = recordSnapshots<D>(socket);

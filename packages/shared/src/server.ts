@@ -14,8 +14,13 @@ import {
   START_POSITIONS,
 } from './index.js';
 
+/** The longest raw Nickname accepted before trimming: well past the limit, so the core words the refusal. */
+const MAX_NICKNAME_INPUT_LENGTH = 100;
+
 export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
+  /** A Player Controller reconnects with the token the server issued at join. */
+  playerToken: v.optional(v.string()),
 });
 
 export const RoundSettingsSchema = v.object({
@@ -48,6 +53,14 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('startSession') }),
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
+  /**
+   * The Nickname is checked by the Session core, which trims it and words a refusal the Player
+   * can read; the schema only bounds it, so a phone can't send megabytes.
+   */
+  v.object({
+    type: v.literal('joinSession'),
+    nickname: v.pipe(v.string(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
+  }),
 ]);
 
 /**
@@ -62,4 +75,5 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   startSession: 'host',
   backToSetup: 'host',
   setRoundSettings: 'host',
+  joinSession: 'play',
 };

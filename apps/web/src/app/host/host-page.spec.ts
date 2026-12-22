@@ -17,6 +17,7 @@ const LISTED: HostSnapshot = {
   },
   playlist: null,
   settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
+  players: [],
 };
 
 const LOADED: HostSnapshot = {
@@ -285,6 +286,32 @@ describe('the Host Console', () => {
       click('Back to Setup');
 
       expect(socket.sent).toContainEqual({ type: 'backToSetup' });
+    });
+
+    it('lists the joined Players with their online dots', () => {
+      receive({
+        ...LOADED,
+        phase: 'joining',
+        players: [
+          { nickname: 'Alice', online: true },
+          { nickname: 'Bob', online: false },
+        ],
+      });
+
+      const items = [...page().querySelectorAll('[data-players] li')];
+      expect(items).toHaveLength(2);
+      expect(items[0].textContent).toContain('Alice');
+      expect(items[0].querySelector('[data-online-dot]')?.getAttribute('data-online')).toBe('true');
+      expect(items[1].textContent).toContain('Bob');
+      expect(items[1].querySelector('[data-online-dot]')?.getAttribute('data-online')).toBe(
+        'false',
+      );
+    });
+
+    it('shows no Players section when nobody joined', () => {
+      receive({ ...LOADED, phase: 'joining', players: [] });
+
+      expect(page().querySelector('[data-players]')).toBeNull();
     });
   });
 
