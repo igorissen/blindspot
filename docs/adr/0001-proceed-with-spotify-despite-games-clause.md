@@ -22,4 +22,3 @@ Spotify's Developer Policy (§III.2) says "Do not create a game, including trivi
   - Jamendo and Audius are free but carry music guests won't recognise.
   - The Host's own local audio files are the cleanest fallback, with full tracks and no platform terms, but the Host has to own and organise the music. The seam keeps that option open.
 - **Stop.** Rejected: the risk falls only on each Host's own developer app.
-- **Stop.** Rejected: the risk falls only on each Host's own developer app.
