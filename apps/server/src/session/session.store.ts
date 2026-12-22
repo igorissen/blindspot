@@ -1,4 +1,4 @@
-import type { Display, SnapshotFor } from '@blindspot/shared';
+import type { Display, SignIn, SnapshotFor } from '@blindspot/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from './clock.js';
 import {
@@ -25,7 +25,7 @@ export class SessionStore {
     return effects;
   }
 
-  snapshotFor<D extends Display>(display: D): SnapshotFor[D] {
-    return snapshotFor(this.state, display, this.clock.now());
+  snapshotFor<D extends Display>(display: D, signIn: SignIn): SnapshotFor[D] {
+    return snapshotFor(this.state, display, this.clock.now(), signIn);
   }
 }

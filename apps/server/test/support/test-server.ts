@@ -10,6 +10,7 @@ import { io, type Socket } from 'socket.io-client';
 import { AppModule } from '../../src/app.module.js';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
 import { MUSIC_SOURCE } from '../../src/music/music-source.js';
+import { SPOTIFY_FETCH } from '../../src/music/spotify/spotify-auth.js';
 import { CLOCK } from '../../src/session/clock.js';
 import { FakeClock } from './fake-clock.js';
 
@@ -26,6 +27,7 @@ export class RecordingLogger implements LoggerService {
 export interface TestServer {
   app: INestApplication;
   clock: FakeClock;
+  /** The fake music source, unused when the app runs with Spotify. */
   music: FakeMusicSource;
   logger: RecordingLogger;
   baseUrl: string;
@@ -47,23 +49,39 @@ export interface TestDisplay<D extends Display> {
 export interface TestServerOptions {
   /** The music source the app runs with: the fake with its demo Playlists when left out. */
   music?: FakeMusicSource;
+  /** Runs the app with the Spotify music source instead, in front of this fake `fetch`. */
+  spotify?: { fetch: typeof fetch };
 }
+
+/** The Spotify app the test server signs in to. */
+export const TEST_SPOTIFY = {
+  clientId: 'test-client-id',
+  redirectUri: 'http://127.0.0.1:8888/callback',
+};
 
 /** Boots the real Nest app on a random port with a fake Clock, which also schedules, and a fake music source (#24). */
 export async function startTestServer({
   music = new FakeMusicSource(),
+  spotify,
 }: TestServerOptions = {}): Promise<TestServer> {
   const clientDir = await mkdtemp(join(tmpdir(), 'blindspot-client-'));
   const clock = new FakeClock();
   const logger = new RecordingLogger();
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.forRoot({ clientDir, musicSource: 'fake' })],
+  const builder = Test.createTestingModule({
+    imports: [
+      AppModule.forRoot({
+        clientDir,
+        musicSource: spotify ? { kind: 'spotify', ...TEST_SPOTIFY } : { kind: 'fake' },
+      }),
+    ],
   })
     .overrideProvider(CLOCK)
-    .useValue(clock)
-    .overrideProvider(MUSIC_SOURCE)
-    .useValue(music)
-    .compile();
+    .useValue(clock);
+  const moduleRef = await (
+    spotify
+      ? builder.overrideProvider(SPOTIFY_FETCH).useValue(spotify.fetch)
+      : builder.overrideProvider(MUSIC_SOURCE).useValue(music)
+  ).compile();
   const app = moduleRef.createNestApplication({ logger });
   await app.listen(0);
   const { port } = app.getHttpServer().address() as AddressInfo;

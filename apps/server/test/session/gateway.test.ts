@@ -41,7 +41,13 @@ describe('the Session gateway', () => {
     const { snapshots } = await server.connect('host');
 
     expect(snapshots).toEqual([
-      { phase: 'setup', serverNow: server.clock.now(), playlists: null, playlist: null },
+      {
+        phase: 'setup',
+        serverNow: server.clock.now(),
+        signIn: { status: 'notNeeded' },
+        playlists: null,
+        playlist: null,
+      },
     ]);
   });
 
@@ -124,6 +130,7 @@ describe('the Session gateway', () => {
       {
         phase: 'joining',
         serverNow,
+        signIn: { status: 'notNeeded' },
         playlists: null,
         playlist: { status: 'loaded', id: 'party', name: 'Party', loadedCount: 2, skippedCount: 2 },
       },

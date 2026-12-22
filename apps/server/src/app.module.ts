@@ -1,14 +1,14 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { MusicModule } from './music/music.module.js';
-import type { MusicSourceKind } from './music/music-source-kind.js';
+import type { MusicSourceConfig } from './music/music-source-config.js';
 import { SessionModule } from './session/session.module.js';
 
 export interface AppOptions {
   /** The built Angular app: its index.html answers every display route. */
   clientDir: string;
-  /** Where the music comes from, read from `MUSIC_SOURCE`. */
-  musicSource: MusicSourceKind;
+  /** Where the music comes from, read from `MUSIC_SOURCE` and `.env`. */
+  musicSource: MusicSourceConfig;
 }
 
 @Module({})

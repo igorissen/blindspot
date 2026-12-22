@@ -1,0 +1,7 @@
+{
+  "access_token": "BQAccessTokenFromTheRefresh",
+  "token_type": "Bearer",
+  "expires_in": 3600,
+  "refresh_token": "AQRotatedRefreshToken",
+  "scope": "playlist-read-private playlist-read-collaborative user-modify-playback-state user-read-playback-state streaming"
+}

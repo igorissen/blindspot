@@ -1,20 +1,49 @@
-import { type DynamicModule, Module } from '@nestjs/common';
+import { type DynamicModule, Module, type Provider, type Type } from '@nestjs/common';
 import { FakeMusicSource } from './fake-music-source.js';
-import { MUSIC_SOURCE, type MusicSource } from './music-source.js';
-import type { MusicSourceKind } from './music-source-kind.js';
+import { MUSIC_SOURCE } from './music-source.js';
+import type { MusicSourceConfig } from './music-source-config.js';
+import { SPOTIFY_FETCH, SpotifyAuth } from './spotify/spotify-auth.js';
+import { SpotifyMusicSource } from './spotify/spotify-music-source.js';
+import { SpotifySignInController } from './spotify/spotify-sign-in.controller.js';
 
-/** Provides the `MusicSource` under its Symbol token, for the kind the server started with. */
+/** Provides the `MusicSource` under its Symbol token, for the source the server started with. */
 @Module({})
 export class MusicModule {
-  static forRoot(kind: MusicSourceKind): DynamicModule {
-    const factories: Record<MusicSourceKind, () => MusicSource> = {
-      fake: () => new FakeMusicSource(),
-    };
+  static forRoot(config: MusicSourceConfig): DynamicModule {
+    const { providers, controllers = [] } = wiring(config);
     return {
       module: MusicModule,
       global: true,
-      providers: [{ provide: MUSIC_SOURCE, useFactory: factories[kind] }],
+      controllers,
+      providers,
       exports: [MUSIC_SOURCE],
     };
+  }
+}
+
+function wiring(config: MusicSourceConfig): { providers: Provider[]; controllers?: Type[] } {
+  switch (config.kind) {
+    case 'fake':
+      return { providers: [{ provide: MUSIC_SOURCE, useFactory: () => new FakeMusicSource() }] };
+    case 'spotify': {
+      const { clientId, redirectUri } = config;
+      return {
+        controllers: [SpotifySignInController],
+        providers: [
+          { provide: SPOTIFY_FETCH, useValue: globalThis.fetch.bind(globalThis) },
+          {
+            provide: SpotifyAuth,
+            inject: [SPOTIFY_FETCH],
+            useFactory: (fetch: typeof globalThis.fetch) =>
+              new SpotifyAuth({ clientId, redirectUri }, fetch, Date.now),
+          },
+          {
+            provide: MUSIC_SOURCE,
+            inject: [SpotifyAuth],
+            useFactory: (auth: SpotifyAuth) => new SpotifyMusicSource(auth),
+          },
+        ],
+      };
+    }
   }
 }

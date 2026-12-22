@@ -64,7 +64,7 @@ function loaded(playlist: LoadedPlaylist, seed = 42): SessionState {
 const trackIds = (state: SessionState) => state.tracks.map(({ id }) => id);
 
 function hostPlaylist(state: SessionState) {
-  return snapshotFor(state, 'host', 0).playlist;
+  return snapshotFor(state, 'host', 0, { status: 'notNeeded' }).playlist;
 }
 
 describe('decide', () => {

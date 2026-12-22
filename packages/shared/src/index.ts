@@ -48,7 +48,15 @@ export type PlaylistPick =
   | { status: 'loaded'; id: string; name: string; loadedCount: number; skippedCount: number }
   | { status: 'failed'; id: string; error: string };
 
+/**
+ * Whether the Host has signed in to the music source. The in-memory fake needs
+ * no sign-in. After a failed sign-in, `error` says why, for the Host Console to show.
+ */
+export type SignIn =
+  { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
+
 export interface HostSnapshot extends SnapshotBase {
+  signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
   playlists: PlaylistList | null;
   playlist: PlaylistPick | null;
