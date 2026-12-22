@@ -1,4 +1,4 @@
-import type { PlaylistSummary } from '@blindspot/shared';
+import type { PlaylistSummary, SignIn } from '@blindspot/shared';
 import type { LoadedPlaylist, MusicSource, PlaylistItem } from './music-source.js';
 
 /** One entry of a fake Playlist, written short: a track is playable and 3 minutes long unless it says otherwise. */
@@ -34,6 +34,10 @@ export class FakeMusicSource implements MusicSource {
   /** Makes the next call to `method` reject with `error`. */
   failNext(method: keyof MusicSource, error = new Error(`The fake ${method} failed`)): void {
     this.failures.set(method, error);
+  }
+
+  signIn(): SignIn {
+    return { status: 'notNeeded' };
   }
 
   async listPlaylists(): Promise<PlaylistSummary[]> {

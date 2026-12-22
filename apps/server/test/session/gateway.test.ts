@@ -50,6 +50,7 @@ describe('the Session gateway', () => {
       {
         phase: 'setup',
         serverNow: server.clock.now(),
+        signIn: { status: 'notNeeded' },
         playlists: null,
         playlist: null,
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
@@ -136,6 +137,7 @@ describe('the Session gateway', () => {
       {
         phase: 'joining',
         serverNow,
+        signIn: { status: 'notNeeded' },
         playlists: null,
         playlist: { status: 'loaded', id: 'party', name: 'Party', loadedCount: 2, skippedCount: 2 },
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },

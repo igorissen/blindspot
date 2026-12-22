@@ -1,4 +1,4 @@
-import type { PlaylistSummary } from '@blindspot/shared';
+import type { PlaylistSummary, SignIn } from '@blindspot/shared';
 
 /**
  * The one seam between Blindspot and where its music comes from (ADR 0001):
@@ -6,6 +6,8 @@ import type { PlaylistSummary } from '@blindspot/shared';
  * Nothing outside an implementation knows which one is running.
  */
 export interface MusicSource {
+  /** Whether the Host has signed in, as the Host Console shows it. */
+  signIn(): SignIn;
   /** The Playlists the Host can pick. */
   listPlaylists(): Promise<PlaylistSummary[]>;
   /** Every item of one Playlist, playable or not: the Session core decides what to skip. */

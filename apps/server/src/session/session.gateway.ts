@@ -4,6 +4,7 @@ import {
   DISPLAYS,
   type Display,
   SNAPSHOT_EVENT,
+  type SnapshotFor,
 } from '@blindspot/shared';
 import { CommandSchema, DisplayAuthSchema } from '@blindspot/shared/server';
 import { Inject, Logger } from '@nestjs/common';
@@ -73,7 +74,7 @@ export class SessionGateway implements OnGatewayConnection {
       }
       const { display } = auth.output;
       void socket.join(display);
-      socket.emit(SNAPSHOT_EVENT, this.store.snapshotFor(display));
+      socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display));
     } catch (error) {
       this.logger.error('A display failed to connect', stackOf(error));
     }
@@ -110,7 +111,11 @@ export class SessionGateway implements OnGatewayConnection {
     for (const display of DISPLAYS) this.emitSnapshot(display);
   }
 
+  private snapshotFor<D extends Display>(display: D): SnapshotFor[D] {
+    return this.store.snapshotFor(display, this.music.signIn());
+  }
+
   private emitSnapshot(display: Display): void {
-    this.server.to(display).emit(SNAPSHOT_EVENT, this.store.snapshotFor(display));
+    this.server.to(display).emit(SNAPSHOT_EVENT, this.snapshotFor(display));
   }
 }

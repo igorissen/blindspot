@@ -1,4 +1,4 @@
-import type { Display, PlaylistPick, SnapshotFor } from '@blindspot/shared';
+import type { Display, PlaylistPick, SignIn, SnapshotFor } from '@blindspot/shared';
 import type { PickedPlaylist, SessionState } from './session.js';
 
 /**
@@ -6,10 +6,13 @@ import type { PickedPlaylist, SessionState } from './session.js';
  * projection, so a field added to the state reaches the Board or a Player
  * only when it is written here on purpose.
  */
-const PROJECTIONS: { [D in Display]: (state: SessionState, now: number) => SnapshotFor[D] } = {
-  host: (state, now) => ({
+const PROJECTIONS: {
+  [D in Display]: (state: SessionState, now: number, signIn: SignIn) => SnapshotFor[D];
+} = {
+  host: (state, now, signIn) => ({
     phase: state.phase,
     serverNow: now,
+    signIn,
     playlists: state.playlists,
     playlist: state.playlist && hostPlaylist(state.playlist),
     settings: state.settings,
@@ -18,12 +21,14 @@ const PROJECTIONS: { [D in Display]: (state: SessionState, now: number) => Snaps
   play: (state, now) => ({ phase: state.phase, serverNow: now }),
 };
 
+/** `signIn` comes from the music source, like `now` from the clock: the core passes it to the Host untouched. */
 export function snapshotFor<D extends Display>(
   state: SessionState,
   display: D,
   now: number,
+  signIn: SignIn,
 ): SnapshotFor[D] {
-  return PROJECTIONS[display](state, now);
+  return PROJECTIONS[display](state, now, signIn);
 }
 
 /** The Host sees how many tracks loaded, never the tracks themselves before a Round. */
