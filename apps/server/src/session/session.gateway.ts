@@ -40,6 +40,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private readonly laptopSockets = new Map<LaptopDisplay, Socket>();
   /** Every connected Player Controller, by socket, with the token it joined or reconnected under. */
   private readonly playSockets = new Map<Socket, string | undefined>();
+  /** The sockets holding each Player token open: a Player is online while at least one holds it. */
+  private readonly tokenSockets = new Map<string, Set<Socket>>();
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
@@ -95,16 +97,15 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       (socket.data as ConnectedDisplay).display = display;
       if (display === 'play') {
         const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
-        (socket.data as ConnectedDisplay).playerToken = token;
         this.playSockets.set(socket, token);
-        if (token) {
-          // A reconnecting Player: the playerConnected broadcast sends this socket its snapshot.
-          this.dispatch({ type: 'playerConnected', token });
-          return;
-        }
+        // addTokenSocket broadcasts when the first socket for the token connects,
+        // which already sends this socket its snapshot. Otherwise, send it directly.
+        const broadcasted = token ? this.addTokenSocket(token, socket) : false;
+        if (!broadcasted) socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display, token));
+        return;
       }
       void socket.join(display);
-      socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display, playerToken));
+      socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display));
     } catch (error) {
       this.logger.error('A display failed to connect', stackOf(error));
     }
@@ -117,7 +118,32 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     if (this.playSockets.has(socket)) {
       const token = this.playSockets.get(socket);
       this.playSockets.delete(socket);
-      if (token) this.dispatch({ type: 'playerDisconnected', token });
+      if (token) this.removeTokenSocket(token, socket);
+    }
+  }
+
+  /**
+   * Tracks a socket holding `token` open, and reports the Player online when the first one
+   * connects. Returns whether a broadcast went out (which reaches the new socket too).
+   */
+  private addTokenSocket(token: string, socket: Socket): boolean {
+    const sockets = this.tokenSockets.get(token) ?? new Set<Socket>();
+    const wasEmpty = sockets.size === 0;
+    sockets.add(socket);
+    this.tokenSockets.set(token, sockets);
+    if (!wasEmpty) return false;
+    this.dispatch({ type: 'playerConnected', token });
+    return true;
+  }
+
+  /** Releases a socket from `token`, and reports the Player offline when the last one lets go. */
+  private removeTokenSocket(token: string, socket: Socket): void {
+    const sockets = this.tokenSockets.get(token);
+    if (!sockets) return;
+    sockets.delete(socket);
+    if (sockets.size === 0) {
+      this.tokenSockets.delete(token);
+      this.dispatch({ type: 'playerDisconnected', token });
     }
   }
 
@@ -163,8 +189,12 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   /**
    * Joins the Player Controller behind `socket` with `nickname`. The gateway generates the
    * token (the core stays pure), then words any refusal the core returns into a message.
+   * A Controller that already joined is refused: one socket holds one Player.
    */
   private handleJoin(socket: Socket, nickname: string): CommandAck {
+    if (this.playSockets.get(socket)) {
+      return { ok: false, error: 'This Controller already joined.' };
+    }
     const token = randomUUID();
     const effects = this.store.dispatch({ type: 'joinSession', nickname, token, online: true });
     const refusal = effects.find(
@@ -175,8 +205,9 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       this.effects.run(effects);
       return { ok: false, error: joinRefusalMessage(refusal.reason) };
     }
-    (socket.data as ConnectedDisplay).playerToken = token;
     this.playSockets.set(socket, token);
+    // The join already added the Player online; just track the socket for disconnect.
+    this.tokenSockets.set(token, new Set([socket]));
     this.effects.run(effects);
     return { ok: true };
   }
@@ -230,8 +261,6 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 /** What the gateway keeps on a socket once its display is admitted. */
 interface ConnectedDisplay {
   display: Display;
-  /** The Player token this Controller reconnected with or joined under. */
-  playerToken?: string;
 }
 
 /** The message a refused join shows the Player, worded for a person to read. */

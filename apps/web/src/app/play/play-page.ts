@@ -17,7 +17,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     @if (snapshot(); as snapshot) {
       @if (snapshot.you; as you) {
         <p>
-          Signed in as <strong>{{ you.nickname }}</strong>
+          Joined as <strong>{{ you.nickname }}</strong>
         </p>
         <p class="tip">Keep your screen on so you stay in the game.</p>
       } @else if (snapshot.phase === 'setup') {

@@ -363,10 +363,20 @@ describe('decide', () => {
       online,
     });
 
-    it('refuses a join during Setup: the game is not open yet', () => {
-      const { state, effects } = decide(initialSession(42), join('Alice', 'tok-1'), 1_000);
+    it.each([
+      ['Setup', initialSession(42)],
+      [
+        'Setup after backToSetup',
+        decide(
+          decide(joining(), join('Alice', 'tok-0'), 2_000).state,
+          { type: 'backToSetup' },
+          3_000,
+        ).state,
+      ],
+    ])('refuses a join during %s: the Session is not open', (_, state) => {
+      const { state: next, effects } = decide(state, join('Bob', 'tok-1'), 4_000);
 
-      expect(state.players).toEqual([]);
+      expect(next.players).toEqual(state.players);
       expect(effects).toEqual([{ type: 'joinRefused', reason: 'setup' }]);
     });
 
@@ -402,25 +412,24 @@ describe('decide', () => {
       expect(state.players).toHaveLength(1);
     });
 
-    it('refuses a nickname that matches an online Player after normalization', () => {
-      const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
-      const online = decide(withAlice, { type: 'playerConnected', token: 'tok-1' }, 3_000).state;
+    it.each([
+      ['the same name', 'alice'],
+      ['different case', 'ALICE'],
+      ['accents', 'Álice'],
+      ['punctuation', 'Alice!'],
+      ['extra whitespace', '  alice  '],
+    ])(
+      'refuses a nickname that matches an online Player after normalization: %s',
+      (_, nickname) => {
+        const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
+        const online = decide(withAlice, { type: 'playerConnected', token: 'tok-1' }, 3_000).state;
 
-      const { state, effects } = decide(online, join('alice', 'tok-2'), 4_000);
+        const { state, effects } = decide(online, join(nickname, 'tok-2'), 4_000);
 
-      expect(state.players).toHaveLength(1);
-      expect(effects).toEqual([{ type: 'joinRefused', reason: 'taken' }]);
-    });
-
-    it('refuses a nickname that matches after Guess normalization: case, accents, & and punctuation', () => {
-      const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
-      const online = decide(withAlice, { type: 'playerConnected', token: 'tok-1' }, 3_000).state;
-
-      for (const nickname of ['ALICE', 'Álice', 'Alice!', '  alice  ']) {
-        const { effects } = decide(online, join(nickname, 'tok-2'), 4_000);
+        expect(state.players).toHaveLength(1);
         expect(effects).toEqual([{ type: 'joinRefused', reason: 'taken' }]);
-      }
-    });
+      },
+    );
 
     it('allows a nickname held only by an offline Player', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
@@ -466,14 +475,11 @@ describe('decide', () => {
       expect(effects).toEqual([]);
     });
 
-    it('keeps joined Players when going back to Setup, but refuses new joins there', () => {
+    it('keeps joined Players when going back to Setup', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
       const setup = decide(withAlice, { type: 'backToSetup' }, 3_000).state;
 
       expect(setup.players).toHaveLength(1);
-
-      const { effects } = decide(setup, join('Bob', 'tok-2'), 4_000);
-      expect(effects).toEqual([{ type: 'joinRefused', reason: 'setup' }]);
     });
 
     describe('snapshots', () => {
