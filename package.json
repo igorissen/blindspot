@@ -11,6 +11,7 @@
     "apps/server"
   ],
   "scripts": {
+    "postinstall": "npm run build -w @blindspot/shared",
     "build": "npm run build -w @blindspot/shared && npm run build -w @blindspot/web && npm run build -w @blindspot/server",
     "start": "npm run build && npm run serve -w @blindspot/server",
     "dev": "npm run build -w @blindspot/shared && concurrently -k -n shared,server,web -c gray,blue,magenta \"npm run dev -w @blindspot/shared\" \"npm run dev -w @blindspot/server\" \"npm run dev -w @blindspot/web\"",
