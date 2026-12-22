@@ -8,7 +8,8 @@
   "workspaces": [
     "packages/shared",
     "apps/web",
-    "apps/server"
+    "apps/server",
+    "e2e"
   ],
   "scripts": {
     "postinstall": "npm run build -w @blindspot/shared",
@@ -16,6 +17,8 @@
     "start": "npm run build && npm run serve -w @blindspot/server",
     "dev": "npm run build -w @blindspot/shared && concurrently -k -n shared,server,web -c gray,blue,magenta \"npm run dev -w @blindspot/shared\" \"npm run dev -w @blindspot/server\" \"npm run dev -w @blindspot/web\"",
     "test": "npm run build -w @blindspot/shared && npm test --workspaces --if-present",
+    "test:coverage": "npm run build -w @blindspot/shared && npm run test:coverage --workspaces --if-present",
+    "e2e": "npm run e2e -w @blindspot/e2e",
     "typecheck": "npm run build -w @blindspot/shared && npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "format": "prettier --write .",

@@ -6,7 +6,8 @@
     "build": "ng build",
     "dev": "ng serve --host 127.0.0.1 --proxy-config proxy.conf.json",
     "test": "ng test --watch=false && vitest run --config vitest.build-checks.config.ts",
-    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit && tsc -p tsconfig.build-checks.json --noEmit"
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.spec.json --noEmit && tsc -p tsconfig.build-checks.json --noEmit",
+    "test:coverage": "ng test --watch=false --coverage && vitest run --config vitest.build-checks.config.ts"
   },
   "private": true,
   "dependencies": {
@@ -26,6 +27,7 @@
     "@angular/cli": "^22.2.0",
     "@angular/compiler-cli": "^22.2.0",
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^30.0.0",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"
