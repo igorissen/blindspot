@@ -1,34 +1,71 @@
+import { type Display, type Phase, SNAPSHOT_EVENT } from '@blindspot/shared';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from './app.routes';
+import { fakeSessionSockets } from './session/fake-session-socket';
+import { SESSION_SOCKET_FACTORY } from './session/session-socket';
+
+const PAGES: { display: Display; heading: string }[] = [
+  { display: 'host', heading: 'Host Console' },
+  { display: 'board', heading: 'Board' },
+  { display: 'play', heading: 'Player Controller' },
+];
 
 describe('display routes', () => {
+  let sockets: ReturnType<typeof fakeSessionSockets>;
+
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideRouter(routes)] });
+    sockets = fakeSessionSockets();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter(routes),
+        { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
+      ],
+    });
   });
 
-  it('renders the Host Console at /host', async () => {
+  async function open(display: Display) {
     const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl(`/${display}`);
+    return harness;
+  }
 
-    await harness.navigateByUrl('/host');
+  it.each(PAGES)('renders the $heading at /$display', async ({ display, heading }) => {
+    const harness = await open(display);
 
-    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Host Console');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe(heading);
   });
 
-  it('renders the Board at /board', async () => {
-    const harness = await RouterTestingHarness.create();
+  it.each(PAGES)('connects the $heading to the Session as its display', async ({ display }) => {
+    await open(display);
 
-    await harness.navigateByUrl('/board');
-
-    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Board');
+    expect(sockets.opened.map(({ auth }) => auth)).toEqual([{ display }]);
   });
 
-  it('renders the Player Controller at /play', async () => {
-    const harness = await RouterTestingHarness.create();
+  it.each(PAGES)(
+    'shows the $heading is connecting until a snapshot arrives',
+    async ({ display }) => {
+      const harness = await open(display);
 
-    await harness.navigateByUrl('/play');
+      expect(harness.routeNativeElement?.textContent).toContain('Connecting…');
+    },
+  );
 
-    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Player Controller');
+  it.each(PAGES)('shows the phase from the $heading snapshot', async ({ display }) => {
+    const harness = await open(display);
+
+    sockets.opened[0].emit(SNAPSHOT_EVENT, { phase: 'joining' satisfies Phase, serverNow: 0 });
+    harness.detectChanges();
+
+    expect(harness.routeNativeElement?.querySelector('[data-phase]')?.textContent).toBe('Joining');
+  });
+
+  it.each(PAGES)('closes the $heading socket when the page goes away', async ({ display }) => {
+    const harness = await open(display);
+
+    harness.fixture.destroy();
+
+    expect(sockets.opened[0].disconnected).toBe(true);
   });
 });
