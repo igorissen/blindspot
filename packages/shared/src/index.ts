@@ -1,3 +1,6 @@
+import type { InferOutput } from 'valibot';
+import type { CommandSchema, DisplayAuthSchema } from './server.js';
+
 /** The three displays Blindspot serves, by the path each one is opened at. */
 export const DISPLAYS = ['host', 'board', 'play'] as const;
 
@@ -7,12 +10,10 @@ export type Display = (typeof DISPLAYS)[number];
 export type Phase = 'setup' | 'joining' | 'round' | 'reveal' | 'results';
 
 /** What a display sends in the Socket.IO handshake `auth` to say which display it is. */
-export interface DisplayAuth {
-  display: Display;
-}
+export type DisplayAuth = InferOutput<typeof DisplayAuthSchema>;
 
 /** The commands a display sends on the `command` event. */
-export type Command = { type: 'startSession' };
+export type Command = InferOutput<typeof CommandSchema>;
 
 /** The server's acknowledgement of a command. */
 export type CommandAck = { ok: true } | { ok: false; error: string };

@@ -16,7 +16,8 @@ import {
 } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import * as v from 'valibot';
-import { EffectRunner, stackOf } from './effect-runner.js';
+import { stackOf } from '../errors.js';
+import { EffectRunner } from './effect-runner.js';
 import { SessionStore } from './session.store.js';
 
 /** Takes commands from the displays and pushes each one its role's snapshot after every change. */

@@ -39,7 +39,7 @@ export interface TestDisplay<D extends Display> {
   nextSnapshot(): Promise<SnapshotFor[D]>;
 }
 
-/** Boots the real Nest app on a random port with a fake Clock/Scheduler (#24). */
+/** Boots the real Nest app on a random port with a fake Clock, which also schedules (#24). */
 export async function startTestServer(): Promise<TestServer> {
   const clientDir = await mkdtemp(join(tmpdir(), 'blindspot-client-'));
   const clock = new FakeClock();

@@ -1,3 +1,4 @@
+import { stackOf } from '../errors.js';
 import type { Effect } from './core/session.js';
 
 /** One adapter per effect type: the effect runner calls it with the effect. */
@@ -26,8 +27,4 @@ export class EffectRunner {
       }
     }
   }
-}
-
-export function stackOf(error: unknown): string {
-  return error instanceof Error ? (error.stack ?? error.message) : String(error);
 }

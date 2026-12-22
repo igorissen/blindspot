@@ -1,14 +1,13 @@
 /**
  * Valibot schemas for what clients send. Only the server imports this entry,
- * so phones never download Valibot (ADR 0003).
+ * so phones never download Valibot (#31). The main entry derives its types
+ * from these schemas with type-only imports.
  */
 import * as v from 'valibot';
-import { DISPLAYS, type Command, type DisplayAuth } from './index.js';
+import { DISPLAYS } from './index.js';
 
 export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
-}) satisfies v.GenericSchema<unknown, DisplayAuth>;
+});
 
-export const CommandSchema = v.variant('type', [
-  v.object({ type: v.literal('startSession') }),
-]) satisfies v.GenericSchema<unknown, Command>;
+export const CommandSchema = v.variant('type', [v.object({ type: v.literal('startSession') })]);
