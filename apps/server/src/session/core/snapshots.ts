@@ -1,4 +1,5 @@
 import type {
+  BoardPlayerSummary,
   Display,
   OwnPlayer,
   PlayerSummary,
@@ -17,12 +18,11 @@ import type { PickedPlaylist, Player, SessionState } from './session.js';
 const PROJECTIONS: {
   [D in Display]: (
     state: SessionState,
-    now: number,
-    signIn: SignIn,
+    context: SnapshotContext,
     playerToken: PlayerToken | undefined,
   ) => SnapshotFor[D];
 } = {
-  host: (state, now, signIn) => ({
+  host: (state, { now, signIn }) => ({
     phase: state.phase,
     serverNow: now,
     signIn,
@@ -31,23 +31,38 @@ const PROJECTIONS: {
     settings: state.settings,
     players: playerSummaries(state.players),
   }),
-  board: (state, now) => ({ phase: state.phase, serverNow: now }),
-  play: (state, now, _signIn, playerToken) => ({
+  board: (state, { now, joinUrl }) => ({
+    phase: state.phase,
+    serverNow: now,
+    joinUrl,
+    players: boardPlayerSummaries(state.players),
+  }),
+  play: (state, { now }, playerToken) => ({
     phase: state.phase,
     serverNow: now,
     you: playerToken ? ownPlayer(state.players, playerToken) : null,
   }),
 };
 
-/** `signIn` comes from the music source, like `now` from the clock: the core passes it to the Host untouched. */
+/**
+ * What a snapshot needs from outside the Session state. The adapters supply it
+ * and the core passes it on untouched: `now` from the clock, `signIn` from the
+ * music source, and `joinUrl` from the server's config.
+ */
+export interface SnapshotContext {
+  now: number;
+  signIn: SignIn;
+  /** The Join URL, which the Board shows as a QR code. */
+  joinUrl: string;
+}
+
 export function snapshotFor<D extends Display>(
   state: SessionState,
   display: D,
-  now: number,
-  signIn: SignIn,
+  context: SnapshotContext,
   playerToken?: PlayerToken,
 ): SnapshotFor[D] {
-  return PROJECTIONS[display](state, now, signIn, playerToken);
+  return PROJECTIONS[display](state, context, playerToken);
 }
 
 /** The Host sees how many tracks loaded, never the tracks themselves before a Round. */
@@ -60,6 +75,11 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
 /** The Player list the Host Console sees: Nicknames and online dots, never tokens. */
 function playerSummaries(players: Player[]): PlayerSummary[] {
   return players.map(({ nickname, online }) => ({ nickname, online }));
+}
+
+/** The Player list the Board sees: Nicknames and neon colors, never tokens. */
+function boardPlayerSummaries(players: Player[]): BoardPlayerSummary[] {
+  return players.map(({ nickname, color }) => ({ nickname, color }));
 }
 
 /** The Player a Controller belongs to, or `null` when the token is unknown (a stale Session). */

@@ -15,7 +15,7 @@ A person who joins a **Session** from a **Player Controller** and submits **Gues
 _Avoid_: User, participant, contestant
 
 **Nickname**:
-The name a **Player** types to join a **Session**, shown on the **Host Console**. It is trimmed and 1–16 characters long, and differs from every other Player's Nickname in the Session after **Guess** normalization.
+The name a **Player** types to join a **Session**, shown on the **Host Console** and on the **Board** next to the Player's avatar. It is trimmed and 1–16 characters long, and differs from every other Player's Nickname in the Session after **Guess** normalization.
 _Avoid_: Username, handle, display name
 
 ### Displays
@@ -31,6 +31,10 @@ _Avoid_: Ditto board, dashboard, scoreboard, display board
 **Player Controller**:
 The display on a **Player**'s own phone, used to join a **Session** and submit **Guesses**.
 _Avoid_: Client, remote, buzzer
+
+**Join URL**:
+The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. The **Board** shows it as a QR code and as text while **Players** can join.
+_Avoid_: Invite link, lobby link
 
 ### Play
 

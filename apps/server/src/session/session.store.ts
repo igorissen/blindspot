@@ -10,13 +10,19 @@ import {
 } from './core/session.js';
 import { snapshotFor } from './core/snapshots.js';
 
+/** The Join URL, see `joinUrlFrom`. */
+export const JOIN_URL = Symbol('JOIN_URL');
+
 /** Holds the one in-memory Session (ADR 0004) and feeds it the time. */
 @Injectable()
 export class SessionStore {
   /** Seeded once per server, so each run shuffles the Playlist differently. */
   private state: SessionState = initialSession(Math.floor(Math.random() * 2 ** 32));
 
-  constructor(@Inject(CLOCK) private readonly clock: Clock) {}
+  constructor(
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(JOIN_URL) private readonly joinUrl: string,
+  ) {}
 
   /** Applies a command and returns the effects left to carry out, and any refusal to answer with. */
   dispatch(command: SessionCommand): Omit<Decision, 'state'> {
@@ -30,7 +36,8 @@ export class SessionStore {
     signIn: SignIn,
     playerToken?: PlayerToken,
   ): SnapshotFor[D] {
-    return snapshotFor(this.state, display, this.clock.now(), signIn, playerToken);
+    const context = { now: this.clock.now(), signIn, joinUrl: this.joinUrl };
+    return snapshotFor(this.state, display, context, playerToken);
   }
 
   /** Whether a Player with this token exists in the Session: a reconnect is accepted only then. */

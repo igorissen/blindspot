@@ -59,6 +59,9 @@ export const TEST_SPOTIFY = {
   redirectUri: 'http://127.0.0.1:8888/callback',
 };
 
+/** The join URL the test server shows on the Board. */
+export const TEST_JOIN_URL = 'http://192.168.1.5:8888/play';
+
 /** Boots the real Nest app on a random port with a fake Clock, which also schedules, and a fake music source (#24). */
 export async function startTestServer({
   music = new FakeMusicSource(),
@@ -72,6 +75,7 @@ export async function startTestServer({
       AppModule.forRoot({
         clientDir,
         musicSource: spotify ? { kind: 'spotify', ...TEST_SPOTIFY } : { kind: 'fake' },
+        joinUrl: TEST_JOIN_URL,
       }),
     ],
   })

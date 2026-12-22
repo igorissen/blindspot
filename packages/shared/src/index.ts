@@ -46,8 +46,31 @@ export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
   fixedOffsetSeconds: 30,
 };
 
-/** At most 12 Players per Session; a 13th join is refused. */
-export const MAX_PLAYERS = 12;
+/**
+ * The 12 neon colors a Player's avatar can take on the Board, one per Player slot.
+ * The first six are the dance-party canvas's (#13); the other six extend it with
+ * hues far enough from those to tell apart on a TV across the room.
+ */
+export const PLAYER_COLORS = [
+  '#FF2E93',
+  '#1FE5FF',
+  '#FFD23F',
+  '#B6FF3B',
+  '#FF8A3D',
+  '#A98BFF',
+  '#FF4040',
+  '#2BFFB0',
+  '#3D6BFF',
+  '#E650FF',
+  '#FFFFFF',
+  '#FFB0A0',
+] as const;
+
+/** A Player's neon color on the Board, one of the 12 in `PLAYER_COLORS`. */
+export type PlayerColor = (typeof PLAYER_COLORS)[number];
+
+/** At most one Player per neon color, so 12 Players per Session; a 13th join is refused. */
+export const MAX_PLAYERS = PLAYER_COLORS.length;
 
 /** A Nickname is trimmed and must be 1–16 characters long. */
 export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
@@ -127,6 +150,12 @@ export interface PlayerSummary {
   online: boolean;
 }
 
+/** A Player as the Board sees them: their Nickname and neon color. */
+export interface BoardPlayerSummary {
+  nickname: string;
+  color: PlayerColor;
+}
+
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
@@ -137,7 +166,12 @@ export interface HostSnapshot extends SnapshotBase {
   players: PlayerSummary[];
 }
 
-export type BoardSnapshot = SnapshotBase;
+export interface BoardSnapshot extends SnapshotBase {
+  /** The Join URL, which the Board shows as a QR code in Joining. */
+  joinUrl: string;
+  /** The Players who joined, in join order, each with their neon color. */
+  players: BoardPlayerSummary[];
+}
 
 /** The Player a Player Controller belongs to, as only that Controller sees them. */
 export interface OwnPlayer {

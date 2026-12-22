@@ -18,6 +18,9 @@
     "@angular/platform-browser": "^22.2.0",
     "@angular/router": "^22.2.0",
     "@blindspot/shared": "*",
+    "@fontsource-variable/figtree": "^5.3.1",
+    "@fontsource-variable/unbounded": "^5.3.1",
+    "qrcode": "^1.5.4",
     "rxjs": "~7.8.0",
     "socket.io-client": "^4.8.4",
     "tslib": "^2.3.0"
@@ -27,6 +30,7 @@
     "@angular/cli": "^22.2.0",
     "@angular/compiler-cli": "^22.2.0",
     "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
     "@vitest/coverage-v8": "^5.1.2",
     "jsdom": "^30.0.0",
     "typescript": "~6.0.2",

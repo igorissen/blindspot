@@ -1,20 +1,375 @@
-import { Component, computed } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, effect, signal } from '@angular/core';
+import { toDataURL } from 'qrcode';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
+import { OnBeat } from './on-beat';
+import { StageBackdrop } from './stage-backdrop';
 
-/** Placeholder for the Board, the shared display on the TV: shows the phase it receives. */
+/** The QR code's pixel resolution: twice its largest on-screen size, so it stays sharp on a 4K TV. */
+const QR_RESOLUTION_PX = 600;
+
+/** More Players than this and the avatar grid switches to four smaller columns, so 12 fit. */
+const ROOMY_PLAYER_COUNT = 6;
+
+/**
+ * The Board, the shared display on the TV, laid out as the "Stage" of the
+ * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
+ * and each joined Player's avatar in their neon color. Everything moves on the
+ * 120 BPM beat, and nothing moves when the OS asks for reduced motion.
+ */
 @Component({
   selector: 'bs-board-page',
+  imports: [NgTemplateOutlet, OnBeat, StageBackdrop],
   template: `
-    <h1>Board</h1>
-    @if (session.closedMessage(); as message) {
-      <p role="alert">{{ message }}</p>
-    } @else {
-      <p data-phase>{{ phase() }}</p>
+    <ng-template #title>
+      <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
+    </ng-template>
+
+    <div class="stage">
+      <h1 class="visually-hidden">Board</h1>
+      <bs-stage-backdrop [clockOffset]="clockOffset()" />
+
+      @if (session.closedMessage(); as message) {
+        <p role="alert" class="closed">{{ message }}</p>
+      } @else if (joining(); as joining) {
+        <p data-phase class="visually-hidden">{{ phase() }}</p>
+        <div class="joining">
+          <div class="join">
+            <ng-container [ngTemplateOutlet]="title" />
+            @if (qrCodeDataUrl(); as qrCode) {
+              <div data-join-qr class="qr-card" [bsOnBeat]="clockOffset()">
+                <img [src]="qrCode" alt="QR code to join the Session" />
+              </div>
+            }
+            <div>
+              <p class="scan">Scan to join</p>
+              <p class="or-open">
+                or open <span data-join-url>{{ withoutScheme(joining.joinUrl) }}</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="players-in">
+            <p class="count">{{ playerCount(joining.players.length) }}</p>
+            <ul
+              class="players"
+              aria-label="Players"
+              [class.crowded]="joining.players.length > roomyPlayerCount"
+            >
+              @for (player of joining.players; track player.nickname; let index = $index) {
+                <li class="player">
+                  <span
+                    aria-hidden="true"
+                    data-player-avatar
+                    class="avatar"
+                    [style.--avatar-color]="player.color"
+                    [bsOnBeat]="clockOffset()"
+                    [beatOffset]="index % 2"
+                    >{{ initial(player.nickname) }}</span
+                  >
+                  <span class="nickname">{{ player.nickname }}</span>
+                </li>
+              }
+            </ul>
+            <p class="hint">The Host starts the first Round when everyone is in.</p>
+          </div>
+        </div>
+      } @else {
+        <div class="idle">
+          <ng-container [ngTemplateOutlet]="title" />
+          <p data-phase class="phase">{{ phase() }}</p>
+        </div>
+      }
+    </div>
+  `,
+  styles: `
+    :host {
+      /* One canvas pixel: the Stage is drawn at 1920×1080 and scales to fit the screen. */
+      --px: min(100vw / 1920, 100vh / 1080);
+      --stage: #14052e;
+      --muted: #c9bbf2;
+      --pink: #ff2e93;
+      --cyan: #1fe5ff;
+      --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
+      display: block;
+    }
+
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .stage {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      background: var(--stage);
+      color: #fff;
+      font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
+    }
+
+    .title {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: calc(104 * var(--px));
+      line-height: 0.9;
+      letter-spacing: -0.03em;
+      transform: skewX(-9deg);
+      text-shadow:
+        calc(6 * var(--px)) calc(6 * var(--px)) 0 var(--cyan),
+        calc(-5 * var(--px)) calc(-4 * var(--px)) 0 var(--pink);
+    }
+
+    .joining {
+      position: relative;
+      height: 100%;
+      box-sizing: border-box;
+      padding: calc(90 * var(--px)) calc(110 * var(--px)) calc(230 * var(--px));
+      display: grid;
+      grid-template-columns: calc(620 * var(--px)) minmax(0, 1fr);
+      gap: calc(110 * var(--px));
+    }
+
+    .join {
+      display: flex;
+      flex-direction: column;
+      gap: calc(40 * var(--px));
+    }
+
+    .qr-card {
+      align-self: flex-start;
+      padding: calc(26 * var(--px));
+      background: #fff;
+      border-radius: calc(28 * var(--px));
+      box-shadow:
+        0 0 0 calc(8 * var(--px)) var(--pink),
+        0 0 calc(60 * var(--px)) rgb(255 46 147 / 70%);
+    }
+
+    .qr-card img {
+      display: block;
+      width: calc(300 * var(--px));
+      height: calc(300 * var(--px));
+    }
+
+    .scan,
+    .count {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 800;
+    }
+
+    .scan {
+      font-size: calc(46 * var(--px));
+    }
+
+    .or-open {
+      margin: calc(8 * var(--px)) 0 0;
+      font-size: calc(30 * var(--px));
+      color: var(--muted);
+    }
+
+    .players-in {
+      display: flex;
+      flex-direction: column;
+      gap: calc(46 * var(--px));
+      padding-top: calc(20 * var(--px));
+    }
+
+    .count {
+      font-size: calc(72 * var(--px));
+      transform: skewX(-9deg);
+    }
+
+    .players {
+      --avatar-size: calc(150 * var(--px));
+      --nickname-size: calc(38 * var(--px));
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: calc(44 * var(--px)) calc(30 * var(--px));
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    /* 7 to 12 Players: three rows of four, so the last row stays above the dance floor. */
+    .players.crowded {
+      --avatar-size: calc(100 * var(--px));
+      --nickname-size: calc(30 * var(--px));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      row-gap: calc(24 * var(--px));
+    }
+
+    .player {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: calc(16 * var(--px));
+      min-width: 0;
+    }
+
+    .avatar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: var(--avatar-size);
+      height: var(--avatar-size);
+      border-radius: 50%;
+      background: var(--avatar-color);
+      box-shadow: 0 0 calc(40 * var(--px)) var(--avatar-color);
+      color: var(--stage);
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: calc(var(--avatar-size) * 0.43);
+    }
+
+    .nickname {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--nickname-size);
+      font-weight: 800;
+    }
+
+    .hint {
+      margin: auto 0 0;
+      font-size: calc(32 * var(--px));
+      color: var(--muted);
+    }
+
+    .idle,
+    .closed {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: calc(40 * var(--px));
+      height: 100%;
+      margin: 0;
+      font-size: calc(46 * var(--px));
+    }
+
+    .phase {
+      margin: 0;
+      font-size: calc(46 * var(--px));
+      color: var(--muted);
+    }
+
+    /*
+     * Every animation runs on the 120 BPM beat: one beat is 0.5 s, and the
+     * bsOnBeat directive lines each one up with the server's clock. None runs
+     * unless the OS allows motion.
+     */
+    @media (prefers-reduced-motion: no-preference) {
+      .title {
+        animation: beat 0.5s ease-out infinite;
+      }
+
+      .qr-card {
+        animation: wobble 1s ease-in-out infinite;
+      }
+
+      .avatar {
+        animation: bob 1s ease-in-out infinite;
+      }
+
+      /* A Player pops in once when they join, off the beat loop. */
+      .player {
+        animation: pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+      }
+    }
+
+    @keyframes beat {
+      0%,
+      100% {
+        transform: skewX(-9deg) scale(1);
+      }
+      12% {
+        transform: skewX(-9deg) scale(1.04);
+      }
+    }
+
+    @keyframes wobble {
+      0%,
+      100% {
+        transform: rotate(-4deg);
+      }
+      50% {
+        transform: rotate(-1deg);
+      }
+    }
+
+    @keyframes pop {
+      from {
+        transform: scale(0) rotate(-20deg);
+      }
+      70% {
+        transform: scale(1.15) rotate(4deg);
+      }
+    }
+
+    @keyframes bob {
+      0%,
+      100% {
+        transform: translateY(0);
+      }
+      50% {
+        transform: translateY(calc(-10 * var(--px)));
+      }
     }
   `,
 })
 export default class BoardPage {
   protected readonly session = injectSession('board');
-  protected readonly phase = computed(() => phaseLabel(this.session.snapshot()));
+  protected readonly snapshot = this.session.snapshot;
+  protected readonly phase = computed(() => phaseLabel(this.snapshot()));
+  protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
+  protected readonly roomyPlayerCount = ROOMY_PLAYER_COUNT;
+  /** The server's clock minus this browser's, so animations follow the server's beat. */
+  protected readonly clockOffset = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot ? snapshot.serverNow - Date.now() : 0;
+  });
+  /** The snapshot while Players can join, and `undefined` in every other phase. */
+  protected readonly joining = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'joining' ? snapshot : undefined;
+  });
+  private readonly joinUrl = computed(() => this.joining()?.joinUrl);
+
+  constructor() {
+    // Generate the QR code once per distinct join URL, not on every snapshot.
+    effect(() => {
+      const joinUrl = this.joinUrl();
+      if (!joinUrl) return;
+      toDataURL(joinUrl, { margin: 2, width: QR_RESOLUTION_PX }).then(
+        (url) => this.qrCodeDataUrl.set(url),
+        () => this.qrCodeDataUrl.set(undefined),
+      );
+    });
+  }
+
+  /** "No Players yet", "1 Player in", "6 Players in". */
+  protected playerCount(count: number): string {
+    if (count === 0) return 'No Players yet';
+    return count === 1 ? '1 Player in' : `${count} Players in`;
+  }
+
+  /** The join URL as a Player would type it: without `http://`. */
+  protected withoutScheme(url: string): string {
+    return url.replace(/^https?:\/\//, '');
+  }
+
+  /** The letter on a Player's avatar: the first character of their Nickname, as on the canvas. */
+  protected initial(nickname: string): string {
+    return [...nickname][0].toUpperCase();
+  }
 }

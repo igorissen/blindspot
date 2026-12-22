@@ -5,6 +5,8 @@ import {
   NICKNAME_LIMITS,
   normalize,
   type Phase,
+  PLAYER_COLORS,
+  type PlayerColor,
   type PlayerToken,
   type PlaylistList,
   type PlaylistPick,
@@ -25,6 +27,8 @@ export interface Player {
   nickname: string;
   /** The Nickname after Guess normalization, to find a duplicate. */
   normalizedNickname: string;
+  /** The Player's neon color on the Board: the first color in the palette no other Player holds. */
+  color: PlayerColor;
   /** Whether a Player Controller currently holds the token open. */
   online: boolean;
 }
@@ -207,7 +211,14 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
     return refuse(state, 'taken');
   }
-  const player: Player = { token, nickname, normalizedNickname, online: true };
+  const player: Player = {
+    token,
+    nickname,
+    normalizedNickname,
+    // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
+    color: PLAYER_COLORS[state.players.length],
+    online: true,
+  };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }
 

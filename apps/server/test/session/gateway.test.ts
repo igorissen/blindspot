@@ -13,7 +13,12 @@ import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
 import { MusicSourceError } from '../../src/music/music-source.js';
-import { startTestServer, type TestDisplay, type TestServer } from '../support/test-server.js';
+import {
+  startTestServer,
+  TEST_JOIN_URL,
+  type TestDisplay,
+  type TestServer,
+} from '../support/test-server.js';
 
 /** Two playable tracks, an episode and an unplayable track. */
 const music = () =>
@@ -89,7 +94,14 @@ describe('the Session gateway', () => {
   it('sends the Board a snapshot of the Session in Setup on connect', async () => {
     const { snapshots } = await server.connect('board');
 
-    expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now() }]);
+    expect(snapshots).toEqual([
+      {
+        phase: 'setup',
+        serverNow: server.clock.now(),
+        joinUrl: TEST_JOIN_URL,
+        players: [],
+      },
+    ]);
   });
 
   it('sends the Player Controller a snapshot of the Session in Setup on connect', async () => {
@@ -309,7 +321,12 @@ describe('the Session gateway', () => {
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
         players: [],
       },
-      { phase: 'joining', serverNow },
+      {
+        phase: 'joining',
+        serverNow,
+        joinUrl: TEST_JOIN_URL,
+        players: [],
+      },
       { phase: 'joining', serverNow, you: null },
     ]);
   });
