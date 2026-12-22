@@ -167,7 +167,7 @@ export interface HostSnapshot extends SnapshotBase {
 }
 
 export interface BoardSnapshot extends SnapshotBase {
-  /** The URL a Player opens on their phone to join, as a QR code on the Board. */
+  /** The Join URL, which the Board shows as a QR code in Joining. */
   joinUrl: string;
   /** The Players who joined, in join order, each with their neon color. */
   players: BoardPlayerSummary[];

@@ -428,18 +428,6 @@ describe('decide', () => {
       expect(colors(state)).toEqual([PLAYER_COLORS[0], PLAYER_COLORS[1]]);
     });
 
-    it('gives a new Player the color a departed Player freed, not one still in use', () => {
-      const full = withPlayerCount(3);
-      const withoutSecond = {
-        ...full,
-        players: full.players.filter((player) => player.token !== 'tok-2'),
-      };
-
-      const { state } = decide(withoutSecond, join('Newcomer', 'tok-new'), 9_000);
-
-      expect(colors(state)).toEqual([PLAYER_COLORS[0], PLAYER_COLORS[2], PLAYER_COLORS[1]]);
-    });
-
     it('trims the nickname', () => {
       const { state } = decide(joining(), join('  Alice  ', 'tok-1'), 2_000);
 

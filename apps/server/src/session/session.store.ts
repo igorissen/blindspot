@@ -10,7 +10,7 @@ import {
 } from './core/session.js';
 import { snapshotFor } from './core/snapshots.js';
 
-/** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
+/** The Join URL, see `joinUrlFrom`. */
 export const JOIN_URL = Symbol('JOIN_URL');
 
 /** Holds the one in-memory Session (ADR 0004) and feeds it the time. */

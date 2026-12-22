@@ -12,13 +12,13 @@ export const BEAT_MS = 60_000 / 120;
 @Directive({ selector: '[bsOnBeat]' })
 export class OnBeat implements OnInit {
   /** The server's clock minus this browser's, in milliseconds, from the latest snapshot. */
-  readonly bsOnBeat = input.required<number>();
+  readonly clockOffset = input.required<number>({ alias: 'bsOnBeat' });
   /** How many beats later than the downbeat this element's animation starts. */
   readonly beatOffset = input(0);
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
 
   ngOnInit(): void {
-    const serverNow = Date.now() + this.bsOnBeat();
+    const serverNow = Date.now() + this.clockOffset();
     const delay = this.beatOffset() * BEAT_MS - (serverNow % (2 * BEAT_MS));
     this.element.nativeElement.style.animationDelay = `${delay}ms`;
   }

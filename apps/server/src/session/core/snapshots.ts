@@ -52,7 +52,7 @@ const PROJECTIONS: {
 export interface SnapshotContext {
   now: number;
   signIn: SignIn;
-  /** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
+  /** The Join URL, which the Board shows as a QR code. */
   joinUrl: string;
 }
 

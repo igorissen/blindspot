@@ -215,21 +215,11 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     token,
     nickname,
     normalizedNickname,
-    color: freeColor(state.players),
+    // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
+    color: PLAYER_COLORS[state.players.length],
     online: true,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
-}
-
-/**
- * The first palette color no Player holds, so colors stay distinct when a
- * Player leaves and another joins. A join below `MAX_PLAYERS` always finds one.
- */
-function freeColor(players: Player[]): PlayerColor {
-  const taken = new Set(players.map((player) => player.color));
-  const color = PLAYER_COLORS.find((candidate) => !taken.has(candidate));
-  if (!color) throw new Error('Every Player color is taken');
-  return color;
 }
 
 function refuse(state: SessionState, refusal: JoinRefusal): Decision {

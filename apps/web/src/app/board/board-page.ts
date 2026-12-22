@@ -1,52 +1,42 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, signal } from '@angular/core';
-import { PLAYER_COLORS } from '@blindspot/shared';
 import { toDataURL } from 'qrcode';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { OnBeat } from './on-beat';
+import { StageBackdrop } from './stage-backdrop';
 
 /** The QR code's pixel resolution: twice its largest on-screen size, so it stays sharp on a 4K TV. */
 const QR_RESOLUTION_PX = 600;
 
-/** The dance floor's tiles, each in a Player color and flashing on its own beat. */
-const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
-  color: PLAYER_COLORS[(index * 7) % 6],
-  beatOffset: (index * 3) % 2,
-}));
+/** More Players than this and the avatar grid switches to four smaller columns, so 12 fit. */
+const ROOMY_PLAYER_COUNT = 6;
 
 /**
  * The Board, the shared display on the TV, laid out as the "Stage" of the
- * dance-party canvas (#13). In Joining it shows a QR code for the join URL
+ * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
  * and each joined Player's avatar in their neon color. Everything moves on the
  * 120 BPM beat, and nothing moves when the OS asks for reduced motion.
  */
 @Component({
   selector: 'bs-board-page',
-  imports: [OnBeat],
+  imports: [NgTemplateOutlet, OnBeat, StageBackdrop],
   template: `
+    <ng-template #title>
+      <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
+    </ng-template>
+
     <div class="stage">
       <h1 class="visually-hidden">Board</h1>
-      <div aria-hidden="true" class="beam beam-pink" [bsOnBeat]="clockOffset()"></div>
-      <div aria-hidden="true" class="beam beam-cyan" [bsOnBeat]="clockOffset()"></div>
-      <div aria-hidden="true" class="floor">
-        @for (tile of floorTiles; track $index) {
-          <div
-            class="tile"
-            [style.background]="tile.color"
-            [bsOnBeat]="clockOffset()"
-            [beatOffset]="tile.beatOffset"
-          ></div>
-        }
-      </div>
+      <bs-stage-backdrop [clockOffset]="clockOffset()" />
 
       @if (session.closedMessage(); as message) {
         <p role="alert" class="closed">{{ message }}</p>
-      } @else if (snapshot()?.phase === 'joining') {
-        @let joining = snapshot()!;
+      } @else if (joining(); as joining) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
-        <div class="lobby">
+        <div class="joining">
           <div class="join">
-            <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
+            <ng-container [ngTemplateOutlet]="title" />
             @if (qrCodeDataUrl(); as qrCode) {
               <div data-join-qr class="qr-card" [bsOnBeat]="clockOffset()">
                 <img [src]="qrCode" alt="QR code to join the Session" />
@@ -62,7 +52,11 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
 
           <div class="players-in">
             <p class="count">{{ playerCount(joining.players.length) }}</p>
-            <ul class="players" aria-label="Players">
+            <ul
+              class="players"
+              aria-label="Players"
+              [class.crowded]="joining.players.length > roomyPlayerCount"
+            >
               @for (player of joining.players; track player.nickname; let index = $index) {
                 <li class="player">
                   <span
@@ -72,7 +66,7 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
                     [style.--avatar-color]="player.color"
                     [bsOnBeat]="clockOffset()"
                     [beatOffset]="index % 2"
-                    >{{ initials(player.nickname) }}</span
+                    >{{ initial(player.nickname) }}</span
                   >
                   <span class="nickname">{{ player.nickname }}</span>
                 </li>
@@ -83,7 +77,7 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
         </div>
       } @else {
         <div class="idle">
-          <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
+          <ng-container [ngTemplateOutlet]="title" />
           <p data-phase class="phase">{{ phase() }}</p>
         </div>
       }
@@ -119,42 +113,6 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
       font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
     }
 
-    .beam {
-      position: absolute;
-      top: calc(-200 * var(--px));
-      width: calc(260 * var(--px));
-      height: calc(1300 * var(--px));
-      transform-origin: 50% 0;
-      filter: blur(calc(30 * var(--px)));
-    }
-
-    .beam-pink {
-      left: calc(380 * var(--px));
-      background: linear-gradient(180deg, rgb(255 46 147 / 55%), rgb(255 46 147 / 0%));
-    }
-
-    .beam-cyan {
-      left: calc(1300 * var(--px));
-      background: linear-gradient(180deg, rgb(31 229 255 / 50%), rgb(31 229 255 / 0%));
-    }
-
-    .floor {
-      position: absolute;
-      inset: auto 0 0;
-      height: calc(200 * var(--px));
-      display: grid;
-      grid-template-columns: repeat(16, minmax(0, 1fr));
-      gap: calc(6 * var(--px));
-      padding: 0 calc(6 * var(--px));
-      transform: perspective(calc(600 * var(--px))) rotateX(55deg);
-      transform-origin: 50% 100%;
-    }
-
-    .tile {
-      border-radius: calc(4 * var(--px));
-      opacity: 0.4;
-    }
-
     .title {
       margin: 0;
       font-family: var(--display);
@@ -168,7 +126,7 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
         calc(-5 * var(--px)) calc(-4 * var(--px)) 0 var(--pink);
     }
 
-    .lobby {
+    .joining {
       position: relative;
       height: 100%;
       box-sizing: border-box;
@@ -230,6 +188,8 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
     }
 
     .players {
+      --avatar-size: calc(150 * var(--px));
+      --nickname-size: calc(38 * var(--px));
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: calc(44 * var(--px)) calc(30 * var(--px));
@@ -238,30 +198,43 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
       list-style: none;
     }
 
+    /* 7 to 12 Players: three rows of four, so the last row stays above the dance floor. */
+    .players.crowded {
+      --avatar-size: calc(100 * var(--px));
+      --nickname-size: calc(30 * var(--px));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      row-gap: calc(24 * var(--px));
+    }
+
     .player {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: calc(16 * var(--px));
+      min-width: 0;
     }
 
     .avatar {
       display: flex;
       align-items: center;
       justify-content: center;
-      width: calc(150 * var(--px));
-      height: calc(150 * var(--px));
+      width: var(--avatar-size);
+      height: var(--avatar-size);
       border-radius: 50%;
       background: var(--avatar-color);
       box-shadow: 0 0 calc(40 * var(--px)) var(--avatar-color);
       color: var(--stage);
       font-family: var(--display);
       font-weight: 900;
-      font-size: calc(64 * var(--px));
+      font-size: calc(var(--avatar-size) * 0.43);
     }
 
     .nickname {
-      font-size: calc(38 * var(--px));
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: var(--nickname-size);
       font-weight: 800;
     }
 
@@ -296,18 +269,6 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
      * unless the OS allows motion.
      */
     @media (prefers-reduced-motion: no-preference) {
-      .beam-pink {
-        animation: beam 4s ease-in-out infinite;
-      }
-
-      .beam-cyan {
-        animation: beam 4s ease-in-out infinite reverse;
-      }
-
-      .tile {
-        animation: tile 1s ease-in-out infinite;
-      }
-
       .title {
         animation: beat 0.5s ease-out infinite;
       }
@@ -319,25 +280,10 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
       .avatar {
         animation: bob 1s ease-in-out infinite;
       }
-    }
 
-    @keyframes beam {
-      0%,
-      100% {
-        transform: rotate(-18deg);
-      }
-      50% {
-        transform: rotate(18deg);
-      }
-    }
-
-    @keyframes tile {
-      0%,
-      100% {
-        opacity: 0.12;
-      }
-      50% {
-        opacity: 0.75;
+      /* A Player pops in once when they join, off the beat loop. */
+      .player {
+        animation: pop 0.6s cubic-bezier(0.2, 1.6, 0.4, 1) both;
       }
     }
 
@@ -361,6 +307,15 @@ const FLOOR_TILES = Array.from({ length: 32 }, (_, index) => ({
       }
     }
 
+    @keyframes pop {
+      from {
+        transform: scale(0) rotate(-20deg);
+      }
+      70% {
+        transform: scale(1.15) rotate(4deg);
+      }
+    }
+
     @keyframes bob {
       0%,
       100% {
@@ -377,16 +332,18 @@ export default class BoardPage {
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
   protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
-  protected readonly floorTiles = FLOOR_TILES;
+  protected readonly roomyPlayerCount = ROOMY_PLAYER_COUNT;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   protected readonly clockOffset = computed(() => {
     const snapshot = this.snapshot();
     return snapshot ? snapshot.serverNow - Date.now() : 0;
   });
-  private readonly joinUrl = computed(() => {
+  /** The snapshot while Players can join, and `undefined` in every other phase. */
+  protected readonly joining = computed(() => {
     const snapshot = this.snapshot();
-    return snapshot?.phase === 'joining' ? snapshot.joinUrl : undefined;
+    return snapshot?.phase === 'joining' ? snapshot : undefined;
   });
+  private readonly joinUrl = computed(() => this.joining()?.joinUrl);
 
   constructor() {
     // Generate the QR code once per distinct join URL, not on every snapshot.
@@ -411,13 +368,8 @@ export default class BoardPage {
     return url.replace(/^https?:\/\//, '');
   }
 
-  /** The initials for a Player's avatar: the first letter of each word, up to two. */
-  protected initials(nickname: string): string {
-    return nickname
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((word) => word[0])
-      .join('')
-      .toUpperCase();
+  /** The letter on a Player's avatar: the first character of their Nickname, as on the canvas. */
+  protected initial(nickname: string): string {
+    return [...nickname][0].toUpperCase();
   }
 }

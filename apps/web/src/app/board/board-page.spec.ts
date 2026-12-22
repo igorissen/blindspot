@@ -1,4 +1,9 @@
-import { type BoardSnapshot, DISPLAY_CLOSED_EVENT, SNAPSHOT_EVENT } from '@blindspot/shared';
+import {
+  type BoardSnapshot,
+  DISPLAY_CLOSED_EVENT,
+  PLAYER_COLORS,
+  SNAPSHOT_EVENT,
+} from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
@@ -14,12 +19,7 @@ const SETUP: BoardSnapshot = {
 };
 
 /** A Board snapshot in Joining with no Players yet, as the server would send it. */
-const JOINING: BoardSnapshot = {
-  phase: 'joining',
-  serverNow: 0,
-  joinUrl: 'http://192.168.1.5:8888/play',
-  players: [],
-};
+const JOINING: BoardSnapshot = { ...SETUP, phase: 'joining' };
 
 /** A Board snapshot in Joining with two Players who joined. */
 const WITH_PLAYERS: BoardSnapshot = {
@@ -99,13 +99,25 @@ describe('the Board', () => {
     it('shows each joined Player with their nickname and an avatar in their neon color', () => {
       emit(SNAPSHOT_EVENT, WITH_PLAYERS);
 
-      expect(players().map((item) => item.textContent?.trim())).toEqual(['AAlice', 'BMBob Marley']);
-      expect(avatars().map((avatar) => avatar.textContent?.trim())).toEqual(['A', 'BM']);
+      expect(players().map((item) => item.textContent?.trim())).toEqual(['AAlice', 'BBob Marley']);
+      expect(avatars().map((avatar) => avatar.textContent?.trim())).toEqual(['A', 'B']);
       expect(avatars().map((avatar) => avatar.style.getPropertyValue('--avatar-color'))).toEqual([
         '#FF2E93',
         '#1FE5FF',
       ]);
       expect(page().textContent).toContain('2 Players in');
+    });
+
+    it('shows all 12 Players when the Session is full', () => {
+      const full = PLAYER_COLORS.map((color, index) => ({
+        nickname: `Player ${index + 1}`,
+        color,
+      }));
+
+      emit(SNAPSHOT_EVENT, { ...JOINING, players: full });
+
+      expect(players()).toHaveLength(12);
+      expect(page().textContent).toContain('12 Players in');
     });
 
     it('says no Players have joined yet', () => {

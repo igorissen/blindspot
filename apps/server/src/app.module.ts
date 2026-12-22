@@ -9,7 +9,7 @@ export interface AppOptions {
   clientDir: string;
   /** Where the music comes from, read from `MUSIC_SOURCE` and `.env`. */
   musicSource: MusicSourceConfig;
-  /** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
+  /** The Join URL, see `joinUrlFrom`. */
   joinUrl: string;
 }
 
