@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE, throw me away. Answers: "Board and Player Controller across a Round"
+  (https://github.com/igorissen/blindspot/issues/13).
+
+  Three Board variants and three Player Controller variants, switchable independently
+  via ?board=A|B|C&phone=A|B|C (floating bar at the bottom; ←/→ cycle the Board, ↑/↓ the phone).
+  The Session is simulated in memory: bots guess, the server timer runs, judging and
+  scoring follow the Game rules (#8). No Angular: there is no app yet, so this is one
+  plain HTML file you double-click. Nothing here is production code.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PROTOTYPE · Board + Player Controller</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #e9e7e2; color: #222; }
+  button { font: inherit; cursor: pointer; }
+  /* ---------- sim chrome ---------- */
+  #sim { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; background: #fff; border-bottom: 1px solid #ccc; font-size: 13px; }
+  #sim .grp { display: flex; gap: 4px; align-items: center; padding-right: 10px; margin-right: 4px; border-right: 1px solid #ddd; }
+  #sim button { padding: 4px 8px; border: 1px solid #bbb; background: #f6f6f6; border-radius: 6px; }
+  #sim button:hover { background: #eaeaea; }
+  #sim .tag { font-weight: 600; color: #666; }
+  #main { display: flex; gap: 16px; padding: 16px; align-items: flex-start; }
+  #boardWrap { flex: 1; min-width: 0; }
+  .paneLabel { font-size: 12px; font-weight: 600; color: #666; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .05em; }
+  #boardViewport { width: 100%; aspect-ratio: 16/9; position: relative; overflow: hidden; border-radius: 6px; box-shadow: 0 6px 24px rgba(0,0,0,.25); background: #000; }
+  #board { width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; top: 0; left: 0; }
+  #phoneWrap { width: 390px; flex: none; }
+  #phone { width: 390px; height: 780px; border-radius: 40px; border: 10px solid #111; overflow: hidden; background: #fff; position: relative; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+  #state { margin: 0 16px 90px; }
+  #state summary { cursor: pointer; font-size: 13px; font-weight: 600; color: #555; }
+  #state .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  #state pre { background: #fff; border: 1px solid #ccc; padding: 8px; font-size: 11px; max-height: 360px; overflow: auto; margin: 6px 0 0; }
+  #switcher { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #ff3d7f; color: #fff; border-radius: 999px; padding: 6px 10px; display: flex; gap: 14px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.35); font-size: 14px; z-index: 100; font-weight: 600; }
+  #switcher button { background: rgba(255,255,255,.2); border: 0; color: #fff; border-radius: 999px; width: 28px; height: 28px; }
+  #switcher .sw { display: flex; gap: 6px; align-items: center; }
+  #switcher .lbl { min-width: 190px; text-align: center; }
+
+  /* ---------- Board (1920x1080, TV) ---------- */
+  .B { width: 1920px; height: 1080px; background: #0e0d1a; color: #f4f1ff; font-family: system-ui, sans-serif; position: relative; overflow: hidden; }
+  .B h1 { margin: 0; }
+  .muted { opacity: .55; }
+  .brand { font-weight: 900; letter-spacing: -.02em; }
+  .chip { display: inline-flex; align-items: center; gap: 12px; padding: 14px 26px; border-radius: 999px; background: #24213d; font-size: 40px; font-weight: 600; }
+  .off { opacity: .3; }
+  .pill { display: inline-block; padding: 6px 16px; border-radius: 999px; font-size: 26px; font-weight: 700; background: #2c2945; color: #6d6890; }
+  .pill.on { background: #ffd23f; color: #1a1600; }
+  .ok { color: #3ee08f; } .bad { color: #ff5c7a; } .pass { color: #8c87ad; font-style: italic; } .none { color: #555170; }
+  .cover { border-radius: 18px; display: flex; align-items: center; justify-content: center; font-weight: 900; color: rgba(255,255,255,.85); }
+  .qr { background: #fff; padding: 24px; border-radius: 24px; display: inline-block; }
+  .eq { display: flex; gap: 14px; align-items: flex-end; height: 220px; }
+  .eq i { width: 34px; background: #ffd23f; border-radius: 8px; animation: eq 1s ease-in-out infinite; }
+  @keyframes eq { 0%,100% { height: 20%; } 50% { height: 100%; } }
+  .bar { height: 18px; background: #2c2945; border-radius: 9px; overflow: hidden; }
+  .bar > div { height: 100%; background: #ffd23f; transition: width .25s linear; }
+
+  /* ---------- Phone ---------- */
+  .P { height: 100%; display: flex; flex-direction: column; font-size: 16px; background: #faf9f7; }
+  .P .top { padding: 14px 18px 10px; background: #0e0d1a; color: #fff; display: flex; justify-content: space-between; align-items: center; }
+  .P .top b { font-size: 18px; }
+  .P .body { flex: 1; padding: 18px; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  .P input { width: 100%; font-size: 18px; padding: 12px 14px; border-radius: 12px; border: 2px solid #d5d2cc; background: #fff; }
+  .P input:focus { outline: none; border-color: #6a4cff; }
+  .P .btn { padding: 13px 16px; border-radius: 12px; border: 0; background: #6a4cff; color: #fff; font-weight: 700; font-size: 17px; }
+  .P .btn.ghost { background: transparent; color: #6a4cff; border: 2px solid #d9d2ff; }
+  .P .btn.big { padding: 20px; font-size: 22px; }
+  .P .card { background: #fff; border-radius: 16px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .P .lab { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: #8a8580; margin-bottom: 8px; }
+  .P .locked { display: flex; justify-content: space-between; align-items: center; font-size: 18px; padding: 12px 14px; border-radius: 12px; background: #f0eefc; color: #3b2fa0; }
+  .P .locked.passed { background: #f1f0ee; color: #8a8580; font-style: italic; }
+  .P .pbar { height: 6px; background: #2c2945; }
+  .P .pbar > div { height: 100%; background: #ffd23f; transition: width .25s linear; }
+  .P .center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10px; }
+  .P .row { display: flex; gap: 8px; }
+  .P .row > * { flex: 1; }
+  .P .ok { color: #13a35d; } .P .bad { color: #d63355; } .P .pass { color: #8a8580; }
+  .P .tabs { display: flex; gap: 6px; }
+  .P .tabs button { flex: 1; padding: 10px; border-radius: 10px; border: 2px solid #e3dfd8; background: #fff; font-weight: 700; }
+  .P .tabs button.cur { border-color: #6a4cff; color: #6a4cff; }
+  .P .x { border: 0; background: #eee; border-radius: 10px; width: 48px; font-weight: 700; color: #777; }
+</style>
+</head>
+<body>
+
+<div id="sim">
+  <div class="grp"><span class="tag">Host</span>
+    <button data-sim="startRound">Start Round</button>
+    <button data-sim="endRound">End Round</button>
+    <button data-sim="endSession">End Session</button>
+    <button data-sim="newSession">New Session</button>
+  </div>
+  <div class="grp"><span class="tag">Players</span>
+    <button data-sim="botJoin">+ bot joins</button>
+    <button data-sim="botsGuess">bots guess now</button>
+    <button data-sim="toggleOffline">toggle a bot offline</button>
+    <button data-sim="resetMe">phone: forget me</button>
+  </div>
+  <div class="grp"><span class="tag">Clock</span>
+    <button data-sim="speed">speed ×<span id="spd">1</span></button>
+    <button data-sim="pause">pause clock</button>
+  </div>
+  <span id="phaseLbl" class="tag"></span>
+</div>
+
+<div id="main">
+  <div id="boardWrap"><p class="paneLabel">Board: laptop window on the TV (1920×1080, scaled)</p><div id="boardViewport"><div id="board"></div></div></div>
+  <div id="phoneWrap"><p class="paneLabel">Player Controller: your phone</p><div id="phone"></div></div>
+</div>
+
+<details id="state"><summary>Snapshots (role-filtered, as the server would push them)</summary>
+  <div class="cols"><div><b>Board snapshot</b><pre id="snapBoard"></pre></div><div><b>Player snapshot (you)</b><pre id="snapPhone"></pre></div></div>
+</details>
+
+<div id="switcher">
+  <div class="sw"><button data-sw="board,-1">◀</button><span class="lbl" id="swBoard"></span><button data-sw="board,1">▶</button></div>
+  <div class="sw"><button data-sw="phone,-1">◀</button><span class="lbl" id="swPhone"></span><button data-sw="phone,1">▶</button></div>
+</div>
+
+<script>
+// ===================== data =====================
+const TRACKS = [
+  { title: 'Dancing Queen', artists: ['ABBA'], c: ['#ff6aa2', '#7b2ff7'] },
+  { title: 'Get Lucky (feat. Pharrell Williams & Nile Rodgers) - Radio Edit', artists: ['Daft Punk', 'Pharrell Williams', 'Nile Rodgers'], c: ['#f7b733', '#fc4a1a'] },
+  { title: 'Mr. Brightside', artists: ['The Killers'], c: ['#43cea2', '#185a9d'] },
+  { title: 'Alors on danse', artists: ['Stromae'], c: ['#232526', '#ff8c00'] },
+  { title: 'Rolling in the Deep', artists: ['Adele'], c: ['#4568dc', '#b06ab3'] },
+  { title: 'Wonderwall - Remastered', artists: ['Oasis'], c: ['#56ab2f', '#a8e063'] },
+];
+const BOT_NAMES = ['Léa', 'Tom', 'Noor', 'Max', 'Jules', 'Ana', 'Sam', 'Inès', 'Hugo'];
+const WRONG_TITLES = ['Waterloo', 'Around the World', 'Somebody Told Me', 'Papaoutai', 'Hello', 'Champagne Supernova'];
+const WRONG_ARTISTS = ['Queen', 'Justice', 'Arctic Monkeys', 'Angèle', 'Adèle Exarchopoulos', 'Blur'];
+const JOIN_URL = 'http://192.168.1.23:8888/play';
+
+// ===================== matching (Game rules #8) =====================
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ')
+  .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^the /, '');
+const stripTitle = t => t.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').replace(/\s+-\s+.*$/, '');
+function lev(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1)); return d[a.length][b.length]; }
+const tol = n => n <= 3 ? 0 : n <= 8 ? 1 : 2;
+const close = (g, t) => { g = norm(g); t = norm(t); return t.length > 0 && lev(g, t) <= tol(t.length); };
+const judge = (field, text, tr) => field === 'title' ? (close(text, tr.title) || close(text, stripTitle(tr.title))) : tr.artists.some(a => close(text, a));
+
+// ===================== state =====================
+const qs = new URLSearchParams(location.search);
+let S;
+function fresh() {
+  return { phase: 'joining', round: 0, roundLength: 30, elapsed: 0, endReason: null, players: [], meId: null,
+    draft: { title: '', artist: '' }, speed: 1, paused: false, tab: 'title', nextId: 1, order: [] };
+}
+const newField = () => ({ text: '', status: 'open', at: null });
+function addPlayer(name, bot) {
+  const p = { id: S.nextId++, name, bot, online: true, score: 0, correctTime: 0, g: { title: newField(), artist: newField() }, last: null };
+  S.players.push(p); return p;
+}
+const me = () => S.players.find(p => p.id === S.meId);
+const track = () => TRACKS[(S.round - 1) % TRACKS.length];
+const remaining = () => Math.max(0, S.roundLength - S.elapsed);
+const done = p => p.g.title.status !== 'open' && p.g.artist.status !== 'open';
+const standings = () => [...S.players].sort((a, b) => b.score - a.score || a.correctTime - b.correctTime || a.name.localeCompare(b.name));
+function rankOf(p) { const st = standings(); const i = st.findIndex(q => q.score === p.score && q.correctTime === p.correctTime); return i + 1; }
+
+function startRound() {
+  if (S.phase === 'round') return;
+  if (S.round >= TRACKS.length) return endSession();
+  S.round++; S.phase = 'round'; S.elapsed = 0; S.endReason = null; S.draft = { title: '', artist: '' }; S.tab = 'title';
+  S.players.forEach(p => { p.g = { title: newField(), artist: newField() }; p.last = null; });
+  render();
+}
+function submit(p, field, text, passed) {
+  if (S.phase !== 'round' || p.g[field].status !== 'open') return;
+  p.g[field] = passed ? { text: '', status: 'passed', at: S.elapsed } : { text, status: 'sent', at: S.elapsed };
+  if (S.players.filter(q => q.online).every(done)) return endRound('every connected Player submitted');
+  render();
+}
+function endRound(reason) {
+  if (S.phase !== 'round') return;
+  const m = me();
+  if (m) for (const f of ['title', 'artist']) if (m.g[f].status === 'open' && S.draft[f].trim()) m.g[f] = { text: S.draft[f].trim(), status: 'sent', at: S.roundLength, auto: true };
+  const tr = track();
+  S.players.forEach(p => p.last = { gained: 0 });
+  for (const f of ['title', 'artist']) {
+    const correct = [];
+    S.players.forEach(p => { const g = p.g[f]; const ok = g.status === 'sent' && judge(f, g.text, tr);
+      p.last[f] = { ok, pts: ok ? 1 : 0 }; if (ok) correct.push(p); });
+    correct.sort((a, b) => a.g[f].at - b.g[f].at);
+    correct.forEach((p, i) => { p.last[f].pts += i === 0 ? 2 : i === 1 ? 1 : 0; p.last[f].rank = i + 1; p.correctTime += p.g[f].at; });
+  }
+  S.players.forEach(p => { p.last.gained = p.last.title.pts + p.last.artist.pts; p.score += p.last.gained; });
+  S.phase = 'reveal'; S.endReason = reason; render();
+}
+function endSession() { if (S.phase === 'round') endRound('Host ended the Session'); S.phase = 'results'; render(); }
+
+function botAnswer(field) {
+  const tr = track(), r = Math.random();
+  if (r < .15) return null; // pass
+  if (r < .65) return field === 'title' ? stripTitle(tr.title) : tr.artists[Math.floor(Math.random() * tr.artists.length)];
+  if (r < .78) { const t = field === 'title' ? stripTitle(tr.title) : tr.artists[0]; return t.slice(0, -1) + 'x'; } // typo
+  const pool = field === 'title' ? WRONG_TITLES : WRONG_ARTISTS; return pool[Math.floor(Math.random() * pool.length)];
+}
+function botGuess(p, f) { const a = botAnswer(f); submit(p, f, a ?? '', a === null); }
+
+// ===================== clock =====================
+setInterval(() => {
+  if (S.paused || S.phase !== 'round') return;
+  const dt = .25 * S.speed; S.elapsed += dt;
+  for (const p of S.players) if (p.bot && p.online) for (const f of ['title', 'artist'])
+    if (S.phase === 'round' && p.g[f].status === 'open' && Math.random() < .018 * dt * 4) botGuess(p, f);
+  if (S.phase === 'round' && S.elapsed >= S.roundLength) endRound('timer ran out');
+  tickCountdowns();
+}, 250);
+function tickCountdowns() {
+  const r = remaining(), frac = r / S.roundLength;
+  document.querySelectorAll('[data-cd]').forEach(e => e.textContent = Math.ceil(r));
+  document.querySelectorAll('[data-cdm]').forEach(e => e.textContent = `0:${String(Math.ceil(r)).padStart(2, '0')}`);
+  document.querySelectorAll('[data-cdbar]').forEach(e => e.style.width = (frac * 100) + '%');
+  document.querySelectorAll('[data-ring]').forEach(e => e.style.strokeDashoffset = (1 - frac) * 1257);
+}
+
+// ===================== shared bits =====================
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const coverStyle = (tr, size) => `width:${size}px;height:${size}px;background:linear-gradient(135deg,${tr.c[0]},${tr.c[1]});font-size:${size / 2.4}px`;
+function qrSvg(size) {
+  let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280; const n = 25, c = size / n; let r = '';
+  const finder = (x, y) => (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let on; if (finder(x, y)) { const fx = x >= n - 7 ? x - (n - 7) : x, fy = y >= n - 7 ? y - (n - 7) : y; on = fx === 0 || fy === 0 || fx === 6 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4); }
+    else on = rnd() > .5;
+    if (on) r += `<rect x="${x * c}" y="${y * c}" width="${c}" height="${c}"/>`;
+  }
+  return `<div class="qr"><svg width="${size}" height="${size}" fill="#000">${r}</svg></div>`;
+}
+const marks = (p, sz = '') => ['title', 'artist'].map(f => `<span class="pill ${p.g[f].status !== 'open' ? 'on' : ''}" ${sz}>${f === 'title' ? 'Title' : 'Artist'}</span>`).join(' ');
+function guessCell(p, f) {
+  const g = p.g[f], l = p.last?.[f];
+  if (g.status === 'passed') return `<span class="pass">passed</span>`;
+  if (g.status === 'open') return `<span class="none">no Guess</span>`;
+  return `<span class="${l?.ok ? 'ok' : 'bad'}">${l?.ok ? '✓' : '✗'} ${esc(g.text)}</span>`;
+}
+const roundLabel = () => `Round ${S.round} of ${TRACKS.length}`;
+const artistsLine = tr => tr.artists.join(', ');
+
+// ===================== Board variants =====================
+const BOARD = {
+  A: { name: 'Stage: centre timer, Player grid', render() {
+    const ps = S.players;
+    if (S.phase === 'joining') return `<div class="B" style="display:grid;grid-template-columns:760px 1fr;gap:80px;padding:90px">
+      <div style="text-align:center"><h1 class="brand" style="font-size:96px;margin-bottom:40px">Blindspot</h1>${qrSvg(520)}
+        <div style="font-size:40px;margin-top:30px">Scan to join</div><div class="muted" style="font-size:30px;margin-top:8px">${JOIN_URL}</div></div>
+      <div><div style="font-size:48px;font-weight:700;margin-bottom:30px">${ps.length} Player${ps.length === 1 ? '' : 's'} in</div>
+        <div style="display:flex;flex-wrap:wrap;gap:18px">${ps.map(p => `<span class="chip ${p.online ? '' : 'off'}">${esc(p.name)}</span>`).join('')}</div>
+        <div class="muted" style="font-size:34px;margin-top:60px">Waiting for the Host to start…</div></div></div>`;
+    if (S.phase === 'round') return `<div class="B" style="padding:60px 80px;display:flex;flex-direction:column">
+      <div style="display:flex;justify-content:space-between;font-size:40px"><b>${roundLabel()}</b><span class="muted">${ps.filter(done).length}/${ps.length} finished · join: ${JOIN_URL}</span></div>
+      <div style="display:flex;justify-content:center;align-items:center;flex:1;gap:90px">
+        <div class="cover" style="${coverStyle({ c: ['#2c2945', '#1a1830'] }, 360)}">?</div>
+        <div style="position:relative;width:440px;height:440px"><svg width="440" height="440" style="transform:rotate(-90deg)"><circle cx="220" cy="220" r="200" stroke="#2c2945" stroke-width="28" fill="none"/>
+          <circle data-ring cx="220" cy="220" r="200" stroke="#ffd23f" stroke-width="28" fill="none" stroke-dasharray="1257" stroke-linecap="round"/></svg>
+          <div data-cd style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:200px;font-weight:900"></div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:18px">${ps.map(p => `<div class="${p.online ? '' : 'off'}" style="background:#1c1a30;border-radius:20px;padding:20px 24px">
+        <div style="font-size:36px;font-weight:700;margin-bottom:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}${p.online ? '' : ' <span style="font-size:22px">offline</span>'}</div>${marks(p)}</div>`).join('')}</div></div>`;
+    if (S.phase === 'reveal') { const tr = track(); const rows = [...ps].sort((a, b) => b.last.gained - a.last.gained || a.name.localeCompare(b.name));
+      return `<div class="B" style="padding:60px 80px">
+      <div style="display:flex;gap:56px;align-items:center;margin-bottom:46px"><div class="cover" style="${coverStyle(tr, 260)}">♪</div>
+        <div><div class="muted" style="font-size:34px">${roundLabel()} · ${S.endReason}</div><div style="font-size:84px;font-weight:900;line-height:1.05">${esc(tr.title)}</div><div style="font-size:52px;margin-top:10px">${esc(artistsLine(tr))}</div></div></div>
+      <table style="width:100%;font-size:36px;border-collapse:collapse">${rows.map(p => `<tr style="border-top:1px solid #24213d">
+        <td style="padding:12px 0;font-weight:700;width:300px">${esc(p.name)}</td><td>${guessCell(p, 'title')}</td><td>${guessCell(p, 'artist')}</td>
+        <td style="text-align:right;color:#ffd23f;font-weight:800;width:120px">${p.last.gained ? '+' + p.last.gained : ''}</td><td style="text-align:right;width:120px;font-weight:800">${p.score}</td></tr>`).join('')}</table></div>`; }
+    return BOARD_RESULTS_PODIUM();
+  } },
+  B: { name: 'Rail: stage + live leaderboard', render() {
+    const st = standings(), tr = S.round ? track() : null;
+    const rail = (rows, extra) => `<div style="background:#16142a;padding:50px 44px;height:100%;overflow:hidden">
+      <div class="muted" style="font-size:30px;font-weight:700;letter-spacing:.1em;margin-bottom:26px">STANDINGS</div>${rows.map((p, i) => `<div class="${p.online ? '' : 'off'}" style="display:flex;align-items:center;gap:22px;padding:14px 0;border-bottom:1px solid #24213d">
+        <span class="muted" style="font-size:34px;width:40px">${rankOf(p)}</span><div style="flex:1;min-width:0"><div style="font-size:40px;font-weight:700">${esc(p.name)}</div>${extra(p)}</div>
+        <span style="font-size:46px;font-weight:900">${p.score}</span></div>`).join('')}</div>`;
+    const shell = (stage, railHtml) => `<div class="B" style="display:grid;grid-template-columns:1fr 680px">${stage}${railHtml}</div>`;
+    if (S.phase === 'joining') return shell(`<div style="padding:90px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:30px">
+      <h1 class="brand" style="font-size:120px">Blindspot</h1>${qrSvg(420)}<div style="font-size:44px">Scan to join · <span class="muted">${JOIN_URL}</span></div></div>`, rail(st, () => ''));
+    if (S.phase === 'round') return shell(`<div style="padding:80px;display:flex;flex-direction:column;justify-content:space-between">
+      <div style="font-size:44px;font-weight:700">${roundLabel()}</div>
+      <div style="display:flex;justify-content:center"><div class="eq">${Array.from({ length: 12 }, (_, i) => `<i style="animation-delay:${(i * 137) % 1000}ms"></i>`).join('')}</div></div>
+      <div><div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:52px">Title? Artist?</span><span data-cdm style="font-size:160px;font-weight:900"></span></div><div class="bar"><div data-cdbar></div></div></div></div>`,
+      rail(st, p => `<div style="margin-top:6px">${marks(p)}</div>`));
+    if (S.phase === 'reveal') return shell(`<div style="padding:80px;display:flex;flex-direction:column;justify-content:center;gap:40px">
+      <div class="muted" style="font-size:40px">${roundLabel()} · ${S.endReason}</div><div class="cover" style="${coverStyle(tr, 420)}">♪</div>
+      <div><div style="font-size:90px;font-weight:900;line-height:1.05">${esc(tr.title)}</div><div style="font-size:56px;margin-top:12px">${esc(artistsLine(tr))}</div></div></div>`,
+      rail(st, p => `<div style="font-size:26px;margin-top:4px">${guessCell(p, 'title')} · ${guessCell(p, 'artist')} ${p.last.gained ? `<b style="color:#ffd23f">+${p.last.gained}</b>` : ''}</div>`));
+    return BOARD_RESULTS_PODIUM();
+  } },
+  C: { name: 'Columns: Title | Artist race', render() {
+    const ps = S.players;
+    if (S.phase === 'joining') return `<div class="B" style="padding:90px;display:flex;flex-direction:column;align-items:center">
+      <div style="display:flex;gap:80px;align-items:center">${qrSvg(380)}<div><h1 class="brand" style="font-size:130px">Blindspot</h1><div style="font-size:46px">Scan, pick a nickname, play.</div><div class="muted" style="font-size:32px;margin-top:10px">${JOIN_URL}</div></div></div>
+      <div style="margin-top:70px;display:flex;flex-wrap:wrap;gap:18px;justify-content:center">${ps.map(p => `<span class="chip ${p.online ? '' : 'off'}">${esc(p.name)}</span>`).join('')}</div></div>`;
+    if (S.phase === 'round' || S.phase === 'reveal') { const rev = S.phase === 'reveal', tr = track();
+      const col = f => { const sent = ps.filter(p => p.g[f].status !== 'open');
+        let list = rev ? [...sent].sort((a, b) => (b.last[f].ok - a.last[f].ok) || (a.g[f].status === 'passed') - (b.g[f].status === 'passed') || a.g[f].at - b.g[f].at) : [...sent].sort((a, b) => a.g[f].at - b.g[f].at);
+        return `<div style="background:#16142a;border-radius:28px;padding:40px;display:flex;flex-direction:column;gap:14px;min-height:0">
+          <div class="muted" style="font-size:30px;font-weight:800;letter-spacing:.12em">${f.toUpperCase()}</div>
+          <div style="font-size:${rev ? 64 : 64}px;font-weight:900;margin-bottom:16px;line-height:1.05">${rev ? esc(f === 'title' ? tr.title : artistsLine(tr)) : '? ? ?'}</div>
+          ${list.map((p, i) => `<div style="display:flex;justify-content:space-between;font-size:36px;padding:10px 20px;border-radius:14px;background:#24213d">
+            <span><b>${esc(p.name)}</b>${rev ? ` &nbsp;${guessCell(p, f)}` : ''}</span>
+            <span>${rev ? (p.last[f].pts ? `<b style="color:#ffd23f">+${p.last[f].pts}</b>` : '') : `<span class="muted">${i + 1}${['st', 'nd', 'rd'][i] || 'th'} · ${p.g[f].at.toFixed(1)}s</span>`}</span></div>`).join('')}</div>`; };
+      const waiting = ps.filter(p => !done(p));
+      return `<div class="B" style="padding:50px 70px;display:flex;flex-direction:column;gap:30px">
+        <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:44px;font-weight:700">${roundLabel()}${rev ? ` <span class="muted" style="font-size:32px">· ${S.endReason}</span>` : ''}</span>
+          ${rev ? `<div class="cover" style="${coverStyle(tr, 120)}">♪</div>` : `<span data-cd style="font-size:120px;font-weight:900;color:#ffd23f"></span>`}</div>
+        <div style="flex:1;display:grid;grid-template-columns:1fr 1fr;gap:30px;min-height:0">${col('title')}${col('artist')}</div>
+        <div style="font-size:32px" class="muted">${rev ? standings().map(p => `${esc(p.name)} <b style="color:#fff">${p.score}</b>`).join(' · ') : waiting.length ? 'Still guessing: ' + waiting.map(p => esc(p.name) + (p.online ? '' : ' (offline)')).join(', ') : ''}</div></div>`; }
+    const st = standings(), max = Math.max(1, ...st.map(p => p.score));
+    return `<div class="B" style="padding:70px 100px"><h1 style="font-size:80px;margin-bottom:40px">Final scores</h1>${st.map(p => `<div style="display:flex;align-items:center;gap:30px;margin-bottom:18px">
+      <span style="width:60px;font-size:44px;font-weight:900">${rankOf(p)}</span><span style="width:260px;font-size:44px;font-weight:700">${esc(p.name)}</span>
+      <div style="flex:1;height:56px;background:#1c1a30;border-radius:14px"><div style="height:100%;width:${p.score / max * 100}%;background:${rankOf(p) === 1 ? '#ffd23f' : '#6a4cff'};border-radius:14px"></div></div>
+      <span style="width:100px;text-align:right;font-size:48px;font-weight:900">${p.score}</span></div>`).join('')}</div>`;
+  } },
+};
+function BOARD_RESULTS_PODIUM() {
+  const st = standings(), top = st.slice(0, 3), rest = st.slice(3), h = [300, 220, 160], order = [1, 0, 2];
+  return `<div class="B" style="padding:60px 100px;display:flex;flex-direction:column;align-items:center">
+    <h1 style="font-size:72px">🏆 ${esc(top[0]?.name ?? '')} wins</h1><div class="muted" style="font-size:30px;margin-bottom:40px">(winner sound plays here: the only sound effect)</div>
+    <div style="display:flex;align-items:flex-end;gap:30px">${order.filter(i => top[i]).map(i => `<div style="text-align:center;width:340px"><div style="font-size:48px;font-weight:800">${esc(top[i].name)}</div><div style="font-size:40px;color:#ffd23f;margin:8px 0 14px">${top[i].score} pts</div>
+      <div style="height:${h[i]}px;background:${i === 0 ? '#ffd23f' : '#2c2945'};color:${i === 0 ? '#1a1600' : '#fff'};border-radius:20px 20px 0 0;font-size:90px;font-weight:900;padding-top:20px">${rankOf(top[i])}</div></div>`).join('')}</div>
+    <div style="margin-top:40px;font-size:36px;columns:2;column-gap:120px">${rest.map(p => `<div style="padding:6px 0"><span class="muted">${rankOf(p)}.</span> ${esc(p.name)} <b>${p.score}</b></div>`).join('')}</div></div>`;
+}
+
+// ===================== Phone variants =====================
+const topBar = m => `<div class="top"><b>${esc(m.name)}</b><span>${m.score} pts${S.phase === 'round' ? ` · <span data-cd></span>s` : ''}</span></div>${S.phase === 'round' ? '<div class="pbar"><div data-cdbar></div></div>' : ''}`;
+const lockedRow = (m, f) => m.g[f].status === 'passed' ? `<div class="locked passed"><span>Passed</span><span>🔒</span></div>` : `<div class="locked"><span>${esc(m.g[f].text)}</span><span>🔒 sent</span></div>`;
+const label = f => f === 'title' ? 'Title' : 'Artist';
+const PHONE = {
+  A: { name: 'Stacked: two fields, send + pass each', round(m) {
+    return `<div class="body">${['title', 'artist'].map(f => `<div class="card"><div class="lab">${label(f)}</div>${m.g[f].status === 'open'
+      ? `<input data-draft="${f}" value="${esc(S.draft[f])}" placeholder="${f === 'title' ? 'Song title' : 'Artist name'}" autocomplete="off"><div class="row" style="margin-top:10px"><button class="btn ghost" data-act="pass:${f}">Pass</button><button class="btn" data-act="send:${f}">Send</button></div>`
+      : lockedRow(m, f)}</div>`).join('')}
+      <div style="font-size:13px;color:#8a8580;text-align:center">One try per field. Unsent text is sent when time runs out.</div>${done(m) ? waitingOthers() : ''}</div>`; } },
+  B: { name: 'Steps: one field at a time, full screen', round(m) {
+    if (done(m)) return `<div class="body"><div class="card">${lockedRow(m, 'title')}<div style="height:8px"></div>${lockedRow(m, 'artist')}</div>${waitingOthers()}</div>`;
+    let f = S.tab; if (m.g[f].status !== 'open') f = f === 'title' ? 'artist' : 'title';
+    return `<div class="body"><div class="tabs">${['title', 'artist'].map(x => `<button class="${x === f ? 'cur' : ''}" data-act="tab:${x}">${label(x)} ${m.g[x].status === 'sent' ? '✓' : m.g[x].status === 'passed' ? '–' : ''}</button>`).join('')}</div>
+      <div class="center" style="justify-content:flex-start;gap:16px;padding-top:30px"><div style="font-size:28px;font-weight:800">${f === 'title' ? "What's the song?" : "Who's singing?"}</div>
+      <input data-draft="${f}" value="${esc(S.draft[f])}" placeholder="${label(f)}" autocomplete="off" style="font-size:24px;padding:18px">
+      <button class="btn big" style="width:100%" data-act="send:${f}">Send ${label(f).toLowerCase()}</button>
+      <button class="btn ghost" style="width:100%" data-act="pass:${f}">I don't know, pass</button></div></div>`; } },
+  C: { name: 'One lock-in: both fields, one button', round(m) {
+    return `<div class="body"><div class="card" style="display:flex;flex-direction:column;gap:12px">${['title', 'artist'].map(f => `<div><div class="lab">${label(f)}</div>${m.g[f].status === 'open'
+      ? `<div style="display:flex;gap:8px"><input data-draft="${f}" value="${esc(S.draft[f])}" placeholder="${label(f)}" autocomplete="off"><button class="x" title="Pass" data-act="pass:${f}">✕</button></div>` : lockedRow(m, f)}</div>`).join('')}
+      ${done(m) ? '' : `<button class="btn big" data-act="lockin">Lock in</button><div style="font-size:13px;color:#8a8580;text-align:center">Locks every filled field. Empty ones stay open. ✕ passes a field.</div>`}</div>${done(m) ? waitingOthers() : ''}</div>`; } },
+};
+function waitingOthers() { const n = S.players.filter(done).length; return `<div class="center" style="flex:none;padding:20px 0"><div style="font-size:22px;font-weight:800">Locked in</div><div style="color:#8a8580">${n}/${S.players.length} Players finished. Watch the TV.</div></div>`; }
+function phoneShared(m) {
+  if (!m) return `<div class="P"><div class="top"><b>Blindspot</b></div><div class="body center"><div style="font-size:30px;font-weight:900">Join the game</div>
+    <input id="nick" placeholder="Your nickname" maxlength="16" autocomplete="off"><button class="btn big" style="width:100%" data-act="join">Join</button></div></div>`;
+  if (S.phase === 'joining') return `<div class="P">${topBar(m)}<div class="body center"><div style="font-size:26px;font-weight:800">You're in, ${esc(m.name)}!</div><div style="color:#8a8580">${S.players.length} Players. Watch the TV, the Host starts soon.</div></div></div>`;
+  if (S.phase === 'round') return `<div class="P">${topBar(m)}${PHONE[S.phoneV].round(m)}</div>`;
+  if (S.phase === 'reveal') { const tr = track(), l = m.last;
+    const line = f => `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0"><div><div class="lab" style="margin:0">${label(f)}</div>${guessCell(m, f).replace('class="none"', 'class="pass"')}</div><b>${l[f].pts ? '+' + l[f].pts : ''}</b></div>`;
+    return `<div class="P">${topBar(m)}<div class="body"><div class="card" style="display:flex;gap:14px;align-items:center"><div class="cover" style="${coverStyle(tr, 72)}">♪</div><div><b>${esc(tr.title)}</b><div style="color:#8a8580">${esc(artistsLine(tr))}</div></div></div>
+      <div class="card">${line('title')}${line('artist')}</div><div class="center" style="flex:none"><div style="font-size:42px;font-weight:900">+${l.gained}</div><div style="color:#8a8580">${m.score} pts · #${rankOf(m)} of ${S.players.length}</div></div>
+      <div style="text-align:center;color:#8a8580;font-size:14px">Next Round when the Host is ready.</div></div></div>`; }
+  return `<div class="P">${topBar(m)}<div class="body center"><div style="font-size:20px;color:#8a8580">You finished</div><div style="font-size:90px;font-weight:900">#${rankOf(m)}</div><div style="font-size:22px">${m.score} pts · ${S.players.length} Players</div></div></div>`;
+}
+
+// ===================== render =====================
+let phoneKey = '';
+function render() {
+  const board = document.getElementById('board'); board.innerHTML = BOARD[S.boardV].render();
+  const m = me();
+  const key = JSON.stringify([S.phase, S.round, S.phoneV, S.tab, !!m, m && m.g, m && m.score, m && done(m) ? S.players.filter(done).length : 0, S.phase === 'joining' ? S.players.length : 0]);
+  if (key !== phoneKey) { phoneKey = key; document.getElementById('phone').innerHTML = phoneShared(m); }
+  document.getElementById('swBoard').textContent = `Board ${S.boardV} (${BOARD[S.boardV].name})`;
+  document.getElementById('swPhone').textContent = `Phone ${S.phoneV} (${PHONE[S.phoneV].name})`;
+  document.getElementById('phaseLbl').textContent = `phase: ${S.phase}${S.round ? ' · ' + roundLabel() : ''}`;
+  document.getElementById('spd').textContent = S.speed;
+  tickCountdowns(); snapshots(); scale();
+}
+function snapshots() {
+  const rev = S.phase === 'reveal' || S.phase === 'results', m = me();
+  const base = { phase: S.phase, round: S.round, roundEndsAt: S.phase === 'round' ? `serverNow + ${remaining().toFixed(1)}s` : undefined,
+    track: rev && S.round ? { title: track().title, artists: track().artists, cover: '…' } : undefined };
+  const pub = p => ({ name: p.name, online: p.online, score: p.score, submitted: { title: p.g.title.status !== 'open', artist: p.g.artist.status !== 'open' },
+    ...(S.phase === 'reveal' ? { guesses: { title: p.g.title, artist: p.g.artist }, gained: p.last } : {}) });
+  document.getElementById('snapBoard').textContent = JSON.stringify({ ...base, players: S.players.map(pub) }, null, 1);
+  document.getElementById('snapPhone').textContent = JSON.stringify({ ...base, you: m ? { ...pub(m), guesses: m.g, draft: S.draft } : null, others: S.players.filter(p => p !== m).map(pub) }, null, 1);
+}
+function scale() { const vp = document.getElementById('boardViewport'); document.getElementById('board').style.transform = `scale(${vp.clientWidth / 1920})`; }
+window.addEventListener('resize', scale);
+
+// ===================== events =====================
+function setVariant(which, dir) {
+  const keys = ['A', 'B', 'C'], k = which === 'board' ? 'boardV' : 'phoneV';
+  S[k] = keys[(keys.indexOf(S[k]) + dir + keys.length) % keys.length];
+  const u = new URL(location); u.searchParams.set(which, S[k]); history.replaceState(null, '', u); render();
+}
+document.addEventListener('click', e => {
+  const sw = e.target.closest('[data-sw]'); if (sw) { const [w, d] = sw.dataset.sw.split(','); return setVariant(w, +d); }
+  const sim = e.target.closest('[data-sim]');
+  if (sim) { const a = sim.dataset.sim;
+    if (a === 'startRound') startRound(); if (a === 'endRound') endRound('Host ended the Round'); if (a === 'endSession') endSession();
+    if (a === 'newSession') { const { boardV, phoneV } = S; S = fresh(); S.boardV = boardV; S.phoneV = phoneV; seed(); render(); }
+    if (a === 'botJoin') { const used = S.players.map(p => p.name), n = BOT_NAMES.find(x => !used.includes(x)); if (n) { addPlayer(n, true); render(); } }
+    if (a === 'botsGuess') { S.players.filter(p => p.bot && p.online).forEach(p => ['title', 'artist'].forEach(f => p.g[f].status === 'open' && botGuess(p, f))); render(); }
+    if (a === 'toggleOffline') { const bots = S.players.filter(p => p.bot); const p = bots.find(b => !b.online) || bots[bots.length - 1]; if (p) { p.online = !p.online; if (S.phase === 'round' && S.players.filter(q => q.online).every(done)) endRound('every connected Player submitted'); render(); } }
+    if (a === 'resetMe') { S.players = S.players.filter(p => p.id !== S.meId); S.meId = null; render(); }
+    if (a === 'speed') { S.speed = S.speed === 1 ? 4 : S.speed === 4 ? 10 : 1; render(); }
+    if (a === 'pause') { S.paused = !S.paused; sim.textContent = S.paused ? 'resume clock' : 'pause clock'; }
+    return; }
+  const act = e.target.closest('[data-act]'); if (!act) return; const [a, f] = act.dataset.act.split(':'); const m = me();
+  if (a === 'join') { const v = document.getElementById('nick').value.trim(); if (v) { S.meId = addPlayer(v, false).id; render(); } }
+  if (a === 'send' && S.draft[f].trim()) { S.tab = f === 'title' ? 'artist' : 'title'; submit(m, f, S.draft[f].trim(), false); }
+  if (a === 'pass') { S.tab = f === 'title' ? 'artist' : 'title'; submit(m, f, '', true); }
+  if (a === 'tab') { S.tab = f; render(); }
+  if (a === 'lockin') { for (const x of ['title', 'artist']) if (S.draft[x].trim()) submit(m, x, S.draft[x].trim(), false); }
+});
+document.addEventListener('input', e => { const f = e.target.dataset?.draft; if (f) { S.draft[f] = e.target.value; snapshots(); } }); // = updateDraft command
+document.addEventListener('keydown', e => {
+  const t = e.target; if (t.matches('input,textarea,[contenteditable]')) { if (e.key === 'Enter' && t.dataset.draft && S.phoneV !== 'C') document.querySelector(`[data-act="send:${t.dataset.draft}"]`)?.click(); if (e.key === 'Enter' && t.id === 'nick') document.querySelector('[data-act="join"]').click(); return; }
+  if (e.key === 'ArrowLeft') setVariant('board', -1); if (e.key === 'ArrowRight') setVariant('board', 1);
+  if (e.key === 'ArrowUp') { e.preventDefault(); setVariant('phone', -1); } if (e.key === 'ArrowDown') { e.preventDefault(); setVariant('phone', 1); }
+});
+
+function seed() { ['Léa', 'Tom', 'Noor', 'Max', 'Jules'].forEach(n => addPlayer(n, true)); }
+S = fresh(); S.boardV = ['A', 'B', 'C'].includes(qs.get('board')) ? qs.get('board') : 'A'; S.phoneV = ['A', 'B', 'C'].includes(qs.get('phone')) ? qs.get('phone') : 'A';
+seed(); render();
+</script>
+</body>
+</html>
