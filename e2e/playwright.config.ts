@@ -1,6 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const CI = Boolean(process.env.CI);
+/** The smoke test, run once per engine; every other spec is a scenario. */
+const SMOKE = 'displays.spec.ts';
 
 /**
  * End-to-end tests against the built app on its one port (ADR 0004).
@@ -9,7 +11,8 @@ const CI = Boolean(process.env.CI);
 export default defineConfig({
   testDir: 'tests',
   forbidOnly: CI,
-  retries: CI ? 1 : 0,
+  // One server holds one Session, so tests run one at a time rather than share it.
+  workers: 1,
   reporter: CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: 'http://127.0.0.1:8888',
@@ -24,10 +27,9 @@ export default defineConfig({
     timeout: 180_000,
   },
   projects: [
-    // The smoke test, once per engine.
-    { name: 'chromium', testMatch: 'displays.spec.ts', use: devices['Desktop Chrome'] },
-    { name: 'webkit', testMatch: 'displays.spec.ts', use: devices['Desktop Safari'] },
+    { name: 'chromium', testMatch: SMOKE, use: devices['Desktop Chrome'] },
+    { name: 'webkit', testMatch: SMOKE, use: devices['Desktop Safari'] },
     // Scenarios: the Host Console and Board in Chromium, Players on emulated phones (support/phones.ts).
-    { name: 'scenarios', testIgnore: 'displays.spec.ts', use: devices['Desktop Chrome'] },
+    { name: 'scenarios', testIgnore: SMOKE, use: devices['Desktop Chrome'] },
   ],
 });

@@ -1,5 +1,6 @@
 import { type Display, DISPLAYS } from '@blindspot/shared';
 import { expect, test } from '@playwright/test';
+import { expectPhaseShown } from '../support/displays.js';
 
 const HEADINGS: Record<Display, string> = {
   host: 'Host Console',
@@ -12,6 +13,6 @@ for (const display of DISPLAYS) {
     await page.goto(`/${display}`);
 
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(HEADINGS[display]);
-    await expect(page.locator('[data-phase]')).not.toHaveText('Connecting…');
+    await expectPhaseShown(page);
   });
 }

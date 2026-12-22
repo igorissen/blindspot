@@ -1,6 +1,7 @@
+import { expectPhaseShown } from '../support/displays.js';
 import { expect, test } from '../support/phones.js';
 
-test('Players can join from an emulated iPhone in WebKit and Pixel in Chromium', async ({
+test('The Player Controller opens on an emulated iPhone in WebKit and Pixel in Chromium', async ({
   openPhone,
 }) => {
   const iphone = await openPhone('iphone', '/play');
@@ -11,6 +12,6 @@ test('Players can join from an emulated iPhone in WebKit and Pixel in Chromium',
   expect(pixel.context().browser()?.browserType().name()).toBe('chromium');
   expect(await pixel.evaluate(() => navigator.userAgent)).toContain('Pixel 7');
   for (const phone of [iphone, pixel]) {
-    await expect(phone.locator('[data-phase]')).not.toHaveText('Connecting…');
+    await expectPhaseShown(phone);
   }
 });

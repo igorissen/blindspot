@@ -23,7 +23,7 @@ type Fixtures = {
 
 export const test = base.extend<Fixtures>({
   openPhone: async ({ playwright, baseURL }, use) => {
-    const browsers = new Map<string, Browser>();
+    const browsers = new Map<(typeof PHONES)[Phone]['defaultBrowserType'], Browser>();
     const contexts: BrowserContext[] = [];
 
     await use(async (phone, path) => {
