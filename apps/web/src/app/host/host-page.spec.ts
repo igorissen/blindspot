@@ -293,8 +293,8 @@ describe('the Host Console', () => {
         ...LOADED,
         phase: 'joining',
         players: [
-          { nickname: 'Alice', color: '#FF2D95', online: true },
-          { nickname: 'Bob', color: '#00E5FF', online: false },
+          { nickname: 'Alice', online: true },
+          { nickname: 'Bob', online: false },
         ],
       });
 

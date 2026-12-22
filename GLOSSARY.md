@@ -32,6 +32,10 @@ _Avoid_: Ditto board, dashboard, scoreboard, display board
 The display on a **Player**'s own phone, used to join a **Session** and submit **Guesses**.
 _Avoid_: Client, remote, buzzer
 
+**Join URL**:
+The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. The **Board** shows it as a QR code and as text while **Players** can join.
+_Avoid_: Invite link, lobby link
+
 ### Play
 
 **Session**:

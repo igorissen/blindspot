@@ -1,1 +1,5 @@
 /* You can add global styles to this file, and also import other style files */
+
+/* The Board's typefaces, served with the app so it works on a LAN without internet. */
+@import '@fontsource-variable/unbounded';
+@import '@fontsource-variable/figtree';

@@ -5,6 +5,14 @@ import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-sess
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import BoardPage from './board-page';
 
+/** A Board snapshot in Setup, before Players can join. */
+const SETUP: BoardSnapshot = {
+  phase: 'setup',
+  serverNow: 0,
+  joinUrl: 'http://192.168.1.5:8888/play',
+  players: [],
+};
+
 /** A Board snapshot in Joining with no Players yet, as the server would send it. */
 const JOINING: BoardSnapshot = {
   phase: 'joining',
@@ -17,8 +25,8 @@ const JOINING: BoardSnapshot = {
 const WITH_PLAYERS: BoardSnapshot = {
   ...JOINING,
   players: [
-    { nickname: 'Alice', color: '#FF2D95' },
-    { nickname: 'Bob', color: '#00E5FF' },
+    { nickname: 'Alice', color: '#FF2E93' },
+    { nickname: 'Bob Marley', color: '#1FE5FF' },
   ],
 };
 
@@ -45,14 +53,14 @@ describe('the Board', () => {
   const alert = () => page().querySelector('[role="alert"]')?.textContent?.trim();
 
   it('shows the phase it receives', () => {
-    emit(SNAPSHOT_EVENT, JOINING);
+    emit(SNAPSHOT_EVENT, SETUP);
 
-    expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
+    expect(page().querySelector('[data-phase]')?.textContent).toBe('Setup');
     expect(alert()).toBeUndefined();
   });
 
   it('says it was opened in another tab once another Board takes over', () => {
-    emit(SNAPSHOT_EVENT, JOINING);
+    emit(SNAPSHOT_EVENT, SETUP);
 
     emit(DISPLAY_CLOSED_EVENT, { reason: 'takenOver' });
 
@@ -66,37 +74,62 @@ describe('the Board', () => {
     expect(alert()).toBe('The Board opens only on the laptop running Blindspot, at 127.0.0.1.');
   });
 
+  const avatars = () => [...page().querySelectorAll<HTMLElement>('[data-player-avatar]')];
+  const players = () => [...page().querySelectorAll<HTMLElement>('[aria-label="Players"] li')];
+
+  it('shows no QR code in Setup, while Players can’t join yet', () => {
+    emit(SNAPSHOT_EVENT, SETUP);
+
+    expect(page().querySelector('[data-join-qr]')).toBeNull();
+    expect(page().textContent).not.toContain('Scan to join');
+  });
+
   describe('the Joining phase', () => {
-    it('shows the join URL as a QR code and as text', async () => {
+    it('shows the join URL as a QR code and as text to type', async () => {
       emit(SNAPSHOT_EVENT, JOINING);
 
       await vi.waitFor(() => {
+        fixture.detectChanges();
         expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
       });
-      expect(page().querySelector('[data-join-url]')?.textContent).toBe(
-        'http://192.168.1.5:8888/play',
-      );
+      expect(page().textContent).toContain('Scan to join');
+      expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
     });
 
-    it('shows each joined Player as an avatar in their neon color with their nickname', () => {
+    it('shows each joined Player with their nickname and an avatar in their neon color', () => {
       emit(SNAPSHOT_EVENT, WITH_PLAYERS);
 
-      const avatars = page().querySelectorAll('[data-player-avatar]');
-      expect(avatars).toHaveLength(2);
-      expect(avatars[0].getAttribute('data-color')).toBe('#FF2D95');
-      expect(avatars[0].textContent?.trim()).toBe('A');
-      expect(avatars[1].getAttribute('data-color')).toBe('#00E5FF');
-      expect(avatars[1].textContent?.trim()).toBe('B');
-
-      const nicknames = page().querySelectorAll('.nickname');
-      expect(nicknames[0].textContent).toBe('Alice');
-      expect(nicknames[1].textContent).toBe('Bob');
+      expect(players().map((item) => item.textContent?.trim())).toEqual(['AAlice', 'BMBob Marley']);
+      expect(avatars().map((avatar) => avatar.textContent?.trim())).toEqual(['A', 'BM']);
+      expect(avatars().map((avatar) => avatar.style.getPropertyValue('--avatar-color'))).toEqual([
+        '#FF2E93',
+        '#1FE5FF',
+      ]);
+      expect(page().textContent).toContain('2 Players in');
     });
 
-    it('shows no avatars when no Players have joined', () => {
+    it('says no Players have joined yet', () => {
       emit(SNAPSHOT_EVENT, JOINING);
 
-      expect(page().querySelectorAll('[data-player-avatar]')).toHaveLength(0);
+      expect(players()).toHaveLength(0);
+      expect(page().textContent).toContain('No Players yet');
+    });
+
+    it('keeps an avatar on the beat it started on when later snapshots arrive', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(10_000);
+      emit(SNAPSHOT_EVENT, { ...WITH_PLAYERS, serverNow: 10_200 });
+      const delay = avatars()[0].style.animationDelay;
+
+      vi.spyOn(Date, 'now').mockReturnValue(10_700);
+      emit(SNAPSHOT_EVENT, {
+        ...WITH_PLAYERS,
+        serverNow: 10_900,
+        players: [...WITH_PLAYERS.players, { nickname: 'Cleo', color: '#FFD23F' }],
+      });
+
+      expect(delay).toBe('-200ms');
+      expect(avatars()[0].style.animationDelay).toBe(delay);
+      expect(avatars()[2].style.animationDelay).toBe('-900ms');
     });
   });
 });

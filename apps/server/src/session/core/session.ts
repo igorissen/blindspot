@@ -27,7 +27,7 @@ export interface Player {
   nickname: string;
   /** The Nickname after Guess normalization, to find a duplicate. */
   normalizedNickname: string;
-  /** The Player's neon color on the Board, assigned in join order from the 12-color palette. */
+  /** The Player's neon color on the Board: the first color in the palette no other Player holds. */
   color: PlayerColor;
   /** Whether a Player Controller currently holds the token open. */
   online: boolean;
@@ -46,8 +46,6 @@ export interface SessionState {
   seed: number;
   /** The Players who joined, in join order. */
   players: Player[];
-  /** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
-  joinUrl: string;
 }
 
 /** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
@@ -98,11 +96,8 @@ export interface Decision {
   refusal?: JoinRefusal;
 }
 
-/**
- * A Session in Setup. The adapter picks `seed` at random and provides the
- * `joinUrl` it detected (or read from `.env`); a test fixes both.
- */
-export function initialSession(seed: number, joinUrl: string): SessionState {
+/** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
+export function initialSession(seed: number): SessionState {
   return {
     phase: 'setup',
     playlists: null,
@@ -111,7 +106,6 @@ export function initialSession(seed: number, joinUrl: string): SessionState {
     settings: DEFAULT_ROUND_SETTINGS,
     seed,
     players: [],
-    joinUrl,
   };
 }
 
@@ -217,9 +211,25 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
     return refuse(state, 'taken');
   }
-  const color = PLAYER_COLORS[state.players.length];
-  const player: Player = { token, nickname, normalizedNickname, color, online: true };
+  const player: Player = {
+    token,
+    nickname,
+    normalizedNickname,
+    color: freeColor(state.players),
+    online: true,
+  };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
+}
+
+/**
+ * The first palette color no Player holds, so colors stay distinct when a
+ * Player leaves and another joins. A join below `MAX_PLAYERS` always finds one.
+ */
+function freeColor(players: Player[]): PlayerColor {
+  const taken = new Set(players.map((player) => player.color));
+  const color = PLAYER_COLORS.find((candidate) => !taken.has(candidate));
+  if (!color) throw new Error('Every Player color is taken');
+  return color;
 }
 
 function refuse(state: SessionState, refusal: JoinRefusal): Decision {

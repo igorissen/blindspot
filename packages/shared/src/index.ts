@@ -46,30 +46,31 @@ export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
   fixedOffsetSeconds: 30,
 };
 
-/** At most 12 Players per Session; a 13th join is refused. */
-export const MAX_PLAYERS = 12;
-
 /**
  * The 12 neon colors a Player's avatar can take on the Board, one per Player slot.
- * Each Player gets a distinct color, assigned in join order.
+ * The first six are the dance-party canvas's (#13); the other six extend it with
+ * hues far enough from those to tell apart on a TV across the room.
  */
 export const PLAYER_COLORS = [
-  '#FF2D95',
-  '#00E5FF',
-  '#39FF14',
-  '#FF10F0',
-  '#CCFF00',
-  '#FF6B00',
-  '#00FF9D',
-  '#B026FF',
-  '#FFE600',
-  '#FF3131',
-  '#00FFF5',
-  '#FF8C00',
+  '#FF2E93',
+  '#1FE5FF',
+  '#FFD23F',
+  '#B6FF3B',
+  '#FF8A3D',
+  '#A98BFF',
+  '#FF4040',
+  '#2BFFB0',
+  '#3D6BFF',
+  '#E650FF',
+  '#FFFFFF',
+  '#FFB0A0',
 ] as const;
 
 /** A Player's neon color on the Board, one of the 12 in `PLAYER_COLORS`. */
 export type PlayerColor = (typeof PLAYER_COLORS)[number];
+
+/** At most one Player per neon color, so 12 Players per Session; a 13th join is refused. */
+export const MAX_PLAYERS = PLAYER_COLORS.length;
 
 /** A Nickname is trimmed and must be 1–16 characters long. */
 export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
@@ -143,14 +144,13 @@ export type PlaylistPick =
 export type SignIn =
   { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
 
-/** A Player as the Host Console sees them: their Nickname, neon color and whether they are online. */
+/** A Player as the Host Console sees them: their Nickname and whether they are online. */
 export interface PlayerSummary {
   nickname: string;
-  color: PlayerColor;
   online: boolean;
 }
 
-/** A Player as the Board sees them in the Joining phase: their Nickname and neon color. */
+/** A Player as the Board sees them: their Nickname and neon color. */
 export interface BoardPlayerSummary {
   nickname: string;
   color: PlayerColor;

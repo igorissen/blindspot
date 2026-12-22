@@ -522,14 +522,14 @@ describe('the Session gateway', () => {
       expect(ack).toEqual({ ok: false, error: 'This Session is full: it has 12 Players.' });
     });
 
-    it('shows the Host Console the Player list as Players join, with neon colors and online dots', async () => {
+    it('shows the Host Console the Player list as Players join, with online dots', async () => {
       const host = await startJoining();
       const player = await server.connect('play');
 
       await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
 
       const snapshot = await host.snapshotWhere((s) => s.players.length === 1);
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', color: '#FF2D95', online: true }]);
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true }]);
     });
 
     it('marks a Player offline on the Host Console when their Controller disconnects', async () => {
@@ -543,7 +543,7 @@ describe('the Session gateway', () => {
       const snapshot = await host.snapshotWhere(
         (s) => s.players.length === 1 && !s.players[0].online,
       );
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', color: '#FF2D95', online: false }]);
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: false }]);
     });
 
     it('lets a Player reconnect with their token and see their own snapshot', async () => {
@@ -618,7 +618,7 @@ describe('the Session gateway', () => {
       const offline = await host.snapshotWhere(
         (s) => s.players.length === 1 && !s.players[0].online,
       );
-      expect(offline.players).toEqual([{ nickname: 'Alice', color: '#FF2D95', online: false }]);
+      expect(offline.players).toEqual([{ nickname: 'Alice', online: false }]);
     });
   });
 });
