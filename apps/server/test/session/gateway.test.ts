@@ -174,17 +174,37 @@ describe('the Session gateway', () => {
     socket.close();
   });
 
-  it('refuses commands from any display but the Host Console', async () => {
-    const player = await server.connect('play');
-    const board = await server.connect('board');
+  it.each(['board', 'play'] as const)(
+    'refuses a Host command from the %s display without changing the Session',
+    async (display) => {
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+      await host.snapshotWhere(loadedParty);
+      const sender = await server.connect(display);
 
-    for (const display of [player, board]) {
-      const ack: CommandAck = await display.socket.emitWithAck(COMMAND_EVENT, {
-        type: 'listPlaylists',
+      const ack: CommandAck = await sender.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'startSession',
       });
-      expect(ack).toEqual({ ok: false, error: 'Only the Host Console can send commands.' });
-    }
-    expect(board.snapshots).toHaveLength(1);
+
+      expect(ack).toEqual({ ok: false, error: 'Only the Host Console can send startSession.' });
+      const board = await server.connect('board');
+      expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
+    },
+  );
+
+  it('takes no Host command from a Host Console tab that was taken over: it is disconnected', async () => {
+    const takenOver = await server.connect('host');
+    await send(takenOver, { type: 'pickPlaylist', playlistId: 'party' });
+    await takenOver.snapshotWhere(loadedParty);
+    const closed = closedBy(takenOver.socket);
+    await server.connect('host');
+    await closed;
+
+    const sent = takenOver.socket.timeout(200).emitWithAck(COMMAND_EVENT, { type: 'startSession' });
+
+    await expect(sent).rejects.toThrow();
+    const board = await server.connect('board');
+    expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
   });
 
   it('lists the music source Playlists for the Host Console', async () => {
@@ -331,6 +351,16 @@ describe('the Session gateway', () => {
     const board = await server.connect('board');
     expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
     expect(host.snapshots).toHaveLength(1);
+  });
+
+  it('tells a Player Controller its malformed command is invalid before checking who sent it', async () => {
+    const player = await server.connect('play');
+
+    const ack: CommandAck = await player.socket.emitWithAck(COMMAND_EVENT, {
+      type: 'takeOverTheWorld',
+    });
+
+    expect(ack).toMatchObject({ ok: false, error: expect.stringMatching(/^Invalid command/) });
   });
 
   it('logs a command handler that throws and keeps serving', async () => {

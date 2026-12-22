@@ -1,10 +1,17 @@
 /**
- * Valibot schemas for what clients send. Only the server imports this entry,
+ * Valibot schemas for what clients send, and which display may send each command. Only the server imports this entry,
  * so phones never download Valibot (#31). The main entry derives its types
  * from these schemas with type-only imports.
  */
 import * as v from 'valibot';
-import { DISPLAYS, FIXED_OFFSET_SECONDS, ROUND_LENGTH_SECONDS, START_POSITIONS } from './index.js';
+import {
+  type Command,
+  type Display,
+  DISPLAYS,
+  FIXED_OFFSET_SECONDS,
+  ROUND_LENGTH_SECONDS,
+  START_POSITIONS,
+} from './index.js';
 
 export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
@@ -36,3 +43,16 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
 ]);
+
+/**
+ * The display each command may come from. The Host Console sends Host commands,
+ * the Board sends none, and Player commands come only from Player Controllers.
+ * Keyed by every command `type`, so a command added without its sender fails to compile.
+ */
+export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
+  listPlaylists: 'host',
+  pickPlaylist: 'host',
+  startSession: 'host',
+  backToSetup: 'host',
+  setRoundSettings: 'host',
+};

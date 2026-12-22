@@ -2,6 +2,7 @@ import {
   COMMAND_EVENT,
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
+  DISPLAY_NAMES,
   DISPLAYS,
   type Display,
   type DisplayClosed,
@@ -10,7 +11,7 @@ import {
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
-import { CommandSchema, DisplayAuthSchema } from '@blindspot/shared/server';
+import { COMMAND_SENDERS, CommandSchema, DisplayAuthSchema } from '@blindspot/shared/server';
 import { Inject, Logger } from '@nestjs/common';
 import {
   ConnectedSocket,
@@ -83,6 +84,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       }
       const { display } = auth.output;
       if (isLaptopDisplay(display) && !this.admitLaptopDisplay(display, socket)) return;
+      (socket.data as ConnectedDisplay).display = display;
       void socket.join(display);
       socket.emit(SNAPSHOT_EVENT, this.snapshotFor(display));
     } catch (error) {
@@ -113,12 +115,15 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 
   @SubscribeMessage(COMMAND_EVENT)
   handleCommand(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown): CommandAck {
-    if (socket !== this.laptopSockets.get('host')) {
-      return { ok: false, error: 'Only the Host Console can send commands.' };
-    }
+    // The command is validated before its sender is checked: only a valid `type` names a sender.
     const command = v.safeParse(CommandSchema, body);
     if (!command.success) {
       return { ok: false, error: `Invalid command: ${v.summarize(command.issues)}` };
+    }
+    const { type } = command.output;
+    const sender = COMMAND_SENDERS[type];
+    if (!this.isCurrent(socket, sender)) {
+      return { ok: false, error: `Only the ${DISPLAY_NAMES[sender]} can send ${type}.` };
     }
     try {
       this.dispatch(command.output);
@@ -127,6 +132,12 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       this.logger.error(`The ${command.output.type} command failed`, stackOf(error));
       return { ok: false, error: 'The server could not carry out this command.' };
     }
+  }
+
+  /** Whether `socket` connected as `display` and, for the Host Console or Board, is the tab that took over last. */
+  private isCurrent(socket: Socket, display: Display): boolean {
+    if ((socket.data as Partial<ConnectedDisplay>).display !== display) return false;
+    return !isLaptopDisplay(display) || this.laptopSockets.get(display) === socket;
   }
 
   /** Applies a command from a display or an adapter, then carries out its effects. */
@@ -152,6 +163,11 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private emitSnapshot(display: Display): void {
     this.server.to(display).emit(SNAPSHOT_EVENT, this.snapshotFor(display));
   }
+}
+
+/** What the gateway keeps on a socket once its display is admitted. */
+interface ConnectedDisplay {
+  display: Display;
 }
 
 /** Tells a display why it is being closed, then disconnects it, so it does not reconnect on its own. */
