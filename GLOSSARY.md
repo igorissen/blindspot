@@ -34,6 +34,10 @@ _Avoid_: Client, remote, buzzer
 One game night, from creation by the **Host** until it ends, played by the **Players** who joined it.
 _Avoid_: Game, room, lobby, party
 
+**Playlist**:
+The tracks the **Host** picks for a **Session**, each played in one **Round**.
+_Avoid_: Music source, tracklist, library
+
 **Round**:
-One track played to the **Players**, who then guess it. A **Session** has one Round per track in its music source.
+One track from the **Playlist** played to the **Players**, who then guess it. A **Session** has one Round per track in its **Playlist**.
 _Avoid_: Turn, question, song
