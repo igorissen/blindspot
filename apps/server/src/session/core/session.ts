@@ -1,9 +1,11 @@
-import type {
-  Command,
-  Phase,
-  PlaylistList,
-  PlaylistPick,
-  PlaylistSummary,
+import {
+  type Command,
+  DEFAULT_ROUND_SETTINGS,
+  type Phase,
+  type PlaylistList,
+  type PlaylistPick,
+  type PlaylistSummary,
+  type RoundSettings,
 } from '@blindspot/shared';
 import type { LoadedPlaylist, Track } from '../../music/music-source.js';
 import { shuffle } from './shuffle.js';
@@ -20,6 +22,8 @@ export interface SessionState {
   playlist: PickedPlaylist | null;
   /** The Session's tracks, snapshotted and shuffled from the Playlist at *Start Session*; empty in Setup. */
   tracks: Track[];
+  /** Read when each Round starts, so a change applies from the next Round. */
+  settings: RoundSettings;
   /** Feeds the shuffle, so the core needs no randomness of its own. */
   seed: number;
 }
@@ -53,7 +57,14 @@ export interface Decision {
 
 /** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
 export function initialSession(seed: number): SessionState {
-  return { phase: 'setup', playlists: null, playlist: null, tracks: [], seed };
+  return {
+    phase: 'setup',
+    playlists: null,
+    playlist: null,
+    tracks: [],
+    settings: DEFAULT_ROUND_SETTINGS,
+    seed,
+  };
 }
 
 const BROADCAST: Effect = { type: 'broadcast' };
@@ -114,6 +125,9 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       // Joining is the only phase before the first Round, so it is the only way back.
       if (state.phase !== 'joining') return { state, effects: [] };
       return { state: { ...state, phase: 'setup', tracks: [] }, effects: [BROADCAST] };
+    case 'setRoundSettings':
+      // Allowed in every phase: the settings apply from the next Round.
+      return { state: { ...state, settings: command.settings }, effects: [BROADCAST] };
   }
 }
 

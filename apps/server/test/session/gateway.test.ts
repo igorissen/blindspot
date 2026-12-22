@@ -1,4 +1,10 @@
-import { COMMAND_EVENT, type Command, type CommandAck, type HostSnapshot } from '@blindspot/shared';
+import {
+  COMMAND_EVENT,
+  type Command,
+  type CommandAck,
+  type HostSnapshot,
+  type RoundSettings,
+} from '@blindspot/shared';
 import { io } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
@@ -41,7 +47,13 @@ describe('the Session gateway', () => {
     const { snapshots } = await server.connect('host');
 
     expect(snapshots).toEqual([
-      { phase: 'setup', serverNow: server.clock.now(), playlists: null, playlist: null },
+      {
+        phase: 'setup',
+        serverNow: server.clock.now(),
+        playlists: null,
+        playlist: null,
+        settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
+      },
     ]);
   });
 
@@ -126,6 +138,7 @@ describe('the Session gateway', () => {
         serverNow,
         playlists: null,
         playlist: { status: 'loaded', id: 'party', name: 'Party', loadedCount: 2, skippedCount: 2 },
+        settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
       },
       { phase: 'joining', serverNow },
       { phase: 'joining', serverNow },
@@ -151,6 +164,44 @@ describe('the Session gateway', () => {
     await send(host, { type: 'backToSetup' });
 
     expect((await board.nextSnapshot()).phase).toBe('setup');
+  });
+
+  it('applies the Round settings the Host sets', async () => {
+    const host = await server.connect('host');
+    const settings: RoundSettings = {
+      roundLengthSeconds: 90,
+      startPosition: 'fixed',
+      fixedOffsetSeconds: 120,
+    };
+    const next = host.nextSnapshot();
+
+    expect(await send(host, { type: 'setRoundSettings', settings })).toEqual({ ok: true });
+
+    expect((await next).settings).toEqual(settings);
+  });
+
+  const VALID = { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 };
+
+  it.each([
+    ['a Round shorter than 10 s', { ...VALID, roundLengthSeconds: 5 }],
+    ['a Round longer than 90 s', { ...VALID, roundLengthSeconds: 95 }],
+    ['a Round length off the 5 s steps', { ...VALID, roundLengthSeconds: 32 }],
+    ['a fixed offset before 0:00', { ...VALID, fixedOffsetSeconds: -5 }],
+    ['a fixed offset past 2:00', { ...VALID, fixedOffsetSeconds: 125 }],
+    ['a fixed offset off the 5 s steps', { ...VALID, fixedOffsetSeconds: 32 }],
+    ['an unknown start position', { ...VALID, startPosition: 'chorus' }],
+    ['missing settings', undefined],
+  ])('rejects %s without changing the Session', async (_, settings) => {
+    const host = await server.connect('host');
+
+    const ack: CommandAck = await host.socket.emitWithAck(COMMAND_EVENT, {
+      type: 'setRoundSettings',
+      settings,
+    });
+
+    expect(ack).toMatchObject({ ok: false, error: expect.stringMatching(/^Invalid command/) });
+    const again = await server.connect('host');
+    expect(again.snapshots[0].settings).toEqual(VALID);
   });
 
   it.each([

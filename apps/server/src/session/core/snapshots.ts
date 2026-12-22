@@ -12,6 +12,7 @@ const PROJECTIONS: { [D in Display]: (state: SessionState, now: number) => Snaps
     serverNow: now,
     playlists: state.playlists,
     playlist: state.playlist && hostPlaylist(state.playlist),
+    settings: state.settings,
   }),
   board: (state, now) => ({ phase: state.phase, serverNow: now }),
   play: (state, now) => ({ phase: state.phase, serverNow: now }),
