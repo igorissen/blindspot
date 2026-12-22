@@ -28,7 +28,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     settings: DEFAULT_ROUND_SETTINGS,
     players: [],
   },
-  board: { phase: 'joining', serverNow: 0 },
+  board: { phase: 'joining', serverNow: 0, joinUrl: 'http://192.168.1.5:8888/play', players: [] },
   play: { phase: 'joining', serverNow: 0, you: null },
 };
 

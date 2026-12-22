@@ -9,17 +9,19 @@ export interface AppOptions {
   clientDir: string;
   /** Where the music comes from, read from `MUSIC_SOURCE` and `.env`. */
   musicSource: MusicSourceConfig;
+  /** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
+  joinUrl: string;
 }
 
 @Module({})
 export class AppModule {
-  static forRoot({ clientDir, musicSource }: AppOptions): DynamicModule {
+  static forRoot({ clientDir, musicSource, joinUrl }: AppOptions): DynamicModule {
     return {
       module: AppModule,
       imports: [
         ServeStaticModule.forRoot({ rootPath: clientDir }),
         MusicModule.forRoot(musicSource),
-        SessionModule,
+        SessionModule.forRoot(joinUrl),
       ],
     };
   }

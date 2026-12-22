@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { musicSourceConfigFrom } from './music/music-source-config.js';
+import { joinUrlFrom } from './session/join-url.js';
 import { startServer } from './server.js';
 
 /** The repo root's gitignored `.env`. Variables already set in the environment win over it. */
@@ -19,6 +20,7 @@ await startServer({
   port: PORT,
   clientDir: CLIENT_DIR,
   musicSource: musicSourceConfigFrom(process.env),
+  joinUrl: joinUrlFrom(process.env, PORT),
   logger: ['log', 'warn', 'error'],
 });
 

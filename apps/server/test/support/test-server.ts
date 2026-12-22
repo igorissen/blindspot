@@ -51,6 +51,8 @@ export interface TestServerOptions {
   music?: FakeMusicSource;
   /** Runs the app with the Spotify music source instead, in front of this fake `fetch`. */
   spotify?: { fetch: typeof fetch };
+  /** The join URL the Board shows as a QR code; a fixed test value when left out. */
+  joinUrl?: string;
 }
 
 /** The Spotify app the test server signs in to. */
@@ -59,10 +61,14 @@ export const TEST_SPOTIFY = {
   redirectUri: 'http://127.0.0.1:8888/callback',
 };
 
+/** The join URL the test server shows on the Board when none is given. */
+export const TEST_JOIN_URL = 'http://192.168.1.5:8888/play';
+
 /** Boots the real Nest app on a random port with a fake Clock, which also schedules, and a fake music source (#24). */
 export async function startTestServer({
   music = new FakeMusicSource(),
   spotify,
+  joinUrl = TEST_JOIN_URL,
 }: TestServerOptions = {}): Promise<TestServer> {
   const clientDir = await mkdtemp(join(tmpdir(), 'blindspot-client-'));
   const clock = new FakeClock();
@@ -72,6 +78,7 @@ export async function startTestServer({
       AppModule.forRoot({
         clientDir,
         musicSource: spotify ? { kind: 'spotify', ...TEST_SPOTIFY } : { kind: 'fake' },
+        joinUrl,
       }),
     ],
   })

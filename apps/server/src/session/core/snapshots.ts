@@ -1,4 +1,5 @@
 import type {
+  BoardPlayerSummary,
   Display,
   OwnPlayer,
   PlayerSummary,
@@ -31,7 +32,12 @@ const PROJECTIONS: {
     settings: state.settings,
     players: playerSummaries(state.players),
   }),
-  board: (state, now) => ({ phase: state.phase, serverNow: now }),
+  board: (state, now) => ({
+    phase: state.phase,
+    serverNow: now,
+    joinUrl: state.joinUrl,
+    players: boardPlayerSummaries(state.players),
+  }),
   play: (state, now, _signIn, playerToken) => ({
     phase: state.phase,
     serverNow: now,
@@ -57,9 +63,14 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
   return { status: 'loaded', id, name, loadedCount: tracks.length, skippedCount };
 }
 
-/** The Player list the Host Console sees: Nicknames and online dots, never tokens. */
+/** The Player list the Host Console sees: Nicknames, neon colors and online dots, never tokens. */
 function playerSummaries(players: Player[]): PlayerSummary[] {
-  return players.map(({ nickname, online }) => ({ nickname, online }));
+  return players.map(({ nickname, color, online }) => ({ nickname, color, online }));
+}
+
+/** The Player list the Board sees in the Joining phase: Nicknames and neon colors, never tokens. */
+function boardPlayerSummaries(players: Player[]): BoardPlayerSummary[] {
+  return players.map(({ nickname, color }) => ({ nickname, color }));
 }
 
 /** The Player a Controller belongs to, or `null` when the token is unknown (a stale Session). */

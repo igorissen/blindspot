@@ -8,12 +8,13 @@ import {
 } from '../../src/session/core/session.js';
 import { snapshotFor } from '../../src/session/core/snapshots.js';
 import type { LoadedPlaylist, PlaylistItem, Track } from '../../src/music/music-source.js';
+import { TEST_JOIN_URL } from '../support/test-server.js';
 
 /** Runs commands in order from a fresh Session, one second apart. */
 function run(...commands: SessionCommand[]): SessionState {
   return commands.reduce(
     (state, command, index) => decide(state, command, 1_000 * (index + 1)).state,
-    initialSession(42),
+    initialSession(42, TEST_JOIN_URL),
   );
 }
 
@@ -61,7 +62,10 @@ function loaded(playlist: LoadedPlaylist, seed = 42): SessionState {
     { type: 'pickPlaylist', playlistId: playlist.id },
     { type: 'playlistLoaded', reference: playlist.id, playlist },
   ];
-  return commands.reduce((state, command) => decide(state, command, 0).state, initialSession(seed));
+  return commands.reduce(
+    (state, command) => decide(state, command, 0).state,
+    initialSession(seed, TEST_JOIN_URL),
+  );
 }
 
 const trackIds = (state: SessionState) => state.tracks.map(({ id }) => id);
@@ -72,12 +76,16 @@ function hostPlaylist(state: SessionState) {
 
 describe('decide', () => {
   it('starts a Session in Setup', () => {
-    expect(initialSession(42).phase).toBe('setup');
+    expect(initialSession(42, TEST_JOIN_URL).phase).toBe('setup');
   });
 
   describe('listing Playlists', () => {
     it('asks the music source for the Playlists when the Host Console wants them', () => {
-      const { state, effects } = decide(initialSession(42), { type: 'listPlaylists' }, 1_000);
+      const { state, effects } = decide(
+        initialSession(42, TEST_JOIN_URL),
+        { type: 'listPlaylists' },
+        1_000,
+      );
 
       expect(state.playlists).toEqual({ status: 'loading' });
       expect(effects).toEqual([{ type: 'listPlaylists' }, { type: 'broadcast' }]);
@@ -112,7 +120,7 @@ describe('decide', () => {
   describe('picking a Playlist', () => {
     it('loads the Playlist the Host picks', () => {
       const { state, effects } = decide(
-        initialSession(42),
+        initialSession(42, TEST_JOIN_URL),
         { type: 'pickPlaylist', playlistId: 'party' },
         1_000,
       );
@@ -156,7 +164,7 @@ describe('decide', () => {
       const link = 'https://music.example/playlist/party';
 
       const { state, effects } = decide(
-        initialSession(42),
+        initialSession(42, TEST_JOIN_URL),
         { type: 'pickPlaylistLink', link },
         1_000,
       );
@@ -237,7 +245,7 @@ describe('decide', () => {
     });
 
     it.each<[string, SessionState]>([
-      ['no Playlist is picked', initialSession(42)],
+      ['no Playlist is picked', initialSession(42, TEST_JOIN_URL)],
       ['the Playlist is still loading', run({ type: 'pickPlaylist', playlistId: 'ten' })],
       [
         'the Playlist failed to load',
@@ -316,7 +324,9 @@ describe('decide', () => {
     const set: SessionCommand = { type: 'setRoundSettings', settings };
 
     it('starts with a 30 s Round from the start of the track, and a 0:30 fixed offset ready', () => {
-      expect(snapshotFor(initialSession(42), 'host', 0, NO_SIGN_IN).settings).toEqual({
+      expect(
+        snapshotFor(initialSession(42, TEST_JOIN_URL), 'host', 0, NO_SIGN_IN).settings,
+      ).toEqual({
         roundLengthSeconds: 30,
         startPosition: 'start',
         fixedOffsetSeconds: 30,
@@ -324,7 +334,7 @@ describe('decide', () => {
     });
 
     it('shows the Host the settings they set, and broadcasts the change', () => {
-      const { state, effects } = decide(initialSession(42), set, 1_000);
+      const { state, effects } = decide(initialSession(42, TEST_JOIN_URL), set, 1_000);
 
       expect(snapshotFor(state, 'host', 0, NO_SIGN_IN).settings).toEqual(settings);
       expect(effects).toEqual([{ type: 'broadcast' }]);
@@ -349,7 +359,12 @@ describe('decide', () => {
 
     it.each(['board', 'play'] as const)('never shows them to the %s display', (display) => {
       expect(
-        snapshotFor(decide(initialSession(42), set, 0).state, display, 0, NO_SIGN_IN),
+        snapshotFor(
+          decide(initialSession(42, TEST_JOIN_URL), set, 0).state,
+          display,
+          0,
+          NO_SIGN_IN,
+        ),
       ).not.toHaveProperty('settings');
     });
   });
@@ -363,7 +378,7 @@ describe('decide', () => {
     });
 
     it.each([
-      ['Setup', initialSession(42)],
+      ['Setup', initialSession(42, TEST_JOIN_URL)],
       [
         'Setup after backToSetup',
         decide(
@@ -380,14 +395,43 @@ describe('decide', () => {
       expect(refusal).toBe('setup');
     });
 
-    it('adds a Player who joins during Joining, online, and broadcasts the change', () => {
+    it('adds a Player who joins during Joining, online with the first neon color, and broadcasts the change', () => {
       const { state, effects, refusal } = decide(joining(), join('Alice', 'tok-1'), 2_000);
 
       expect(state.players).toEqual([
-        { token: 'tok-1', nickname: 'Alice', normalizedNickname: 'alice', online: true },
+        {
+          token: 'tok-1',
+          nickname: 'Alice',
+          normalizedNickname: 'alice',
+          color: '#FF2D95',
+          online: true,
+        },
       ]);
       expect(effects).toEqual([{ type: 'broadcast' }]);
       expect(refusal).toBeUndefined();
+    });
+
+    it('assigns each Player a distinct neon color from the 12-color palette, in join order', () => {
+      const state = Array.from({ length: 12 }, (_, index) => `Player ${index + 1}`).reduce(
+        (current, nickname, index) =>
+          decide(current, join(nickname, `tok-${index}`), 2_000 + index).state,
+        joining(),
+      );
+
+      expect(state.players.map((player) => player.color)).toEqual([
+        '#FF2D95',
+        '#00E5FF',
+        '#39FF14',
+        '#FF10F0',
+        '#CCFF00',
+        '#FF6B00',
+        '#00FF9D',
+        '#B026FF',
+        '#FFE600',
+        '#FF3131',
+        '#00FFF5',
+        '#FF8C00',
+      ]);
     });
 
     it('trims the nickname', () => {
@@ -494,12 +538,12 @@ describe('decide', () => {
         return decide(withBob, { type: 'playerDisconnected', token: 'tok-2' }, 4_000).state;
       };
 
-      it('shows the Host Console every Player with their online dot', () => {
+      it('shows the Host Console every Player with their neon color and online dot', () => {
         const snapshot = snapshotFor(withPlayers(), 'host', 0, NO_SIGN_IN);
 
         expect(snapshot.players).toEqual([
-          { nickname: 'Alice', online: true },
-          { nickname: 'Bob', online: false },
+          { nickname: 'Alice', color: '#FF2D95', online: true },
+          { nickname: 'Bob', color: '#00E5FF', online: false },
         ]);
       });
 
@@ -530,6 +574,11 @@ describe('decide', () => {
         expect(snapshotFor(state, 'board', 0, NO_SIGN_IN)).toEqual({
           phase: 'joining',
           serverNow: 0,
+          joinUrl: TEST_JOIN_URL,
+          players: [
+            { nickname: 'Alice', color: '#FF2D95' },
+            { nickname: 'Bob', color: '#00E5FF' },
+          ],
         });
       });
     });

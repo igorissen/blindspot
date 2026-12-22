@@ -49,6 +49,28 @@ export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
 /** At most 12 Players per Session; a 13th join is refused. */
 export const MAX_PLAYERS = 12;
 
+/**
+ * The 12 neon colors a Player's avatar can take on the Board, one per Player slot.
+ * Each Player gets a distinct color, assigned in join order.
+ */
+export const PLAYER_COLORS = [
+  '#FF2D95',
+  '#00E5FF',
+  '#39FF14',
+  '#FF10F0',
+  '#CCFF00',
+  '#FF6B00',
+  '#00FF9D',
+  '#B026FF',
+  '#FFE600',
+  '#FF3131',
+  '#00FFF5',
+  '#FF8C00',
+] as const;
+
+/** A Player's neon color on the Board, one of the 12 in `PLAYER_COLORS`. */
+export type PlayerColor = (typeof PLAYER_COLORS)[number];
+
 /** A Nickname is trimmed and must be 1–16 characters long. */
 export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
 
@@ -121,10 +143,17 @@ export type PlaylistPick =
 export type SignIn =
   { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
 
-/** A Player as the Host Console sees them: their Nickname and whether they are online. */
+/** A Player as the Host Console sees them: their Nickname, neon color and whether they are online. */
 export interface PlayerSummary {
   nickname: string;
+  color: PlayerColor;
   online: boolean;
+}
+
+/** A Player as the Board sees them in the Joining phase: their Nickname and neon color. */
+export interface BoardPlayerSummary {
+  nickname: string;
+  color: PlayerColor;
 }
 
 export interface HostSnapshot extends SnapshotBase {
@@ -137,7 +166,12 @@ export interface HostSnapshot extends SnapshotBase {
   players: PlayerSummary[];
 }
 
-export type BoardSnapshot = SnapshotBase;
+export interface BoardSnapshot extends SnapshotBase {
+  /** The URL a Player opens on their phone to join, as a QR code on the Board. */
+  joinUrl: string;
+  /** The Players who joined, in join order, each with their neon color. */
+  players: BoardPlayerSummary[];
+}
 
 /** The Player a Player Controller belongs to, as only that Controller sees them. */
 export interface OwnPlayer {

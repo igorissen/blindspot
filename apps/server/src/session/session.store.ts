@@ -10,13 +10,21 @@ import {
 } from './core/session.js';
 import { snapshotFor } from './core/snapshots.js';
 
+/** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
+export const JOIN_URL = Symbol('JOIN_URL');
+
 /** Holds the one in-memory Session (ADR 0004) and feeds it the time. */
 @Injectable()
 export class SessionStore {
   /** Seeded once per server, so each run shuffles the Playlist differently. */
-  private state: SessionState = initialSession(Math.floor(Math.random() * 2 ** 32));
+  private state: SessionState;
 
-  constructor(@Inject(CLOCK) private readonly clock: Clock) {}
+  constructor(
+    @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(JOIN_URL) joinUrl: string,
+  ) {
+    this.state = initialSession(Math.floor(Math.random() * 2 ** 32), joinUrl);
+  }
 
   /** Applies a command and returns the effects left to carry out, and any refusal to answer with. */
   dispatch(command: SessionCommand): Omit<Decision, 'state'> {

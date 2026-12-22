@@ -5,6 +5,8 @@ import {
   NICKNAME_LIMITS,
   normalize,
   type Phase,
+  PLAYER_COLORS,
+  type PlayerColor,
   type PlayerToken,
   type PlaylistList,
   type PlaylistPick,
@@ -25,6 +27,8 @@ export interface Player {
   nickname: string;
   /** The Nickname after Guess normalization, to find a duplicate. */
   normalizedNickname: string;
+  /** The Player's neon color on the Board, assigned in join order from the 12-color palette. */
+  color: PlayerColor;
   /** Whether a Player Controller currently holds the token open. */
   online: boolean;
 }
@@ -42,6 +46,8 @@ export interface SessionState {
   seed: number;
   /** The Players who joined, in join order. */
   players: Player[];
+  /** The URL a Player opens on their phone to join, shown as a QR code on the Board. */
+  joinUrl: string;
 }
 
 /** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
@@ -92,8 +98,11 @@ export interface Decision {
   refusal?: JoinRefusal;
 }
 
-/** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
-export function initialSession(seed: number): SessionState {
+/**
+ * A Session in Setup. The adapter picks `seed` at random and provides the
+ * `joinUrl` it detected (or read from `.env`); a test fixes both.
+ */
+export function initialSession(seed: number, joinUrl: string): SessionState {
   return {
     phase: 'setup',
     playlists: null,
@@ -102,6 +111,7 @@ export function initialSession(seed: number): SessionState {
     settings: DEFAULT_ROUND_SETTINGS,
     seed,
     players: [],
+    joinUrl,
   };
 }
 
@@ -207,7 +217,8 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
     return refuse(state, 'taken');
   }
-  const player: Player = { token, nickname, normalizedNickname, online: true };
+  const color = PLAYER_COLORS[state.players.length];
+  const player: Player = { token, nickname, normalizedNickname, color, online: true };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }
 
