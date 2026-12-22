@@ -39,7 +39,7 @@ The tracks the **Host** picks for a **Session**, each played in one **Round**.
 _Avoid_: Music source, tracklist, library
 
 **Round**:
-One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. A **Session** has one Round per track in its **Playlist**.
+One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, or void a Round, which then scores nothing.
 _Avoid_: Turn, question, song
 
 **Guess**:
