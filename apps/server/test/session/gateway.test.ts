@@ -174,17 +174,37 @@ describe('the Session gateway', () => {
     socket.close();
   });
 
-  it('refuses commands from any display but the Host Console', async () => {
-    const player = await server.connect('play');
-    const board = await server.connect('board');
+  it.each(['board', 'play'] as const)(
+    'refuses a Host command from the %s display without changing the Session',
+    async (display) => {
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+      await host.snapshotWhere(loadedParty);
+      const sender = await server.connect(display);
 
-    for (const display of [player, board]) {
-      const ack: CommandAck = await display.socket.emitWithAck(COMMAND_EVENT, {
-        type: 'listPlaylists',
+      const ack: CommandAck = await sender.socket.emitWithAck(COMMAND_EVENT, {
+        type: 'startSession',
       });
-      expect(ack).toEqual({ ok: false, error: 'Only the Host Console can send commands.' });
-    }
-    expect(board.snapshots).toHaveLength(1);
+
+      expect(ack).toEqual({ ok: false, error: 'Only the Host Console can send startSession.' });
+      const board = await server.connect('board');
+      expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
+    },
+  );
+
+  it('refuses a Host command from a Host Console tab that was taken over', async () => {
+    const old = await server.connect('host');
+    await send(old, { type: 'pickPlaylist', playlistId: 'party' });
+    await old.snapshotWhere(loadedParty);
+    const closed = closedBy(old.socket);
+    await server.connect('host');
+    await closed;
+
+    const sent = old.socket.timeout(200).emitWithAck(COMMAND_EVENT, { type: 'startSession' });
+
+    await expect(sent).rejects.toThrow();
+    const board = await server.connect('board');
+    expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
   });
 
   it('lists the music source Playlists for the Host Console', async () => {
