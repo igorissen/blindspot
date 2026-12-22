@@ -188,7 +188,7 @@ describe('the Session gateway', () => {
     ['a Round length off the 5 s steps', { ...VALID, roundLengthSeconds: 32 }],
     ['a fixed offset before 0:00', { ...VALID, fixedOffsetSeconds: -5 }],
     ['a fixed offset past 2:00', { ...VALID, fixedOffsetSeconds: 125 }],
-    ['a fractional fixed offset', { ...VALID, fixedOffsetSeconds: 30.5 }],
+    ['a fixed offset off the 5 s steps', { ...VALID, fixedOffsetSeconds: 32 }],
     ['an unknown start position', { ...VALID, startPosition: 'chorus' }],
     ['missing settings', undefined],
   ])('rejects %s without changing the Session', async (_, settings) => {

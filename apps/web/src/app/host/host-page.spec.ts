@@ -185,13 +185,13 @@ describe('the Host Console', () => {
       expect(text()).toContain('1:10');
     });
 
-    it('offers Round lengths from 10 to 90 s in 5 s steps, and offsets from 0:00 to 2:00', () => {
+    it('offers Round lengths from 10 to 90 s in 5 s steps, and offsets from 0:00 to 2:00 in 5 s steps', () => {
       receive(LISTED);
 
       const length = input('Round length');
       expect([length.min, length.max, length.step]).toEqual(['10', '90', '5']);
       const offset = input('Offset');
-      expect([offset.min, offset.max]).toEqual(['0', '120']);
+      expect([offset.min, offset.max, offset.step]).toEqual(['0', '120', '5']);
     });
 
     it('sets the Round length', () => {
@@ -235,12 +235,26 @@ describe('the Host Console', () => {
       ]);
     });
 
-    it('can change the settings in Joining too', () => {
-      receive({ ...LOADED, phase: 'joining' });
+    it.each(['joining', 'round', 'reveal', 'results'] as const)(
+      'can change the settings in %s too',
+      (phase) => {
+        receive({ ...LOADED, phase });
 
-      change('Round length', '20');
+        change('Round length', '20');
 
-      expect(settingsSent()).toHaveLength(1);
+        expect(settingsSent()).toHaveLength(1);
+      },
+    );
+
+    it('does not remember a Playlist that failed to load', () => {
+      receive(LISTED);
+      click('Neon Nights');
+      receive({ ...LISTED, playlist: { status: 'failed', id: 'neon', error: 'Gone.' } });
+      open();
+
+      receive(LISTED);
+
+      expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
     });
   });
 
@@ -251,10 +265,9 @@ describe('the Host Console', () => {
       fixedOffsetSeconds: 15,
     } as const;
 
-    /** The Host picks Neon Nights and sets a 50 s Round, then the server restarts and the page reloads. */
+    /** Neon Nights has loaded and the Host sets a 50 s Round, then the server restarts and the page reloads. */
     function restart() {
-      receive({ ...LISTED, settings: { ...MINE, roundLengthSeconds: 30 } });
-      click('Neon Nights');
+      receive({ ...LOADED, settings: { ...MINE, roundLengthSeconds: 30 } });
       change('Round length', '50');
       open();
     }

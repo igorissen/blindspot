@@ -28,7 +28,7 @@ export const START_POSITIONS = ['start', 'fixed', 'random'] as const;
 
 /** The limits of each Round setting, in whole seconds. */
 export const ROUND_LENGTH_SECONDS = { min: 10, max: 90, step: 5 } as const;
-export const FIXED_OFFSET_SECONDS = { min: 0, max: 120 } as const;
+export const FIXED_OFFSET_SECONDS = { min: 0, max: 120, step: 5 } as const;
 
 /** Where a random start falls, as fractions of the track. */
 export const RANDOM_START_FRACTION = { min: 0.2, max: 0.6 } as const;

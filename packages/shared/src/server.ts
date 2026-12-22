@@ -24,6 +24,7 @@ export const RoundSettingsSchema = v.object({
     v.integer(),
     v.minValue(FIXED_OFFSET_SECONDS.min),
     v.maxValue(FIXED_OFFSET_SECONDS.max),
+    v.multipleOf(FIXED_OFFSET_SECONDS.step),
   ),
   startPosition: v.picklist(START_POSITIONS),
 });
