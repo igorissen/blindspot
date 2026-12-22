@@ -1,4 +1,10 @@
-import type { Command, Phase, PlaylistList, PlaylistSummary } from '@blindspot/shared';
+import type {
+  Command,
+  Phase,
+  PlaylistList,
+  PlaylistPick,
+  PlaylistSummary,
+} from '@blindspot/shared';
 import type { LoadedPlaylist, Track } from '../../music/music-source.js';
 import { shuffle } from './shuffle.js';
 
@@ -20,9 +26,8 @@ export interface SessionState {
 
 /** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
 export type PickedPlaylist =
-  | { status: 'loading'; id: string }
-  | { status: 'loaded'; id: string; name: string; tracks: Track[]; skippedCount: number }
-  | { status: 'failed'; id: string; error: string };
+  | Exclude<PlaylistPick, { status: 'loaded' }>
+  | { status: 'loaded'; id: string; name: string; tracks: Track[]; skippedCount: number };
 
 /** What the adapters report back once an effect has finished: never sent by a display. */
 export type AdapterCommand =

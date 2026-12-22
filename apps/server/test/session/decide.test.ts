@@ -23,7 +23,7 @@ const PLAYLISTS: PlaylistSummary[] = [
 ];
 
 function track(id: string): Track {
-  return { id, title: `Song ${id}`, artists: ['Band'], durationMs: 200_000, coverUrl: null };
+  return { id, title: `Track ${id}`, artists: ['Band'], durationMs: 200_000, coverUrl: null };
 }
 
 function playable(id: string): PlaylistItem {

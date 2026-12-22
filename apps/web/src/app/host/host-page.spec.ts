@@ -43,6 +43,7 @@ describe('the Host Console', () => {
 
   const page = (): HTMLElement => fixture.nativeElement;
   const text = () => page().textContent ?? '';
+  const playlistStatus = () => page().querySelector('[data-playlist-status]')?.textContent?.trim();
 
   function button(name: string): HTMLButtonElement {
     const found = [...page().querySelectorAll('button')].find((candidate) =>
@@ -95,9 +96,7 @@ describe('the Host Console', () => {
   it('shows how many tracks loaded and how many were skipped', () => {
     receive(LOADED);
 
-    expect(page().querySelector('[data-playlist-status]')?.textContent?.trim()).toBe(
-      '7 tracks loaded, 3 skipped',
-    );
+    expect(playlistStatus()).toBe('7 tracks loaded, 3 skipped');
   });
 
   it.each<[string, HostSnapshot['playlist'], string]>([
@@ -115,7 +114,7 @@ describe('the Host Console', () => {
   ])('keeps Start Session disabled while the Playlist %s', (_, playlist, status) => {
     receive({ ...LISTED, playlist });
 
-    expect(page().querySelector('[data-playlist-status]')?.textContent?.trim()).toBe(status);
+    expect(playlistStatus()).toBe(status);
     expect(button('Start Session').disabled).toBe(true);
   });
 
