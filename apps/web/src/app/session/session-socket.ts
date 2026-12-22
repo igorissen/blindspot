@@ -2,6 +2,7 @@ import {
   COMMAND_EVENT,
   type Command,
   DISPLAY_CLOSED_EVENT,
+  DISPLAY_NAMES,
   type DisplayAuth,
   type Display,
   type DisplayClosed,
@@ -40,8 +41,6 @@ export interface SessionConnection<D extends Display> {
    */
   closedMessage: Signal<string | undefined>;
 }
-
-const DISPLAY_NAMES: Record<LaptopDisplay, string> = { host: 'Host Console', board: 'Board' };
 
 function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): string {
   if (reason === 'takenOver') return 'Opened in another tab';

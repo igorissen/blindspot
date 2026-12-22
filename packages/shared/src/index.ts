@@ -6,6 +6,13 @@ export const DISPLAYS = ['host', 'board', 'play'] as const;
 
 export type Display = (typeof DISPLAYS)[number];
 
+/** Each display by its glossary name, for messages a person reads. */
+export const DISPLAY_NAMES: Record<Display, string> = {
+  host: 'Host Console',
+  board: 'Board',
+  play: 'Player Controller',
+};
+
 /** The states a Session moves through (ADR 0003). */
 export type Phase = 'setup' | 'joining' | 'round' | 'reveal' | 'results';
 

@@ -192,15 +192,15 @@ describe('the Session gateway', () => {
     },
   );
 
-  it('refuses a Host command from a Host Console tab that was taken over', async () => {
-    const old = await server.connect('host');
-    await send(old, { type: 'pickPlaylist', playlistId: 'party' });
-    await old.snapshotWhere(loadedParty);
-    const closed = closedBy(old.socket);
+  it('takes no Host command from a Host Console tab that was taken over: it is disconnected', async () => {
+    const takenOver = await server.connect('host');
+    await send(takenOver, { type: 'pickPlaylist', playlistId: 'party' });
+    await takenOver.snapshotWhere(loadedParty);
+    const closed = closedBy(takenOver.socket);
     await server.connect('host');
     await closed;
 
-    const sent = old.socket.timeout(200).emitWithAck(COMMAND_EVENT, { type: 'startSession' });
+    const sent = takenOver.socket.timeout(200).emitWithAck(COMMAND_EVENT, { type: 'startSession' });
 
     await expect(sent).rejects.toThrow();
     const board = await server.connect('board');
@@ -351,6 +351,16 @@ describe('the Session gateway', () => {
     const board = await server.connect('board');
     expect(board.snapshots.map(({ phase }) => phase)).toEqual(['setup']);
     expect(host.snapshots).toHaveLength(1);
+  });
+
+  it('tells a Player Controller its malformed command is invalid before checking who sent it', async () => {
+    const player = await server.connect('play');
+
+    const ack: CommandAck = await player.socket.emitWithAck(COMMAND_EVENT, {
+      type: 'takeOverTheWorld',
+    });
+
+    expect(ack).toMatchObject({ ok: false, error: expect.stringMatching(/^Invalid command/) });
   });
 
   it('logs a command handler that throws and keeps serving', async () => {

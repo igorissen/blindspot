@@ -1,5 +1,5 @@
 /**
- * Valibot schemas for what clients send. Only the server imports this entry,
+ * Valibot schemas for what clients send, and which display may send each command. Only the server imports this entry,
  * so phones never download Valibot (#31). The main entry derives its types
  * from these schemas with type-only imports.
  */

@@ -2,6 +2,7 @@ import {
   COMMAND_EVENT,
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
+  DISPLAY_NAMES,
   DISPLAYS,
   type Display,
   type DisplayClosed,
@@ -114,6 +115,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 
   @SubscribeMessage(COMMAND_EVENT)
   handleCommand(@ConnectedSocket() socket: Socket, @MessageBody() body: unknown): CommandAck {
+    // The command is validated before its sender is checked: only a valid `type` names a sender.
     const command = v.safeParse(CommandSchema, body);
     if (!command.success) {
       return { ok: false, error: `Invalid command: ${v.summarize(command.issues)}` };
@@ -167,13 +169,6 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 interface ConnectedDisplay {
   display: Display;
 }
-
-/** Each display by its glossary name, for error messages. */
-const DISPLAY_NAMES: Record<Display, string> = {
-  host: 'Host Console',
-  board: 'Board',
-  play: 'Player Controller',
-};
 
 /** Tells a display why it is being closed, then disconnects it, so it does not reconnect on its own. */
 function closeDisplay(socket: Socket, closed: DisplayClosed): void {
