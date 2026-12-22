@@ -1,4 +1,9 @@
-import { type Display, type Phase, SNAPSHOT_EVENT } from '@blindspot/shared';
+import {
+  DEFAULT_ROUND_SETTINGS,
+  type Display,
+  SNAPSHOT_EVENT,
+  type SnapshotFor,
+} from '@blindspot/shared';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -11,6 +16,20 @@ const PAGES: { display: Display; heading: string }[] = [
   { display: 'board', heading: 'Board' },
   { display: 'play', heading: 'Player Controller' },
 ];
+
+/** A whole snapshot in Joining for each display, as the server would send it. */
+const JOINING: { [D in Display]: SnapshotFor[D] } = {
+  host: {
+    phase: 'joining',
+    serverNow: 0,
+    signIn: { status: 'notNeeded' },
+    playlists: null,
+    playlist: null,
+    settings: DEFAULT_ROUND_SETTINGS,
+  },
+  board: { phase: 'joining', serverNow: 0 },
+  play: { phase: 'joining', serverNow: 0 },
+};
 
 describe('display routes', () => {
   let sockets: ReturnType<typeof fakeSessionSockets>;
@@ -55,7 +74,7 @@ describe('display routes', () => {
   it.each(PAGES)('shows the phase from the $heading snapshot', async ({ display }) => {
     const harness = await open(display);
 
-    sockets.opened[0].emit(SNAPSHOT_EVENT, { phase: 'joining' satisfies Phase, serverNow: 0 });
+    sockets.opened[0].emit(SNAPSHOT_EVENT, JOINING[display]);
     harness.detectChanges();
 
     expect(harness.routeNativeElement?.querySelector('[data-phase]')?.textContent).toBe('Joining');

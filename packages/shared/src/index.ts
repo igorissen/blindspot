@@ -1,5 +1,5 @@
 import type { InferOutput } from 'valibot';
-import type { CommandSchema, DisplayAuthSchema } from './server.js';
+import type { CommandSchema, DisplayAuthSchema, RoundSettingsSchema } from './server.js';
 
 /** The three displays Blindspot serves, by the path each one is opened at. */
 export const DISPLAYS = ['host', 'board', 'play'] as const;
@@ -14,6 +14,30 @@ export type DisplayAuth = InferOutput<typeof DisplayAuthSchema>;
 
 /** The commands a display sends on the `command` event. */
 export type Command = InferOutput<typeof CommandSchema>;
+
+/**
+ * How each Round plays: its length, and where in the track it starts. The Host
+ * may change them at any time; they apply from the next Round.
+ */
+export type RoundSettings = InferOutput<typeof RoundSettingsSchema>;
+
+/** Where a Round starts in its track: from the start, at a fixed offset, or at random between 20% and 60% of it. */
+export type StartPosition = RoundSettings['startPosition'];
+
+export const START_POSITIONS = ['start', 'fixed', 'random'] as const;
+
+/** The limits of each Round setting, in whole seconds. */
+export const ROUND_LENGTH_SECONDS = { min: 10, max: 90, step: 5 } as const;
+export const FIXED_OFFSET_SECONDS = { min: 0, max: 120, step: 5 } as const;
+
+/** Where a random start falls, as fractions of the track. */
+export const RANDOM_START_FRACTION = { min: 0.2, max: 0.6 } as const;
+
+export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
+  roundLengthSeconds: 30,
+  startPosition: 'start',
+  fixedOffsetSeconds: 30,
+};
 
 /** The server's acknowledgement of a command. */
 export type CommandAck = { ok: true } | { ok: false; error: string };
@@ -60,6 +84,7 @@ export interface HostSnapshot extends SnapshotBase {
   /** `null` until the Host Console asks for the Playlists. */
   playlists: PlaylistList | null;
   playlist: PlaylistPick | null;
+  settings: RoundSettings;
 }
 
 export type BoardSnapshot = SnapshotBase;

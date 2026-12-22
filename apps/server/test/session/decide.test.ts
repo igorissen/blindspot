@@ -1,4 +1,4 @@
-import type { PlaylistSummary } from '@blindspot/shared';
+import type { PlaylistSummary, RoundSettings } from '@blindspot/shared';
 import { describe, expect, it } from 'vitest';
 import {
   decide,
@@ -16,6 +16,9 @@ function run(...commands: SessionCommand[]): SessionState {
     initialSession(42),
   );
 }
+
+/** The fake music source's sign-in state: the core passes it to the Host untouched. */
+const NO_SIGN_IN = { status: 'notNeeded' } as const;
 
 const PLAYLISTS: PlaylistSummary[] = [
   { id: 'party', name: 'Party', itemCount: 3 },
@@ -64,7 +67,7 @@ function loaded(playlist: LoadedPlaylist, seed = 42): SessionState {
 const trackIds = (state: SessionState) => state.tracks.map(({ id }) => id);
 
 function hostPlaylist(state: SessionState) {
-  return snapshotFor(state, 'host', 0, { status: 'notNeeded' }).playlist;
+  return snapshotFor(state, 'host', 0, NO_SIGN_IN).playlist;
 }
 
 describe('decide', () => {
@@ -265,6 +268,53 @@ describe('decide', () => {
 
       expect(state).toEqual(setup);
       expect(effects).toEqual([]);
+    });
+  });
+
+  describe('Round settings', () => {
+    const settings: RoundSettings = {
+      roundLengthSeconds: 45,
+      startPosition: 'random',
+      fixedOffsetSeconds: 70,
+    };
+    const set: SessionCommand = { type: 'setRoundSettings', settings };
+
+    it('starts with a 30 s Round from the start of the track, and a 0:30 fixed offset ready', () => {
+      expect(snapshotFor(initialSession(42), 'host', 0, NO_SIGN_IN).settings).toEqual({
+        roundLengthSeconds: 30,
+        startPosition: 'start',
+        fixedOffsetSeconds: 30,
+      });
+    });
+
+    it('shows the Host the settings they set, and broadcasts the change', () => {
+      const { state, effects } = decide(initialSession(42), set, 1_000);
+
+      expect(snapshotFor(state, 'host', 0, NO_SIGN_IN).settings).toEqual(settings);
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+    });
+
+    it('lets the Host change them once the Session has started', () => {
+      const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+
+      const { state } = decide(joining, set, 2_000);
+
+      expect(snapshotFor(state, 'host', 0, NO_SIGN_IN).settings).toEqual(settings);
+    });
+
+    it('keeps them when going back to Setup', () => {
+      const state = [set, { type: 'startSession' }, { type: 'backToSetup' }].reduce(
+        (current, command) => decide(current, command as SessionCommand, 0).state,
+        loaded(TEN),
+      );
+
+      expect(snapshotFor(state, 'host', 0, NO_SIGN_IN).settings).toEqual(settings);
+    });
+
+    it.each(['board', 'play'] as const)('never shows them to the %s display', (display) => {
+      expect(
+        snapshotFor(decide(initialSession(42), set, 0).state, display, 0, NO_SIGN_IN),
+      ).not.toHaveProperty('settings');
     });
   });
 });
