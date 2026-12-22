@@ -12,7 +12,7 @@
 
 ### Issue tracker
 
-Issues live in GitHub Issues for `igorissen/blindspot` (via the `gh` CLI). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues for `igorissen/blindspot`. Read one with `gh issue view <n> --json title,body,labels,comments`: plain `gh issue view` prints nothing off a TTY. More in `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
