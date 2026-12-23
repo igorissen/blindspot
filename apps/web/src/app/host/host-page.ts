@@ -14,7 +14,7 @@ import {
   type StartPosition,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-label';
+import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
@@ -221,7 +221,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
               <tr>
                 <th scope="col">Player</th>
                 @for (field of guessFields; track field) {
-                  <th scope="col" [class]="field">{{ fieldNames[field] }}</th>
+                  <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
                 }
               </tr>
             </thead>
@@ -230,7 +230,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                 <tr>
                   <th scope="row">{{ player.nickname }}</th>
                   @for (field of guessFields; track field) {
-                    <td [class]="field">{{ label(player.guesses[field]) }}</td>
+                    <td [attr.data-field]="field">{{ label(player.guesses[field]) }}</td>
                   }
                 </tr>
               }
@@ -298,13 +298,8 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
     }
   `,
   styles: `
-    /* Pink always means Title, and cyan always means Artist (#13). */
-    .title {
-      color: #c2185b;
-    }
-
-    .artist {
-      color: #00838f;
+    [data-guesses] [data-field] {
+      border-bottom: 3px solid var(--field-color);
     }
   `,
 })

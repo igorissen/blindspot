@@ -8,7 +8,7 @@ import {
   type PlayerGuesses,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-label';
+import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
@@ -64,7 +64,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
         }
         @if (guessing(); as guesses) {
           @for (field of guessFields; track field) {
-            <section [attr.data-guess-field]="field" [class]="field">
+            <section [attr.data-guess-field]="field" [attr.data-field]="field">
               @if (guesses[field]; as made) {
                 <p>
                   {{ fieldNames[field] }}: <strong>{{ label(made) }}</strong>
@@ -113,7 +113,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
               <li>
                 <strong>{{ player.nickname }}</strong>
                 @for (field of guessFields; track field) {
-                  <span [class]="field">
+                  <span [attr.data-field]="field">
                     {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
                   </span>
                 }
@@ -126,15 +126,6 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     }
   `,
   styles: `
-    /* Pink always means Title, and cyan always means Artist (#13). */
-    .title {
-      --field-color: #ff2e93;
-    }
-
-    .artist {
-      --field-color: #1fe5ff;
-    }
-
     [data-guess-field] {
       border-left: 4px solid var(--field-color);
       padding-left: 8px;
@@ -160,10 +151,10 @@ export default class PlayPage {
   /** What the Player has typed in each field and not sent yet, emptied when a new Round starts. */
   protected readonly drafts = linkedSignal<number | undefined, Record<GuessField, string>>({
     source: () => this.snapshot()?.round?.number,
-    computation: () => ({ title: '', artist: '' }),
+    computation: () => perField(''),
   });
   /** The fields whose Send or Pass awaits the server's answer, so a double tap sends once. */
-  protected readonly pending = signal<Record<GuessField, boolean>>({ title: false, artist: false });
+  protected readonly pending = signal(perField(false));
   protected readonly guessError = signal<string | undefined>(undefined);
 
   /** The Player's Guesses while they can guess: in a Round, once its track plays (PRD #29). */

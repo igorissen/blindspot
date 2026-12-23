@@ -213,10 +213,12 @@ describe('the Board', () => {
         revealedGuesses: [
           {
             nickname: 'Alice',
+            color: '#FF2E93',
             guesses: { title: { status: 'sent', text: 'Midnight' }, artist: { status: 'passed' } },
           },
           {
             nickname: 'Bob Marley',
+            color: '#1FE5FF',
             guesses: { title: null, artist: { status: 'sent', text: 'Luna' } },
           },
         ],
@@ -226,8 +228,8 @@ describe('the Board', () => {
       expect(
         rows.map((row) => [
           row.querySelector('.nickname')?.textContent?.trim(),
-          row.querySelector('.guess.title')?.textContent?.trim(),
-          row.querySelector('.guess.artist')?.textContent?.trim(),
+          row.querySelector('.guess[data-field="title"]')?.textContent?.trim(),
+          row.querySelector('.guess[data-field="artist"]')?.textContent?.trim(),
         ]),
       ).toEqual([
         ['Alice', 'Title: Midnight', 'Artist: Passed'],

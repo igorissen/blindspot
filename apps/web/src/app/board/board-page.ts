@@ -3,7 +3,7 @@ import { Component, computed, effect, signal } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
 import { toDataURL } from 'qrcode';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-label';
+import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { OnBeat } from './on-beat';
@@ -115,14 +115,14 @@ const ROOMY_PLAYER_COUNT = 6;
                     aria-hidden="true"
                     data-player-avatar
                     class="avatar"
-                    [style.--avatar-color]="colorOf(player.nickname)"
+                    [style.--avatar-color]="player.color"
                     >{{ initial(player.nickname) }}</span
                   >
                   <span class="nickname">{{ player.nickname }}</span>
                   @for (field of guessFields; track field) {
                     <span
                       class="guess"
-                      [class]="field"
+                      [attr.data-field]="field"
                       [class.no-text]="player.guesses[field]?.status !== 'sent'"
                     >
                       <span class="visually-hidden">{{ fieldNames[field] }}: </span
@@ -445,13 +445,8 @@ const ROOMY_PLAYER_COUNT = 6;
       font-weight: 800;
     }
 
-    /* Pink always means Title, and cyan always means Artist (#13). */
-    .guess.title {
-      color: var(--pink);
-    }
-
-    .guess.artist {
-      color: var(--cyan);
+    .guess {
+      color: var(--field-color);
     }
 
     /* A passed or empty field: no text to read, so it steps back. */
@@ -589,11 +584,6 @@ export default class BoardPage {
   /** The join URL as a Player would type it: without `http://`. */
   protected withoutScheme(url: string): string {
     return url.replace(/^https?:\/\//, '');
-  }
-
-  /** A Player's neon color, from the Player list the Board receives. */
-  protected colorOf(nickname: string): string | undefined {
-    return this.snapshot()?.players.find((player) => player.nickname === nickname)?.color;
   }
 
   /** The letter on a Player's avatar: the first character of their Nickname, as on the canvas. */

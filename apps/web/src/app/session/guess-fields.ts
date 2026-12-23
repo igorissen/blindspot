@@ -1,4 +1,4 @@
-import type { Guess, GuessField } from '@blindspot/shared';
+import { GUESS_FIELDS, type Guess, type GuessField } from '@blindspot/shared';
 
 /** Each Guess field by the name a Player reads. */
 export const GUESS_FIELD_NAMES: Record<GuessField, string> = { title: 'Title', artist: 'Artist' };
@@ -7,4 +7,9 @@ export const GUESS_FIELD_NAMES: Record<GuessField, string> = { title: 'Title', a
 export function guessLabel(guess: Guess | null): string {
   if (!guess) return '—';
   return guess.status === 'sent' ? guess.text : 'Passed';
+}
+
+/** `value` for every Guess field, so a field added to `GUESS_FIELDS` is covered too. */
+export function perField<T>(value: T): Record<GuessField, T> {
+  return Object.fromEntries(GUESS_FIELDS.map((field) => [field, value])) as Record<GuessField, T>;
 }
