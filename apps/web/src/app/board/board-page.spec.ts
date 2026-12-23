@@ -36,6 +36,12 @@ const WITH_PLAYERS: BoardSnapshot = {
   ],
 };
 
+/**
+ * How long a spec waits for the QR code: generating it takes over a second on a slow CI runner
+ * with coverage, past `vi.waitFor`'s default.
+ */
+const QR_CODE_TIMEOUT_MS = 5_000;
+
 describe('the Board', () => {
   let fixture: ComponentFixture<BoardPage>;
   let socket: FakeSessionSocket;
@@ -95,10 +101,13 @@ describe('the Board', () => {
     it('shows the join URL as a QR code and as text to type', async () => {
       emit(SNAPSHOT_EVENT, JOINING);
 
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
-      });
+      await vi.waitFor(
+        () => {
+          fixture.detectChanges();
+          expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
+        },
+        { timeout: QR_CODE_TIMEOUT_MS },
+      );
       expect(page().textContent).toContain('Scan to join');
       expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
     });
@@ -260,10 +269,13 @@ describe('the Board', () => {
         ...REVEALED,
       });
 
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
-      });
+      await vi.waitFor(
+        () => {
+          fixture.detectChanges();
+          expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
+        },
+        { timeout: QR_CODE_TIMEOUT_MS },
+      );
       expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
     });
 
