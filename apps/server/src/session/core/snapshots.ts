@@ -12,6 +12,8 @@ import type {
   PlayerSummary,
   PlayerToken,
   PlaylistPick,
+  RaceMark,
+  RacingPlayer,
   SignIn,
   SnapshotFor,
 } from '@blindspot/shared';
@@ -45,6 +47,7 @@ const PROJECTIONS: {
     joinUrl,
     players: boardPlayerSummaries(state.players),
     round: state.round && roundTimer(state.round),
+    race: race(state),
     reveal: revealed(state),
     revealedGuesses: revealedGuesses(state, boardGuesses),
   }),
@@ -132,6 +135,30 @@ function boardGuesses(round: Round, players: Player[]): BoardNamedGuesses[] {
     color,
     guesses: guessesOf(round, token),
   }));
+}
+
+/**
+ * The submission race the Board shows while a Round is on: each Player's marks, timed from when
+ * the Round opened, without any Guess text (ADR 0003); `null` in every other phase.
+ */
+function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
+  if (phase !== 'round' || !round) return null;
+  return takingPart(round, players).map(({ token, nickname, color }) => ({
+    nickname,
+    color,
+    marks: { title: raceMark(round, token, 'title'), artist: raceMark(round, token, 'artist') },
+  }));
+}
+
+/**
+ * When and how the Player behind `token` locked `field`, or `null` while it is open. A Guess is
+ * only accepted once the timer runs, so the Round opened `lengthMs` before it ends.
+ */
+function raceMark(round: Round, token: PlayerToken, field: GuessField): RaceMark | null {
+  const made = round.guesses.find((entry) => entry.token === token && entry.field === field);
+  if (!made || round.endsAt === null) return null;
+  const openedAt = round.endsAt - round.lengthMs;
+  return { status: made.guess.status, elapsedMs: made.receivedAt - openedAt };
 }
 
 /**
