@@ -833,6 +833,91 @@ describe('decide', () => {
       });
     });
 
+    describe('ending once everyone has finished', () => {
+      /** Plays `commands` into the first Round, one at 5 s, 5.1 s, 5.2 s… */
+      const after = (before: SessionState, ...commands: SessionCommand[]) =>
+        commands.reduce(
+          (state, command, index) => decide(state, command, 5_000 + index * 100).state,
+          before,
+        );
+
+      it('ends the Round and pauses the music as soon as the last Player finishes both fields', () => {
+        const almost = after(
+          playing(),
+          sendGuess('tok-1', 'title', 'Track t1'),
+          passGuess('tok-1', 'artist'),
+          passGuess('tok-2', 'title'),
+        );
+        expect(almost.phase).toBe('round');
+
+        const { state, effects } = decide(almost, sendGuess('tok-2', 'artist', 'Band'), 6_000);
+
+        expect(state.phase).toBe('reveal');
+        expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+        expect(state.round?.guesses.at(-1)).toMatchObject({ token: 'tok-2', receivedAt: 6_000 });
+      });
+
+      it('does not wait for an offline Player', () => {
+        const almost = after(
+          playing(),
+          { type: 'playerDisconnected', token: 'tok-2' },
+          passGuess('tok-1', 'title'),
+        );
+        expect(almost.phase).toBe('round');
+
+        expect(decide(almost, passGuess('tok-1', 'artist'), 6_000).state.phase).toBe('reveal');
+      });
+
+      it('does not wait for a Player who joined during the Round', () => {
+        const almost = after(
+          playing(),
+          join('Carol', 'tok-3'),
+          passGuess('tok-1', 'title'),
+          passGuess('tok-1', 'artist'),
+          passGuess('tok-2', 'title'),
+        );
+        expect(almost.phase).toBe('round');
+
+        expect(decide(almost, passGuess('tok-2', 'artist'), 6_000).state.phase).toBe('reveal');
+      });
+
+      it('ends the Round when the last Player still guessing goes offline', () => {
+        const almost = after(playing(), passGuess('tok-1', 'title'), passGuess('tok-1', 'artist'));
+        expect(almost.phase).toBe('round');
+
+        const { state, effects } = decide(
+          almost,
+          { type: 'playerDisconnected', token: 'tok-2' },
+          6_000,
+        );
+
+        expect(state.phase).toBe('reveal');
+        expect(state.players.find(({ token }) => token === 'tok-2')?.online).toBe(false);
+        expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+      });
+
+      it('keeps the Round playing while no Player taking part is connected: no one has finished', () => {
+        const state = after(
+          playing(),
+          { type: 'playerDisconnected', token: 'tok-1' },
+          { type: 'playerDisconnected', token: 'tok-2' },
+        );
+
+        expect(state.phase).toBe('round');
+      });
+
+      it('keeps the Round playing while a connected Player still has a field open', () => {
+        const state = after(
+          playing(),
+          passGuess('tok-1', 'title'),
+          passGuess('tok-1', 'artist'),
+          passGuess('tok-2', 'title'),
+        );
+
+        expect(state.phase).toBe('round');
+      });
+    });
+
     const draftGuess = (token: string, field: GuessField, text: string): SessionCommand => ({
       type: 'draftGuess',
       token,

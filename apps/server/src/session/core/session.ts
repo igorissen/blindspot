@@ -5,6 +5,7 @@ import {
   type DraftCommand,
   type GuessCommand,
   type GuessField,
+  GUESS_FIELDS,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
   normalize,
@@ -252,9 +253,9 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'joinSession':
       return join(state, command.nickname, command.token);
     case 'playerConnected':
-      return setOnline(state, command.token, true);
+      return setOnline(state, command.token, true, now);
     case 'playerDisconnected':
-      return setOnline(state, command.token, false);
+      return setOnline(state, command.token, false, now);
     case 'sendGuess':
       return guess(
         state,
@@ -315,8 +316,9 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
 }
 
 /**
- * Ends the Round and reveals its track: on timeout, or early when the Host asks. The music pauses
- * (ADR 0002), and the last draft of each field still open is auto-submitted.
+ * Ends the Round and reveals its track: on timeout, early when the Host asks, or once everyone has
+ * finished. The music pauses (ADR 0002), and the last draft of each field still open is
+ * auto-submitted.
  */
 function endRound(state: SessionState, now: number): Decision {
   const { phase, round } = state;
@@ -329,7 +331,7 @@ function endRound(state: SessionState, now: number): Decision {
 
 /**
  * Submits the last draft of each field no one sent or passed, timed at the Round's end: when it
- * times out, even if the timeout is handled a little later, or `now` when the Host ends it early.
+ * times out, even if the timeout is handled a little later, or `now` when it ends early.
  */
 function autoSubmitDrafts(round: Round, now: number): Round {
   const endedAt = round.endsAt === null ? now : Math.min(now, round.endsAt);
@@ -407,7 +409,24 @@ function guess(
     ...round.guesses,
     { token, field, guess: made, receivedAt: now, autoSubmitted: false },
   ];
-  return { state: { ...state, round: { ...round, guesses } }, effects: [BROADCAST] };
+  return endIfEveryoneFinished({ ...state, round: { ...round, guesses } }, now);
+}
+
+/**
+ * Ends the Round as soon as every connected Player taking part in it has sent or passed both
+ * fields, so no one waits for nothing; otherwise just broadcasts the change.
+ */
+function endIfEveryoneFinished(state: SessionState, now: number): Decision {
+  const { round } = state;
+  if (state.phase !== 'round' || !round) return { state, effects: [BROADCAST] };
+  const connected = state.players.filter(
+    (player) => player.online && round.playerTokens.includes(player.token),
+  );
+  // With no one connected, no one has finished: a dropped network must not end the Round.
+  const finished =
+    connected.length > 0 &&
+    connected.every(({ token }) => GUESS_FIELDS.every((field) => isLocked(round, token, field)));
+  return finished ? endRound(state, now) : { state, effects: [BROADCAST] };
 }
 
 /**
@@ -465,16 +484,20 @@ function refuse(state: SessionState, refusal: Refusal): Decision {
   return { state, effects: [], refusal };
 }
 
-/** Marks the Player behind `token` online or offline. An unknown token changes nothing. */
-function setOnline(state: SessionState, token: PlayerToken, online: boolean): Decision {
+/**
+ * Marks the Player behind `token` online or offline. An unknown token changes nothing. A Player
+ * going offline is no longer waited for, so the Round ends if everyone else has finished.
+ */
+function setOnline(
+  state: SessionState,
+  token: PlayerToken,
+  online: boolean,
+  now: number,
+): Decision {
   if (!isPlayer(state.players, token)) return { state, effects: [] };
-  return {
-    state: {
-      ...state,
-      players: state.players.map((player) =>
-        player.token === token ? { ...player, online } : player,
-      ),
-    },
-    effects: [BROADCAST],
-  };
+  const players = state.players.map((player) =>
+    player.token === token ? { ...player, online } : player,
+  );
+  const next = { ...state, players };
+  return online ? { state: next, effects: [BROADCAST] } : endIfEveryoneFinished(next, now);
 }
