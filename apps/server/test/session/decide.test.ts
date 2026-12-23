@@ -484,11 +484,17 @@ describe('decide', () => {
       ['BJORN', 'Bjørn'],
       ['Aelfric', 'Ælfric'],
       ['Weiss', 'Weiß'],
-    ])('refuses %j once %j has joined: ø, æ and ß fold like accents', (nickname, joined) => {
-      const before = decide(joining(), join(joined, 'tok-1'), 2_000).state;
+      ['Zoe', 'Zœ'],
+      ['Lukasz', 'Łukasz'],
+      ['Dorde', 'Đorđe'],
+    ])(
+      'refuses %j once %j has joined: ø, æ, ß, œ, ł and đ fold like accents',
+      (nickname, joined) => {
+        const before = decide(joining(), join(joined, 'tok-1'), 2_000).state;
 
-      expect(decide(before, join(nickname, 'tok-2'), 3_000).refusal).toBe('taken');
-    });
+        expect(decide(before, join(nickname, 'tok-2'), 3_000).refusal).toBe('taken');
+      },
+    );
 
     it('refuses a Nickname held by an offline Player: reclaiming it is Rejoin, not a new join', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
@@ -1441,11 +1447,13 @@ describe('decide', () => {
       ['Love & Theft', 'Love and Theft', 'right'],
       ['Final Countdown', 'The Final Countdown', 'right'],
       ['The Final Countdown', 'Final Countdown', 'right'],
-      // ø, æ and ß fold to o, ae and ss, in either case
+      // ø, æ, ß, œ, ł and đ fold to o, ae, ss, oe, l and d, in either case
       ['Smorrebrod', 'Smørrebrød', 'right'],
       ['AETHER', 'Æther', 'right'],
       ['Strasse', 'Straße', 'right'],
       ['Straße', 'Strasse', 'right'],
+      ['Coeur', 'Cœur', 'right'],
+      ['OEUVRE', 'Œuvre', 'right'],
       // Brackets and ` - …` suffixes
       ['Hey Jude', 'Hey Jude (Remastered 2015)', 'right'],
       ['Hey Jude Remastered 2015', 'Hey Jude (Remastered 2015)', 'right'],
@@ -1502,6 +1510,8 @@ describe('decide', () => {
       ['Sigur Ros', ['Sigur Rós'], 'right'],
       ['Royksopp', ['Röyksopp'], 'right'],
       ['Mo', ['Mæ'], 'wrong'],
+      ['Lodz', ['Łódź'], 'right'],
+      ['Dje', ['Đje'], 'right'],
       // Typos, by the length of the credited artist
       ['Daft Pnuk', ['Daft Punk'], 'right'],
       ['Draft Punks', ['Daft Punk'], 'right'],

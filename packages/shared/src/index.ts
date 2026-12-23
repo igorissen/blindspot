@@ -88,16 +88,28 @@ export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
 export type PlayerToken = string;
 
 /**
- * The Guess normalization (#8): lowercase, no accents, ø, æ and ß folded to o, ae and ss,
- * `&`→`and`, no punctuation, collapsed whitespace, no leading "The". Nicknames are compared after
- * it, so "Alice", "ALICE" and " Álice! " all collide, and so do "Bjørn" and "Bjorn".
+ * The lowercase letters that carry an accent-like mark but don't decompose into a letter and an
+ * accent, with the letters each folds to.
+ */
+const FOLDED_LETTERS: Record<string, string> = {
+  ø: 'o',
+  æ: 'ae',
+  ß: 'ss',
+  œ: 'oe',
+  ł: 'l',
+  đ: 'd',
+};
+const FOLDED_LETTER = new RegExp(`[${Object.keys(FOLDED_LETTERS).join('')}]`, 'g');
+
+/**
+ * The Guess normalization (#8): lowercase, no accents, ø, æ, ß, œ, ł and đ folded to o, ae, ss,
+ * oe, l and d, `&`→`and`, no punctuation, collapsed whitespace, no leading "The". Nicknames are
+ * compared after it, so "Alice", "ALICE" and " Álice! " all collide, and so do "Bjørn" and "Bjorn".
  */
 export function normalize(text: string): string {
   return text
     .toLowerCase()
-    .replace(/ø/g, 'o')
-    .replace(/æ/g, 'ae')
-    .replace(/ß/g, 'ss')
+    .replace(FOLDED_LETTER, (letter) => FOLDED_LETTERS[letter])
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/&/g, 'and')
