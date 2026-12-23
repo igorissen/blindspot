@@ -34,6 +34,9 @@ describe('the Player Controller', () => {
     open();
   });
 
+  // A joined Player's token stays in localStorage: leave none behind for other spec files.
+  afterEach(() => localStorage.clear());
+
   function receive(snapshot: PlayerSnapshot) {
     socket.emit(SNAPSHOT_EVENT, snapshot);
     fixture.detectChanges();

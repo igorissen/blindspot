@@ -44,6 +44,8 @@ describe('display routes', () => {
   let sockets: ReturnType<typeof fakeSessionSockets>;
 
   beforeEach(() => {
+    // A Player Controller connects with a stored token: start each test with none.
+    localStorage.clear();
     sockets = fakeSessionSockets();
     TestBed.configureTestingModule({
       providers: [
