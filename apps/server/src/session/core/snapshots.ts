@@ -28,6 +28,7 @@ import {
   type Round,
   type RoundGuess,
   type SessionState,
+  isHostCall,
   nextTrack,
   tracksLeft,
 } from './session.js';
@@ -205,9 +206,7 @@ function judgedGuesses({ roundScores }: SessionState, round: Round, player: Play
     judgements: round.judgements?.[player.token] ?? null,
     // What breaks ties in the Results stays on the server.
     score: score ? { points: score.points, grade: score.grade } : null,
-    hostCalls: byField((field) =>
-      round.hostCalls.some((call) => call.token === player.token && call.field === field),
-    ),
+    hostCalls: byField((field) => isHostCall(round, player.token, field)),
   };
 }
 

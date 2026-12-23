@@ -147,7 +147,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                       <bs-judgement-mark [judgement]="judged[field]" />
                     }
                     @if (player.hostCalls[field]) {
-                      <bs-host-call />
+                      <bs-host-call-tag />
                     }
                   </span>
                 }

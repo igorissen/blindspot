@@ -319,7 +319,7 @@ import { WINNER_SOUND } from './winner-sound';
                         }
                       }
                       @if (player.hostCalls[field]) {
-                        <bs-host-call />
+                        <bs-host-call-tag />
                       }
                     </td>
                   }

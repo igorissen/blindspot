@@ -5,7 +5,7 @@ import { Component } from '@angular/core';
  * Host's call, not the matching's.
  */
 @Component({
-  selector: 'bs-host-call',
+  selector: 'bs-host-call-tag',
   template: 'Host call',
   host: { class: 'host-call', 'data-host-call': '' },
   styles: `

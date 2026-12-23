@@ -2652,6 +2652,41 @@ describe('decide', () => {
       });
     });
 
+    it('flips an auto-submitted Guess to right for its point alone: it earns no Speed Bonus, nor takes one', () => {
+      const commands: [number, SessionCommand][] = [
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+        [3_000, { type: 'startRound' }],
+        [4_000, { type: 'trackPlaying', round: 1 }],
+        [10_000, { type: 'draftGuess', token: 'tok-1', field: 'title', text: 'Track one' }],
+        [11_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text: 'Track t1' }],
+        [20_000, { type: 'endRound' }],
+        [25_000, overrule('Alice', 'title')],
+      ];
+      const state = commands.reduce(
+        (before, [now, command]) => decide(before, command, now).state,
+        loaded({ id: 'two', name: 'Two', items: [playable('t1'), playable('t2')] }),
+      );
+
+      expect(hostGuesses(state)?.map(({ nickname, score }) => [nickname, score])).toEqual([
+        ['Alice', { points: 1, grade: 'good' }],
+        ['Bob', { points: 3, grade: 'great' }],
+      ]);
+    });
+
+    it('flips a Guess on the last Reveal, reached by ending the Session: the final Standings follow', () => {
+      const ended = decide(revealed(), { type: 'endSession' }, 22_000).state;
+
+      const overruled = decide(ended, overrule('Bob', 'title'), 25_000).state;
+      const results = decide(overruled, { type: 'showResults' }, 26_000).state;
+
+      expect(snapshotFor(results, 'host', CONTEXT).standings).toEqual([
+        { nickname: 'Alice', points: 0, rank: 1 },
+        { nickname: 'Bob', points: 0, rank: 1 },
+      ]);
+    });
+
     it('puts the Judgement back and drops the Host call when the Host flips it again', () => {
       const before = revealed();
       const twice = [overrule('Alice', 'title'), overrule('Alice', 'title')].reduce(

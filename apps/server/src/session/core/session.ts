@@ -492,19 +492,19 @@ function showResults(state: SessionState): Decision {
 
 /**
  * Flips the Judgement of one Guess on the current Reveal between right and wrong, when the Host
- * taps it, and rescores the Round: points, speed bonuses and grades, and so the Standings. A second
+ * taps it, and rescores the Round: its Points, Speed Bonuses and Grades, and so the Standings. A second
  * flip puts the Judgement back and drops its "Host call" tag. A passed Guess can't be flipped, and
  * a Round is locked once the next one starts, or the Results show.
  */
 function overruleGuess(
   state: SessionState,
-  number: number,
+  roundNumber: number,
   nickname: string,
   field: GuessField,
 ): Decision {
   const { phase, round, players } = state;
   const token = players.find((player) => player.nickname === nickname)?.token;
-  if (phase !== 'reveal' || round?.number !== number || token === undefined) {
+  if (phase !== 'reveal' || round?.number !== roundNumber || token === undefined) {
     return { state, effects: [] };
   }
   const judged = round.judgements?.[token];
@@ -513,16 +513,17 @@ function overruleGuess(
     ...round.judgements,
     [token]: { ...judged, [field]: judged[field] === 'right' ? 'wrong' : 'right' },
   };
-  const isThis = (call: HostCall) => call.token === token && call.field === field;
-  const hostCalls = round.hostCalls.some(isThis)
-    ? round.hostCalls.filter((call) => !isThis(call))
+  const hostCalls = isHostCall(round, token, field)
+    ? round.hostCalls.filter((call) => call.token !== token || call.field !== field)
     : [...round.hostCalls, { token, field }];
-  const rescored: RoundScores = { round: number, byPlayer: scoreRound(round, judgements) };
+  const rescored: RoundScores = { round: roundNumber, byPlayer: scoreRound(round, judgements) };
   return {
     state: {
       ...state,
       round: { ...round, judgements, hostCalls },
-      roundScores: state.roundScores.map((scores) => (scores.round === number ? rescored : scores)),
+      roundScores: state.roundScores.map((scores) =>
+        scores.round === roundNumber ? rescored : scores,
+      ),
     },
     effects: [BROADCAST],
   };
@@ -697,6 +698,11 @@ function openRound(
 /** Whether the Player behind `token` already sent or passed `field` in `round`. */
 function isLocked(round: Round, token: PlayerToken, field: GuessField): boolean {
   return round.guesses.some((made) => made.token === token && made.field === field);
+}
+
+/** Whether the Host overruled the Guess the Player behind `token` made for `field` in `round`. */
+export function isHostCall(round: Round, token: PlayerToken, field: GuessField): boolean {
+  return round.hostCalls.some((call) => call.token === token && call.field === field);
 }
 
 /** Whether `token` belongs to a Player of the Session. */
