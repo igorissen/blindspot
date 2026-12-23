@@ -1,6 +1,9 @@
 import {
   type Command,
   DEFAULT_ROUND_SETTINGS,
+  type Guess,
+  type GuessCommand,
+  type GuessField,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
   normalize,
@@ -62,6 +65,18 @@ export interface Round {
   lengthMs: number;
   /** When the Round times out: `null` until the Host Console reports its track playing. */
   endsAt: number | null;
+  /** The Players taking part, as of its start: one who joins during it plays from the next Round. */
+  playerTokens: PlayerToken[];
+  /** Every Guess made in this Round, oldest first: at most one per Player and field. */
+  guesses: RoundGuess[];
+}
+
+/** A Guess a Player made in a Round, for one field, timed when the server received it. */
+export interface RoundGuess {
+  token: PlayerToken;
+  field: GuessField;
+  guess: Guess;
+  receivedAt: number;
 }
 
 /** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
@@ -89,15 +104,27 @@ export type AdapterCommand =
  * pure and never invents a token itself.
  */
 export type SessionCommand =
-  | Exclude<Command, { type: 'joinSession' }>
+  | Exclude<Command, { type: PlayerCommand['type'] }>
   | { type: 'joinSession'; nickname: string; token: PlayerToken }
+  | WithToken<GuessCommand>
   | AdapterCommand;
+
+/** The commands a Player Controller sends: the gateway adds the token its socket holds. */
+type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand;
+
+type WithToken<C> = C & { token: PlayerToken };
 
 /** Why a join was refused, for the gateway to word into a message. */
 export type JoinRefusal = 'setup' | 'full' | 'taken' | 'invalid';
 
-/** Why a command was refused, for the gateway to word into a message: a join, or a first Round with no Player. */
-export type Refusal = JoinRefusal | 'noPlayers';
+/**
+ * Why a Guess was refused: guessing is closed (before the track plays, or after the Round),
+ * the token is no Player's, the Player joined during the Round, or the field is already locked.
+ */
+export type GuessRefusal = 'guessingClosed' | 'notJoined' | 'notInRound' | 'locked';
+
+/** Why a command was refused, for the gateway to word into a message: a join, a Guess, or a first Round with no Player. */
+export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers';
 
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
@@ -210,6 +237,16 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return setOnline(state, command.token, true);
     case 'playerDisconnected':
       return setOnline(state, command.token, false);
+    case 'sendGuess':
+      return guess(
+        state,
+        command.token,
+        command.field,
+        { status: 'sent', text: command.text },
+        now,
+      );
+    case 'passGuess':
+      return guess(state, command.token, command.field, { status: 'passed' }, now);
   }
 }
 
@@ -227,7 +264,15 @@ function startRound(state: SessionState): Decision {
       ...state,
       phase: 'round',
       seed,
-      round: { number, track, startMs, lengthMs, endsAt: null },
+      round: {
+        number,
+        track,
+        startMs,
+        lengthMs,
+        endsAt: null,
+        playerTokens: state.players.map(({ token }) => token),
+        guesses: [],
+      },
     },
     effects: [{ type: 'playTrack', trackId: track.id, offsetMs: startMs }, BROADCAST],
   };
@@ -298,15 +343,43 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }
 
+/**
+ * Records a Player's Guess for one field of the current Round, timed at `now`, when the server
+ * received it. Guessing opens with the first note, once the track plays (PRD #29), and ends at
+ * the Reveal; a field locks once sent or passed.
+ */
+function guess(
+  state: SessionState,
+  token: PlayerToken,
+  field: GuessField,
+  made: Guess,
+  now: number,
+): Decision {
+  const { phase, round } = state;
+  if (phase !== 'round' || !round || round.endsAt === null || now >= round.endsAt) {
+    return refuse(state, 'guessingClosed');
+  }
+  if (!isPlayer(state.players, token)) return refuse(state, 'notJoined');
+  if (!round.playerTokens.includes(token)) return refuse(state, 'notInRound');
+  if (round.guesses.some((earlier) => earlier.token === token && earlier.field === field)) {
+    return refuse(state, 'locked');
+  }
+  const guesses = [...round.guesses, { token, field, guess: made, receivedAt: now }];
+  return { state: { ...state, round: { ...round, guesses } }, effects: [BROADCAST] };
+}
+
+/** Whether `token` belongs to a Player of the Session. */
+export function isPlayer(players: Player[], token: PlayerToken): boolean {
+  return players.some((player) => player.token === token);
+}
+
 function refuse(state: SessionState, refusal: Refusal): Decision {
   return { state, effects: [], refusal };
 }
 
 /** Marks the Player behind `token` online or offline. An unknown token changes nothing. */
 function setOnline(state: SessionState, token: PlayerToken, online: boolean): Decision {
-  if (!state.players.some((player) => player.token === token)) {
-    return { state, effects: [] };
-  }
+  if (!isPlayer(state.players, token)) return { state, effects: [] };
   return {
     state: {
       ...state,

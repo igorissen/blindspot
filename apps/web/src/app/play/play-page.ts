@@ -1,6 +1,14 @@
-import { Component, computed, effect, signal } from '@angular/core';
-import { NICKNAME_LIMITS } from '@blindspot/shared';
+import { Component, computed, effect, linkedSignal, signal } from '@angular/core';
+import {
+  GUESS_FIELDS,
+  type GuessCommand,
+  type GuessField,
+  MAX_GUESS_LENGTH,
+  NICKNAME_LIMITS,
+  type PlayerGuesses,
+} from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
+import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
@@ -9,7 +17,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * Before *Start Session* it says the Session is not open yet; once joining opens,
  * it offers a Nickname field and keeps the server-issued playerToken in
  * localStorage so a reload reconnects the Player (ADR 0004). During a Round it
- * counts down, and at the Reveal it shows the track.
+ * counts down and, once the track plays, offers the "Stacked" layout of the
+ * dance-party canvas (#13): a Title field above an Artist field, each with its
+ * own Send and Pass, locked once either is used. At the Reveal it shows the
+ * track and every Player's Guesses.
  */
 @Component({
   selector: 'bs-play-page',
@@ -51,6 +62,40 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             <span data-countdown>{{ countdown() }}</span> s left
           </p>
         }
+        @if (guessing(); as guesses) {
+          @for (field of guessFields; track field) {
+            <section [attr.data-guess-field]="field" [attr.data-field]="field">
+              @if (guesses[field]; as made) {
+                <p>
+                  {{ fieldNames[field] }}: <strong>{{ label(made) }}</strong>
+                </p>
+              } @else {
+                <form (submit)="sendGuess($event, field)">
+                  <label>
+                    {{ fieldNames[field] }}
+                    <input
+                      type="text"
+                      autocomplete="off"
+                      autocapitalize="off"
+                      [maxLength]="maxGuessLength"
+                      [value]="drafts()[field]"
+                      (input)="setDraft(field, $any($event.target).value)"
+                    />
+                  </label>
+                  <button type="submit" [disabled]="!drafts()[field].trim() || pending()[field]">
+                    Send
+                  </button>
+                  <button type="button" [disabled]="pending()[field]" (click)="passGuess(field)">
+                    Pass
+                  </button>
+                </form>
+              }
+            </section>
+          }
+          @if (guessError(); as error) {
+            <p role="alert">{{ error }}</p>
+          }
+        }
         @if (snapshot.reveal; as track) {
           <figure data-reveal>
             @if (track.coverUrl) {
@@ -62,8 +107,32 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             </figcaption>
           </figure>
         }
+        @if (snapshot.revealedGuesses; as everyone) {
+          <ul data-revealed-guesses aria-label="Guesses">
+            @for (player of everyone; track player.nickname) {
+              <li>
+                <strong>{{ player.nickname }}</strong>
+                @for (field of guessFields; track field) {
+                  <span [attr.data-field]="field">
+                    {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
+                  </span>
+                }
+              </li>
+            }
+          </ul>
+        }
         <p class="tip">Keep your screen on so you stay in the Session.</p>
       }
+    }
+  `,
+  styles: `
+    [data-guess-field] {
+      border-left: 4px solid var(--field-color);
+      padding-left: 8px;
+    }
+
+    [data-revealed-guesses] span {
+      border-bottom: 2px solid var(--field-color);
     }
   `,
 })
@@ -75,6 +144,25 @@ export default class PlayPage {
   protected readonly nickname = signal('');
   protected readonly joinError = signal<string | undefined>(undefined);
   protected readonly nicknameLimits = NICKNAME_LIMITS;
+  protected readonly guessFields = GUESS_FIELDS;
+  protected readonly fieldNames = GUESS_FIELD_NAMES;
+  protected readonly maxGuessLength = MAX_GUESS_LENGTH;
+  protected readonly label = guessLabel;
+  /** What the Player has typed in each field and not sent yet, emptied when a new Round starts. */
+  protected readonly drafts = linkedSignal<number | undefined, Record<GuessField, string>>({
+    source: () => this.snapshot()?.round?.number,
+    computation: () => perField(''),
+  });
+  /** The fields whose Send or Pass awaits the server's answer, so a double tap sends once. */
+  protected readonly pending = signal(perField(false));
+  protected readonly guessError = signal<string | undefined>(undefined);
+
+  /** The Player's Guesses while they can guess: in a Round, once its track plays (PRD #29). */
+  protected readonly guessing = computed((): PlayerGuesses | undefined => {
+    const snapshot = this.snapshot();
+    if (snapshot?.phase !== 'round' || snapshot.round?.roundEndsAt == null) return undefined;
+    return snapshot.yourGuesses ?? undefined;
+  });
 
   constructor() {
     // Keep the token in localStorage as soon as the server issues one, so a
@@ -83,6 +171,34 @@ export default class PlayPage {
       const you = this.snapshot()?.you;
       if (you) localStorage.setItem(PLAYER_TOKEN_KEY, you.token);
     });
+  }
+
+  protected setDraft(field: GuessField, text: string): void {
+    this.drafts.update((drafts) => ({ ...drafts, [field]: text }));
+  }
+
+  /** Sends the typed Guess for `field`, which locks it. The server trims it. */
+  protected sendGuess(event: Event, field: GuessField): void {
+    event.preventDefault();
+    const text = this.drafts()[field];
+    if (!text.trim()) return;
+    void this.guess(field, { type: 'sendGuess', field, text });
+  }
+
+  /** Passes `field`, which locks it. */
+  protected passGuess(field: GuessField): void {
+    void this.guess(field, { type: 'passGuess', field });
+  }
+
+  private async guess(field: GuessField, command: GuessCommand): Promise<void> {
+    this.guessError.set(undefined);
+    this.pending.update((pending) => ({ ...pending, [field]: true }));
+    try {
+      const ack = await this.session.sendWithAck(command);
+      if (!ack.ok) this.guessError.set(ack.error);
+    } finally {
+      this.pending.update((pending) => ({ ...pending, [field]: false }));
+    }
   }
 
   protected async join(event: Event): Promise<void> {

@@ -11,6 +11,8 @@ const JOINING: PlayerSnapshot = {
   you: null,
   round: null,
   reveal: null,
+  yourGuesses: null,
+  revealedGuesses: null,
 };
 const SETUP: PlayerSnapshot = { ...JOINING, phase: 'setup' };
 
@@ -171,6 +173,157 @@ describe('the Player Controller', () => {
       receive({ ...ROUND, round: { number: 1, roundEndsAt: null } });
 
       expect(countdown()).toBeUndefined();
+    });
+
+    describe('Guesses', () => {
+      const NO_GUESSES = { title: null, artist: null };
+      /** Alice's Controller once the track plays, with neither field locked. */
+      const GUESSING: PlayerSnapshot = { ...ROUND, yourGuesses: NO_GUESSES };
+      const field = (name: 'title' | 'artist') =>
+        page().querySelector(`[data-guess-field="${name}"]`) as HTMLElement | null;
+      const input = (name: 'title' | 'artist') =>
+        field(name)?.querySelector('input') as HTMLInputElement | null | undefined;
+      const fieldButton = (name: 'title' | 'artist', label: string) =>
+        [...(field(name)?.querySelectorAll('button') ?? [])].find(
+          (button) => button.textContent?.trim() === label,
+        ) as HTMLButtonElement | undefined;
+
+      function type(name: 'title' | 'artist', text: string) {
+        const element = input(name) as HTMLInputElement;
+        element.value = text;
+        element.dispatchEvent(new Event('input'));
+        fixture.detectChanges();
+      }
+
+      const flush = async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        fixture.detectChanges();
+      };
+
+      it('stacks a Title field above an Artist field, each with its own Send and Pass', () => {
+        receive(GUESSING);
+
+        const fields = [...page().querySelectorAll('[data-guess-field]')];
+        expect(fields.map((element) => element.getAttribute('data-guess-field'))).toEqual([
+          'title',
+          'artist',
+        ]);
+        for (const name of ['title', 'artist'] as const) {
+          expect(input(name)?.maxLength).toBe(200);
+          expect(fieldButton(name, 'Send')).toBeDefined();
+          expect(fieldButton(name, 'Pass')).toBeDefined();
+        }
+      });
+
+      it('offers no field before the track plays: guessing opens with the first note', () => {
+        receive({ ...GUESSING, round: { number: 1, roundEndsAt: null } });
+
+        expect(field('title')).toBeNull();
+        expect(field('artist')).toBeNull();
+      });
+
+      it('sends the typed Title, and can’t send an empty one', () => {
+        receive(GUESSING);
+        expect(fieldButton('title', 'Send')?.disabled).toBe(true);
+
+        type('title', 'Midnight Arcade');
+        fieldButton('title', 'Send')?.click();
+
+        expect(socket.sent).toContainEqual({
+          type: 'sendGuess',
+          field: 'title',
+          text: 'Midnight Arcade',
+        });
+      });
+
+      it('sends a Guess when the Player presses Enter in its field', () => {
+        receive(GUESSING);
+
+        type('artist', 'Luna Vega');
+        field('artist')?.querySelector('form')?.dispatchEvent(new Event('submit'));
+
+        expect(socket.sent).toContainEqual({
+          type: 'sendGuess',
+          field: 'artist',
+          text: 'Luna Vega',
+        });
+      });
+
+      it('passes the Artist', () => {
+        receive(GUESSING);
+
+        fieldButton('artist', 'Pass')?.click();
+
+        expect(socket.sent).toContainEqual({ type: 'passGuess', field: 'artist' });
+      });
+
+      it('locks a field once sent or passed, and leaves the other one open', () => {
+        receive({
+          ...GUESSING,
+          yourGuesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
+        });
+
+        expect(input('title')).toBeNull();
+        expect(fieldButton('title', 'Send')).toBeUndefined();
+        expect(field('title')?.textContent).toContain('Midnight Arcade');
+        expect(input('artist')).not.toBeNull();
+
+        receive({
+          ...GUESSING,
+          yourGuesses: {
+            title: { status: 'sent', text: 'Midnight Arcade' },
+            artist: { status: 'passed' },
+          },
+        });
+
+        expect(input('artist')).toBeNull();
+        expect(field('artist')?.textContent).toContain('Passed');
+      });
+
+      it('shows why the server refused a Guess', async () => {
+        receive(GUESSING);
+        socket.nextAck({ ok: false, error: 'You already sent or passed this field.' });
+
+        fieldButton('title', 'Pass')?.click();
+        await flush();
+
+        expect(alert()).toBe('You already sent or passed this field.');
+      });
+
+      it('starts each Round with empty fields', () => {
+        receive(GUESSING);
+        type('title', 'Unsent draft');
+
+        receive({ ...GUESSING, round: { number: 2, roundEndsAt: 61_000 } });
+
+        expect(input('title')?.value).toBe('');
+      });
+
+      it('lists every Player’s Guesses at the Reveal', () => {
+        receive({
+          ...ROUND,
+          phase: 'reveal',
+          reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+          yourGuesses: { title: { status: 'sent', text: 'Midnight' }, artist: null },
+          revealedGuesses: [
+            {
+              nickname: 'Alice',
+              guesses: { title: { status: 'sent', text: 'Midnight' }, artist: null },
+            },
+            {
+              nickname: 'Bob',
+              guesses: { title: { status: 'passed' }, artist: { status: 'sent', text: 'Luna' } },
+            },
+          ],
+        });
+
+        const rows = [...page().querySelectorAll('[data-revealed-guesses] li')].map((row) =>
+          row.textContent?.replace(/\s+/g, ' ').trim(),
+        );
+        expect(rows).toEqual(['Alice Title Midnight Artist —', 'Bob Title Passed Artist Luna']);
+        expect(field('title')).toBeNull();
+      });
     });
 
     it('shows the cover, title and every credited artist at the Reveal', () => {

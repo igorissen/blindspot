@@ -3,3 +3,20 @@
 /* The Board's typefaces, served with the app so it works on a LAN without internet. */
 @import '@fontsource-variable/unbounded';
 @import '@fontsource-variable/figtree';
+
+/*
+ * Pink always means Title, and cyan always means Artist, on every display (#13).
+ * An element with a `data-field` of `title` or `artist` gets its field's color as `--field-color`.
+ */
+:root {
+  --title-color: #ff2e93;
+  --artist-color: #1fe5ff;
+}
+
+[data-field='title'] {
+  --field-color: var(--title-color);
+}
+
+[data-field='artist'] {
+  --field-color: var(--artist-color);
+}

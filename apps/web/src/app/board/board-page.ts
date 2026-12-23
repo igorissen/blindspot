@@ -1,7 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, signal } from '@angular/core';
+import { GUESS_FIELDS } from '@blindspot/shared';
 import { toDataURL } from 'qrcode';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
+import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { OnBeat } from './on-beat';
@@ -17,7 +19,8 @@ const ROOMY_PLAYER_COUNT = 6;
  * The Board, the shared display on the TV, laid out as the "Stage" of the
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
  * and each joined Player's avatar in their neon color. A Round shows a central
- * countdown, and its Reveal the track's cover, title and every credited artist.
+ * countdown, and its Reveal the track's cover, title and every credited artist,
+ * then a row per Player with their Guesses, which it never shows before.
  * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
  * reduced motion.
  */
@@ -92,17 +95,45 @@ const ROOMY_PLAYER_COUNT = 6;
         </div>
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
-        <figure data-reveal class="reveal">
-          @if (track.coverUrl) {
-            <img class="cover" [src]="track.coverUrl" alt="" />
-          } @else {
-            <div class="cover no-cover" aria-hidden="true">♪</div>
+        <div class="revealed">
+          <figure data-reveal class="reveal">
+            @if (track.coverUrl) {
+              <img class="cover" [src]="track.coverUrl" alt="" />
+            } @else {
+              <div class="cover no-cover" aria-hidden="true">♪</div>
+            }
+            <figcaption>
+              <p class="track-title">{{ track.title }}</p>
+              <p class="track-artists">{{ track.artists.join(', ') }}</p>
+            </figcaption>
+          </figure>
+          @if (snapshot()?.revealedGuesses; as everyone) {
+            <ul data-revealed-guesses class="guesses" aria-label="Guesses">
+              @for (player of everyone; track player.nickname) {
+                <li class="guess-row">
+                  <span
+                    aria-hidden="true"
+                    data-player-avatar
+                    class="avatar"
+                    [style.--avatar-color]="player.color"
+                    >{{ initial(player.nickname) }}</span
+                  >
+                  <span class="nickname">{{ player.nickname }}</span>
+                  @for (field of guessFields; track field) {
+                    <span
+                      class="guess"
+                      [attr.data-field]="field"
+                      [class.no-text]="player.guesses[field]?.status !== 'sent'"
+                    >
+                      <span class="visually-hidden">{{ fieldNames[field] }}: </span
+                      >{{ label(player.guesses[field]) }}</span
+                    >
+                  }
+                </li>
+              }
+            </ul>
           }
-          <figcaption>
-            <p class="track-title">{{ track.title }}</p>
-            <p class="track-artists">{{ track.artists.join(', ') }}</p>
-          </figcaption>
-        </figure>
+        </div>
       } @else {
         <div class="idle">
           <ng-container [ngTemplateOutlet]="title" />
@@ -317,16 +348,28 @@ const ROOMY_PLAYER_COUNT = 6;
       margin: 0;
     }
 
+    .revealed {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: calc(56 * var(--px));
+      height: 100%;
+      box-sizing: border-box;
+      padding: calc(70 * var(--px)) calc(110 * var(--px));
+    }
+
     .reveal {
       flex-direction: row;
+      justify-content: flex-start;
       gap: calc(80 * var(--px));
-      padding: 0 calc(110 * var(--px));
+      height: auto;
     }
 
     .cover {
       flex: none;
-      width: calc(520 * var(--px));
-      height: calc(520 * var(--px));
+      width: calc(400 * var(--px));
+      height: calc(400 * var(--px));
       border-radius: calc(28 * var(--px));
       object-fit: cover;
       box-shadow:
@@ -363,6 +406,53 @@ const ROOMY_PLAYER_COUNT = 6;
       font-weight: 800;
       color: var(--cyan);
       overflow-wrap: anywhere;
+    }
+
+    /* Up to 12 Players: two columns of six rows below the track. */
+    .guesses {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-auto-flow: column;
+      grid-template-rows: repeat(6, auto);
+      gap: calc(14 * var(--px)) calc(70 * var(--px));
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .guess-row {
+      --avatar-size: calc(56 * var(--px));
+      --nickname-size: calc(30 * var(--px));
+      display: grid;
+      grid-template-columns: var(--avatar-size) calc(220 * var(--px)) minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      gap: calc(20 * var(--px));
+      font-size: calc(30 * var(--px));
+    }
+
+    .guess-row .avatar {
+      box-shadow: 0 0 calc(18 * var(--px)) var(--avatar-color);
+    }
+
+    .guess-row .nickname {
+      text-align: left;
+    }
+
+    .guess {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 800;
+    }
+
+    .guess {
+      color: var(--field-color);
+    }
+
+    /* A passed or empty field: no text to read, so it steps back. */
+    .guess.no-text {
+      opacity: 0.55;
+      font-weight: 600;
     }
 
     .phase {
@@ -455,6 +545,9 @@ export default class BoardPage {
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
   protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
   protected readonly roomyPlayerCount = ROOMY_PLAYER_COUNT;
+  protected readonly guessFields = GUESS_FIELDS;
+  protected readonly fieldNames = GUESS_FIELD_NAMES;
+  protected readonly label = guessLabel;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   protected readonly clockOffset = clockOffsetOf(this.snapshot);
   /** The snapshot while Players can join, and `undefined` in every other phase. */

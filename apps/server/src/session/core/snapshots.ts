@@ -1,6 +1,10 @@
 import type {
+  BoardNamedGuesses,
   BoardPlayerSummary,
+  GuessField,
   HostSnapshot,
+  NamedGuesses,
+  PlayerGuesses,
   RoundTimer,
   TrackDetails,
   Display,
@@ -33,7 +37,7 @@ const PROJECTIONS: {
     playlist: state.playlist && hostPlaylist(state.playlist),
     settings: state.settings,
     players: playerSummaries(state.players),
-    round: state.round && hostRound(state.round),
+    round: state.round && hostRound(state.round, state.players),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -42,6 +46,7 @@ const PROJECTIONS: {
     players: boardPlayerSummaries(state.players),
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
+    revealedGuesses: revealedGuesses(state, boardGuesses),
   }),
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
@@ -49,6 +54,8 @@ const PROJECTIONS: {
     you: playerToken ? ownPlayer(state.players, playerToken) : null,
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
+    yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
+    revealedGuesses: revealedGuesses(state, namedGuesses),
   }),
 };
 
@@ -96,9 +103,50 @@ function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
   return player ? { nickname: player.nickname, token: player.token } : null;
 }
 
-/** The Round as the Host Console sees it: its countdown and, always, its track. */
-function hostRound(round: Round): HostSnapshot['round'] {
-  return { ...roundTimer(round), track: trackDetails(round) };
+/** The Round as the Host Console sees it: its countdown and, always, its track and every Guess. */
+function hostRound(round: Round, players: Player[]): HostSnapshot['round'] {
+  return {
+    ...roundTimer(round),
+    track: trackDetails(round),
+    guesses: namedGuesses(round, players),
+  };
+}
+
+/** The Players taking part in `round`, in join order. */
+function takingPart(round: Round, players: Player[]): Player[] {
+  return players.filter(({ token }) => round.playerTokens.includes(token));
+}
+
+/** The Guesses of every Player taking part in `round`, in join order. */
+function namedGuesses(round: Round, players: Player[]): NamedGuesses[] {
+  return takingPart(round, players).map(({ token, nickname }) => ({
+    nickname,
+    guesses: guessesOf(round, token),
+  }));
+}
+
+/** The Guesses the Board reveals: each Player's beside their neon color. */
+function boardGuesses(round: Round, players: Player[]): BoardNamedGuesses[] {
+  return takingPart(round, players).map(({ token, nickname, color }) => ({
+    nickname,
+    color,
+    guesses: guessesOf(round, token),
+  }));
+}
+
+/**
+ * A Player's own Guesses in the current Round, the only Guess text their snapshot carries before
+ * the Reveal; `null` when they take no part in it.
+ */
+function ownGuesses({ round }: SessionState, token: PlayerToken): PlayerGuesses | null {
+  return round?.playerTokens.includes(token) ? guessesOf(round, token) : null;
+}
+
+/** The Guesses the Player behind `token` made in `round`, one per field. */
+function guessesOf(round: Round, token: PlayerToken): PlayerGuesses {
+  const made = (field: GuessField) =>
+    round.guesses.find((entry) => entry.token === token && entry.field === field)?.guess ?? null;
+  return { title: made('title'), artist: made('artist') };
 }
 
 /** A Round's countdown, without anything that identifies its track. */
@@ -109,6 +157,17 @@ function roundTimer({ number, endsAt }: Round): RoundTimer {
 /** The track the Board and Player Controllers may show: only once its Round is revealed. */
 function revealed(state: SessionState): TrackDetails | null {
   return state.phase === 'reveal' && state.round ? trackDetails(state.round) : null;
+}
+
+/**
+ * Every Guess of the Round, projected for the Board or a Player Controller: they may show them
+ * only once the Round is revealed, so `null` until then.
+ */
+function revealedGuesses<T>(
+  { phase, round, players }: SessionState,
+  project: (round: Round, players: Player[]) => T[],
+): T[] | null {
+  return phase === 'reveal' && round ? project(round, players) : null;
 }
 
 function trackDetails({ track: { title, artists, coverUrl } }: Round): TrackDetails {

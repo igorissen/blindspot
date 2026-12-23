@@ -5,6 +5,7 @@ import {
   decide,
   type Decision,
   initialSession,
+  isPlayer,
   type SessionCommand,
   type SessionState,
 } from './core/session.js';
@@ -42,6 +43,6 @@ export class SessionStore {
 
   /** Whether a Player with this token exists in the Session: a reconnect is accepted only then. */
   hasPlayer(token: PlayerToken): boolean {
-    return this.state.players.some((player) => player.token === token);
+    return isPlayer(this.state.players, token);
   }
 }
