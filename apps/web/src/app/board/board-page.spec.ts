@@ -18,6 +18,7 @@ const SETUP: BoardSnapshot = {
   players: [],
   round: null,
   reveal: null,
+  revealedGuesses: null,
 };
 
 /** A Board snapshot in Joining with no Players yet, as the server would send it. */
@@ -202,6 +203,43 @@ describe('the Board', () => {
         'https://covers.example/midnight.jpg',
       );
       expect(countdown()).toBeUndefined();
+    });
+
+    it('lists every Player’s Guesses at the Reveal, in their neon color, Title in pink and Artist in cyan', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        revealedGuesses: [
+          {
+            nickname: 'Alice',
+            guesses: { title: { status: 'sent', text: 'Midnight' }, artist: { status: 'passed' } },
+          },
+          {
+            nickname: 'Bob Marley',
+            guesses: { title: null, artist: { status: 'sent', text: 'Luna' } },
+          },
+        ],
+      });
+
+      const rows = [...page().querySelectorAll('[data-revealed-guesses] li')];
+      expect(
+        rows.map((row) => [
+          row.querySelector('.nickname')?.textContent?.trim(),
+          row.querySelector('.guess.title')?.textContent?.trim(),
+          row.querySelector('.guess.artist')?.textContent?.trim(),
+        ]),
+      ).toEqual([
+        ['Alice', 'Title: Midnight', 'Artist: Passed'],
+        ['Bob Marley', 'Title: —', 'Artist: Luna'],
+      ]);
+      expect(
+        rows.map((row) =>
+          (row.querySelector('[data-player-avatar]') as HTMLElement).style.getPropertyValue(
+            '--avatar-color',
+          ),
+        ),
+      ).toEqual(['#FF2E93', '#1FE5FF']);
     });
   });
 });

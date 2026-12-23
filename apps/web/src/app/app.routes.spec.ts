@@ -36,8 +36,17 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     players: [],
     round: null,
     reveal: null,
+    revealedGuesses: null,
   },
-  play: { phase: 'joining', serverNow: 0, you: null, round: null, reveal: null },
+  play: {
+    phase: 'joining',
+    serverNow: 0,
+    you: null,
+    round: null,
+    reveal: null,
+    yourGuesses: null,
+    revealedGuesses: null,
+  },
 };
 
 describe('display routes', () => {

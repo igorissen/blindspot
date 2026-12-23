@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal } from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
+  GUESS_FIELDS,
   type HostSnapshot,
   MAX_PLAYLIST_LINK_LENGTH,
   type PlaylistPick,
@@ -13,6 +14,7 @@ import {
   type StartPosition,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
+import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-label';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
@@ -22,7 +24,8 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session, and the Round settings can change at any time.
- * From Joining it starts the first Round, and it always shows the current track.
+ * From Joining it starts the first Round, and it always shows the current track
+ * and each Player's Guess text as it arrives.
  */
 @Component({
   selector: 'bs-host-page',
@@ -191,6 +194,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                 <button type="button" (click)="session.send({ type: 'endRound' })">
                   End Round early
                 </button>
+                <ng-container [ngTemplateOutlet]="guessesTable" />
               </section>
             }
           }
@@ -202,10 +206,37 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   [ngTemplateOutlet]="trackDetails"
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
+                <ng-container [ngTemplateOutlet]="guessesTable" />
               </section>
             }
           }
         }
+
+        <ng-template #guessesTable>
+          <table data-guesses>
+            <caption>
+              Guesses
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Player</th>
+                @for (field of guessFields; track field) {
+                  <th scope="col" [class]="field">{{ fieldNames[field] }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (player of guesses(); track player.nickname) {
+                <tr>
+                  <th scope="row">{{ player.nickname }}</th>
+                  @for (field of guessFields; track field) {
+                    <td [class]="field">{{ label(player.guesses[field]) }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </ng-template>
 
         <ng-template #trackDetails let-track>
           <figure data-track>
@@ -266,6 +297,16 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
       }
     }
   `,
+  styles: `
+    /* Pink always means Title, and cyan always means Artist (#13). */
+    .title {
+      color: #c2185b;
+    }
+
+    .artist {
+      color: #00838f;
+    }
+  `,
 })
 export default class HostPage {
   protected readonly session = injectSession('host');
@@ -292,6 +333,11 @@ export default class HostPage {
     return playlist?.status === 'loaded' && playlist.loadedCount > 0;
   });
 
+  protected readonly guessFields = GUESS_FIELDS;
+  protected readonly fieldNames = GUESS_FIELD_NAMES;
+  protected readonly label = guessLabel;
+  /** Every Player's Guesses in the current Round, in join order. */
+  protected readonly guesses = computed(() => this.snapshot()?.round?.guesses ?? []);
   protected readonly maxPlaylistLinkLength = MAX_PLAYLIST_LINK_LENGTH;
   protected readonly roundLengthLimits = ROUND_LENGTH_SECONDS;
   protected readonly fixedOffsetLimits = FIXED_OFFSET_SECONDS;

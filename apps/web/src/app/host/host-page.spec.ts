@@ -365,12 +365,12 @@ describe('the Host Console', () => {
       ...JOINED,
       phase: 'round',
       serverNow: 1_000,
-      round: { number: 1, roundEndsAt: null, track: TRACK },
+      round: { number: 1, roundEndsAt: null, track: TRACK, guesses: [] },
     };
     /** The first Round, 30 s left on the server's clock. */
     const PLAYING: HostSnapshot = {
       ...STARTING,
-      round: { number: 1, roundEndsAt: 31_000, track: TRACK },
+      round: { number: 1, roundEndsAt: 31_000, track: TRACK, guesses: [] },
     };
     const countdown = () => page().querySelector('[data-countdown]')?.textContent?.trim();
     const flush = async () => {
@@ -465,6 +465,51 @@ describe('the Host Console', () => {
       click('End Round early');
 
       expect(socket.sent).toContainEqual({ type: 'endRound' });
+    });
+
+    describe('Guesses', () => {
+      const GUESSED: HostSnapshot = {
+        ...PLAYING,
+        players: [
+          { nickname: 'Alice', online: true },
+          { nickname: 'Bob', online: true },
+        ],
+        round: {
+          ...PLAYING.round!,
+          guesses: [
+            {
+              nickname: 'Alice',
+              guesses: {
+                title: { status: 'sent', text: 'Midnight' },
+                artist: { status: 'passed' },
+              },
+            },
+            { nickname: 'Bob', guesses: { title: null, artist: null } },
+          ],
+        },
+      };
+      const rows = () =>
+        [...page().querySelectorAll('[data-guesses] tbody tr')].map((row) =>
+          [...row.querySelectorAll('th, td')].map((cell) => cell.textContent?.trim()),
+        );
+
+      it('shows each Player’s Guess text as it arrives', () => {
+        receive(GUESSED);
+
+        expect(rows()).toEqual([
+          ['Alice', 'Midnight', 'Passed'],
+          ['Bob', '—', '—'],
+        ]);
+      });
+
+      it('still shows every Guess at the Reveal', () => {
+        receive({ ...GUESSED, phase: 'reveal' });
+
+        expect(rows()).toEqual([
+          ['Alice', 'Midnight', 'Passed'],
+          ['Bob', '—', '—'],
+        ]);
+      });
     });
 
     it('still shows the track at the Reveal, without the countdown or End Round early', () => {
