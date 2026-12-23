@@ -28,6 +28,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     settings: DEFAULT_ROUND_SETTINGS,
     players: [],
     round: null,
+    tracksLeft: 10,
   },
   board: {
     phase: 'joining',

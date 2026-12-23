@@ -347,6 +347,8 @@ function refusalMessage(reason: Refusal): string {
   switch (reason) {
     case 'noPlayers':
       return 'Wait for at least one Player to join before the first Round.';
+    case 'noTracksLeft':
+      return 'Every track of the Playlist has played.';
     case 'setup':
       return 'The Session is not open yet.';
     case 'full':

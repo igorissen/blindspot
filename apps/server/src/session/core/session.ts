@@ -88,7 +88,10 @@ export interface Round {
   track: Track;
   /** Where in the track it plays from, in milliseconds. */
   startMs: number;
-  /** Read from the settings when the Round starts, so a change applies from the next Round. */
+  /**
+   * Read from the settings when the Round starts, so a change applies from the next Round; cut to
+   * what is left of the track from `startMs`, since a Round also ends when its track ends.
+   */
   lengthMs: number;
   /** When the Round times out: `null` until the Host Console reports its track playing. */
   endsAt: number | null;
@@ -169,8 +172,11 @@ export type JoinRefusal = 'setup' | 'full' | 'taken' | 'invalid';
  */
 export type GuessRefusal = 'guessingClosed' | 'notJoined' | 'notInRound' | 'locked';
 
-/** Why a command was refused, for the gateway to word into a message: a join, a Guess, or a first Round with no Player. */
-export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers';
+/**
+ * Why a command was refused, for the gateway to word into a message: a join, a Guess, a first Round
+ * with no Player, or a Round once every track has played.
+ */
+export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft';
 
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
@@ -305,15 +311,20 @@ export function decide(state: SessionState, command: SessionCommand, now: number
   }
 }
 
-/** Starts the first Round from Joining: its track plays from the clamped start position. */
+/**
+ * Starts the first Round from Joining, or the next one from a Reveal: its track, the next in the
+ * shuffled Playlist, plays from the clamped start position with fresh, unlocked fields.
+ */
 function startRound(state: SessionState): Decision {
-  if (state.phase !== 'joining') return { state, effects: [] };
+  if (state.phase !== 'joining' && state.phase !== 'reveal') return { state, effects: [] };
   if (state.players.length === 0) return refuse(state, 'noPlayers');
-  const number = 1;
+  if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
+  const number = (state.round?.number ?? 0) + 1;
   const track = state.tracks[number - 1];
   const { random, seed } = draw(state.seed);
   const startMs = roundStartMs(state.settings, track.durationMs, random);
-  const lengthMs = state.settings.roundLengthSeconds * 1_000;
+  // A track shorter than the Round ends it early, the same as a timeout.
+  const lengthMs = Math.min(state.settings.roundLengthSeconds * 1_000, track.durationMs - startMs);
   return {
     state: {
       ...state,
@@ -333,6 +344,11 @@ function startRound(state: SessionState): Decision {
     },
     effects: [{ type: 'playTrack', trackId: track.id, offsetMs: startMs }, BROADCAST],
   };
+}
+
+/** How many tracks of the Session have no Round yet: none in Setup, before the Playlist is shuffled. */
+export function tracksLeft({ tracks, round }: SessionState): number {
+  return tracks.length - (round?.number ?? 0);
 }
 
 /**

@@ -20,7 +20,14 @@ import {
   type Standing,
 } from '@blindspot/shared';
 import { sessionPoints, standings } from './score.js';
-import type { PickedPlaylist, Player, Round, RoundGuess, SessionState } from './session.js';
+import {
+  type PickedPlaylist,
+  type Player,
+  type Round,
+  type RoundGuess,
+  type SessionState,
+  tracksLeft,
+} from './session.js';
 
 /**
  * The full snapshot each display may see (ADR 0003). Each role gets its own
@@ -43,6 +50,7 @@ const PROJECTIONS: {
     settings: state.settings,
     players: playerSummaries(state),
     round: state.round && hostRound(state, state.round),
+    tracksLeft: tracksLeft(state),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,

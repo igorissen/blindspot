@@ -47,6 +47,7 @@ const LISTED: HostSnapshot = {
   settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
   players: [],
   round: null,
+  tracksLeft: 0,
 };
 
 const LOADED: HostSnapshot = {
@@ -371,6 +372,7 @@ describe('the Host Console', () => {
       ...LOADED,
       phase: 'joining',
       players: [{ nickname: 'Alice', online: true, points: 0 }],
+      tracksLeft: 7,
     };
     const TRACK = {
       title: 'Midnight Arcade',
@@ -383,6 +385,7 @@ describe('the Host Console', () => {
       phase: 'round',
       serverNow: 1_000,
       round: { number: 1, roundEndsAt: null, track: TRACK, guesses: [] },
+      tracksLeft: 6,
     };
     /** The first Round, 30 s left on the server's clock. */
     const PLAYING: HostSnapshot = {
@@ -567,6 +570,32 @@ describe('the Host Console', () => {
       expect(text()).toContain('Midnight Arcade');
       expect(countdown()).toBeUndefined();
       expect(() => button('End Round early')).toThrow();
+    });
+
+    it('starts the next Round from the Reveal, and reports its track playing', async () => {
+      receive({ ...PLAYING, phase: 'reveal' });
+
+      click('Start Round');
+      expect(audio.unlocks).toBe(1);
+      expect(socket.sent).toContainEqual({ type: 'startRound' });
+
+      receive({
+        ...STARTING,
+        round: { number: 2, roundEndsAt: null, track: TRACK, guesses: [] },
+        tracksLeft: 5,
+      });
+      audio.startPlaying(2);
+      await flush();
+
+      expect(text()).toContain('Round 2');
+      expect(socket.sent).toContainEqual({ type: 'trackPlaying', round: 2 });
+    });
+
+    it('can’t start another Round once every track has played', () => {
+      receive({ ...PLAYING, phase: 'reveal', tracksLeft: 0 });
+
+      expect(button('Start Round').disabled).toBe(true);
+      expect(text()).toContain('Every track of the Playlist has played.');
     });
   });
 
