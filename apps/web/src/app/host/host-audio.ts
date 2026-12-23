@@ -9,6 +9,8 @@ import { InjectionToken } from '@angular/core';
 export interface HostAudio {
   /** Called inside the Host's *Start Round* click: browsers let a page play audio only after one. */
   unlock(): void;
+  /** Sets how loud the track plays, from 0 (silent) to 1 (full), without pausing it. */
+  setVolume(volume: number): void;
   /** Resolves once the track the server started for `round` is playing here. */
   whenPlaying(round: number): Promise<void>;
 }
@@ -16,6 +18,7 @@ export interface HostAudio {
 /** The audio under `MUSIC_SOURCE=fake`: it plays no sound, and its track is playing as soon as it is asked for. */
 export const fakeHostAudio: HostAudio = {
   unlock: () => undefined,
+  setVolume: () => undefined,
   whenPlaying: () => Promise.resolve(),
 };
 

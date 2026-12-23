@@ -30,7 +30,9 @@ import { WINNER_SOUND } from './winner-sound';
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
- * a Playlist link, and starts the Session, and the Round settings can change at any time.
+ * a Playlist link, and starts the Session. A volume slider is always there, and the settings
+ * drawer opens in any phase, its changes applying from the next Round. Each phase has one main
+ * button, kept in view and run by Space; Esc cancels a confirm.
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
@@ -41,12 +43,39 @@ import { WINNER_SOUND } from './winner-sound';
 @Component({
   selector: 'bs-host-page',
   imports: [HostCallTag, JudgementMark, NgTemplateOutlet],
-  host: { '(document:keydown.escape)': 'closeMenus()' },
+  host: {
+    '(document:keydown.escape)': 'closeMenus()',
+    '(document:keydown.space)': 'runMainAction($event)',
+  },
   template: `
     <h1>Host Console</h1>
     @if (session.closedMessage(); as message) {
       <p role="alert">{{ message }}</p>
     } @else {
+      <!-- Always there: the Host sets the room's sound without pausing the game. -->
+      <label data-volume>
+        Volume
+        <input
+          #volumeSlider
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="volume()"
+          (input)="setVolume(+volumeSlider.value)"
+        />
+      </label>
+      @if (snapshot()) {
+        <!-- The settings drawer opens in any phase; the server applies changes from the next Round. -->
+        <button
+          type="button"
+          aria-controls="settings-drawer"
+          [attr.aria-expanded]="settingsOpen()"
+          (click)="settingsOpen.update((open) => !open)"
+        >
+          Settings
+        </button>
+      }
       <p data-phase>{{ phase() }}</p>
 
       @if (snapshot(); as snapshot) {
@@ -157,13 +186,6 @@ import { WINNER_SOUND } from './winner-sound';
                     {{ pickStatus(picked) }}
                   </p>
                 }
-                <button
-                  type="button"
-                  [disabled]="!canStart()"
-                  (click)="session.send({ type: 'startSession' })"
-                >
-                  Start Session
-                </button>
               </section>
             }
           }
@@ -177,12 +199,6 @@ import { WINNER_SOUND } from './winner-sound';
               }
               <ng-container [ngTemplateOutlet]="moreMenu" />
               <ng-container [ngTemplateOutlet]="upNext" />
-              <ng-container
-                [ngTemplateOutlet]="startRoundButton"
-                [ngTemplateOutletContext]="{
-                  $implicit: snapshot.players.length === 0 ? 'Waiting for a Player to join.' : null,
-                }"
-              />
             </section>
           }
           @case ('round') {
@@ -201,9 +217,6 @@ import { WINNER_SOUND } from './winner-sound';
                   [ngTemplateOutlet]="trackDetails"
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
-                <button type="button" (click)="session.send({ type: 'endRound' })">
-                  End Round early
-                </button>
                 <button type="button" (click)="confirmingVoid.set(true)">Void Round</button>
                 @if (confirmingVoid()) {
                   <div
@@ -265,29 +278,15 @@ import { WINNER_SOUND } from './winner-sound';
                   </li>
                 }
               </ol>
-              <button type="button" (click)="session.send({ type: 'newSession' })">
-                New Session
-              </button>
             </section>
           }
         }
 
-        <!-- Between Rounds once Round 1 has started: the next Round, or Final results once no
-             Round is left. Every path to the end goes through this click (#47). -->
+        <!-- Between Rounds once Round 1 has started: the track up next, unless no Round is left
+             and the main button offers only Final results. -->
         <ng-template #nextRoundOrResults>
-          @if (onlyResultsLeft()) {
-            <button type="button" [disabled]="showingResults()" (click)="showResults()">
-              Final results
-            </button>
-            @if (resultsError(); as error) {
-              <p role="alert">{{ error }}</p>
-            }
-          } @else {
+          @if (!onlyResultsLeft()) {
             <ng-container [ngTemplateOutlet]="upNext" />
-            <ng-container
-              [ngTemplateOutlet]="startRoundButton"
-              [ngTemplateOutletContext]="{ $implicit: null }"
-            />
           }
         </ng-template>
 
@@ -299,7 +298,7 @@ import { WINNER_SOUND } from './winner-sound';
               aria-label="More"
               aria-haspopup="menu"
               [attr.aria-expanded]="menuOpen()"
-              (click)="menuOpen.set(!menuOpen())"
+              (click)="menuOpen.update((open) => !open)"
             >
               ⋯
             </button>
@@ -409,24 +408,6 @@ import { WINNER_SOUND } from './winner-sound';
           }
         </ng-template>
 
-        <!-- Start Round, unavailable while blocked says why; a refusal shows beside it. -->
-        <ng-template #startRoundButton let-blocked>
-          @if (blocked) {
-            <p id="start-round-hint">{{ blocked }}</p>
-          }
-          <button
-            type="button"
-            [disabled]="blocked !== null"
-            [attr.aria-describedby]="blocked === null ? null : 'start-round-hint'"
-            (click)="startRound()"
-          >
-            Start Round
-          </button>
-          @if (startRoundError(); as error) {
-            <p role="alert">{{ error }}</p>
-          }
-        </ng-template>
-
         <ng-template #trackDetails let-track>
           <figure data-track>
             @if (track.coverUrl) {
@@ -439,54 +420,106 @@ import { WINNER_SOUND } from './winner-sound';
           </figure>
         </ng-template>
 
-        <fieldset>
-          <legend>Round settings</legend>
-          <label>
-            Round length
-            <input
-              #roundLength
-              type="range"
-              [min]="roundLengthLimits.min"
-              [max]="roundLengthLimits.max"
-              [step]="roundLengthLimits.step"
-              [value]="settings().roundLengthSeconds"
-              (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
-            />
-          </label>
-          <output>{{ settings().roundLengthSeconds }} s</output>
-          <fieldset>
-            <legend>Start position</legend>
-            @for (position of startPositions; track position) {
+        @if (settingsOpen()) {
+          <aside id="settings-drawer" data-settings-drawer aria-labelledby="settings-title">
+            <h2 id="settings-title">Settings</h2>
+            <p>Changes apply from the next Round.</p>
+            <fieldset>
+              <legend>Round settings</legend>
               <label>
+                Round length
                 <input
-                  type="radio"
-                  name="start-position"
-                  [checked]="settings().startPosition === position"
-                  (change)="setSettings({ startPosition: position })"
+                  #roundLength
+                  type="range"
+                  [min]="roundLengthLimits.min"
+                  [max]="roundLengthLimits.max"
+                  [step]="roundLengthLimits.step"
+                  [value]="settings().roundLengthSeconds"
+                  (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
                 />
-                {{ startPositionLabels[position] }}
               </label>
+              <output>{{ settings().roundLengthSeconds }} s</output>
+              <fieldset>
+                <legend>Start position</legend>
+                @for (position of startPositions; track position) {
+                  <label>
+                    <input
+                      type="radio"
+                      name="start-position"
+                      [checked]="settings().startPosition === position"
+                      (change)="setSettings({ startPosition: position })"
+                    />
+                    {{ startPositionLabels[position] }}
+                  </label>
+                }
+                <label>
+                  Offset
+                  <input
+                    #fixedOffset
+                    type="range"
+                    [min]="fixedOffsetLimits.min"
+                    [max]="fixedOffsetLimits.max"
+                    [step]="fixedOffsetLimits.step"
+                    [disabled]="settings().startPosition !== 'fixed'"
+                    [value]="settings().fixedOffsetSeconds"
+                    (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
+                  />
+                </label>
+                <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
+              </fieldset>
+            </fieldset>
+          </aside>
+        }
+
+        <!-- One main button per phase, kept in view and run by Space. -->
+        @if (mainAction(); as action) {
+          <footer data-main-action>
+            @if (action.hint) {
+              <p id="main-action-hint">{{ action.hint }}</p>
             }
-            <label>
-              Offset
-              <input
-                #fixedOffset
-                type="range"
-                [min]="fixedOffsetLimits.min"
-                [max]="fixedOffsetLimits.max"
-                [step]="fixedOffsetLimits.step"
-                [disabled]="settings().startPosition !== 'fixed'"
-                [value]="settings().fixedOffsetSeconds"
-                (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
-              />
-            </label>
-            <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
-          </fieldset>
-        </fieldset>
+            @if (action.warning) {
+              <p data-offline-warning role="status">{{ action.warning }}</p>
+            }
+            <button
+              type="button"
+              aria-keyshortcuts="Space"
+              [disabled]="action.disabled"
+              [attr.aria-describedby]="action.hint ? 'main-action-hint' : null"
+              (click)="action.run()"
+            >
+              {{ action.label }}
+            </button>
+            @if (action.error) {
+              <p role="alert">{{ action.error }}</p>
+            }
+          </footer>
+        }
       }
     }
   `,
   styles: `
+    :host {
+      display: block;
+    }
+
+    [data-main-action] {
+      position: sticky;
+      bottom: 0;
+      padding: 0.75rem 0;
+      background: Canvas;
+    }
+
+    [data-settings-drawer] {
+      position: fixed;
+      inset: 0 0 0 auto;
+      width: min(24rem, 100%);
+      overflow-y: auto;
+      padding: 1rem;
+      background: Canvas;
+      border-left: 1px solid currentColor;
+      z-index: 1;
+    }
+
     [data-guesses] [data-field] {
       border-bottom: 3px solid var(--field-color);
     }
@@ -514,6 +547,14 @@ export default class HostPage {
   });
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly startRoundError = signal<string | undefined>(undefined);
+  /**
+   * Whether the settings drawer is open: it opens on arriving in Setup, beside the Playlist picker,
+   * and closes on leaving it; otherwise it stays as the Host leaves it, and closes on Esc.
+   */
+  protected readonly settingsOpen = linkedSignal({
+    source: computed(() => this.snapshot()?.phase === 'setup'),
+    computation: (inSetup) => inSetup,
+  });
   /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
   protected readonly confirmingEnd = signal(false);
   /** Why the server refused *Final results*, shown beside the button. */
@@ -547,7 +588,73 @@ export default class HostPage {
     const snapshot = this.snapshot();
     return !!snapshot && isAfterRound(snapshot.phase) && snapshot.tracksLeft === 0;
   });
+  /** Whether every joined Player is offline: the Round may still start, with a warning. */
+  protected readonly everyoneOffline = computed(() => {
+    const players = this.snapshot()?.players ?? [];
+    return players.length > 0 && players.every(({ online }) => !online);
+  });
+  /** Whether the ⋯ menu or a confirm is open: Space then runs nothing, and Esc closes it. */
+  private readonly confirming = computed(
+    () =>
+      this.menuOpen() ||
+      this.confirmingEnd() ||
+      this.confirmingVoid() ||
+      this.confirmingRemoval() !== undefined,
+  );
+  /** The phase's main button: what the Host clicks, or presses Space for, to move the Session on. */
+  protected readonly mainAction = computed((): MainAction | null => {
+    const snapshot = this.snapshot();
+    switch (snapshot?.phase) {
+      case undefined:
+        return null;
+      case 'setup':
+        if (snapshot.signIn.status === 'signedOut') return null;
+        return {
+          label: 'Start Session',
+          disabled: !this.canStart(),
+          run: () => this.session.send({ type: 'startSession' }),
+        };
+      case 'joining':
+        if (snapshot.players.length === 0) {
+          return {
+            label: 'Start Round',
+            disabled: true,
+            hint: 'Waiting for a Player to join.',
+            run: () => undefined,
+          };
+        }
+        return this.startRoundAction();
+      case 'round':
+        return {
+          label: 'End Round early',
+          disabled: false,
+          run: () => this.session.send({ type: 'endRound' }),
+        };
+      case 'reveal':
+      case 'voided':
+        if (this.onlyResultsLeft()) {
+          return {
+            label: 'Final results',
+            disabled: this.showingResults(),
+            error: this.resultsError(),
+            run: () => void this.showResults(),
+          };
+        }
+        return this.startRoundAction();
+      case 'results':
+        return {
+          label: 'New Session',
+          disabled: false,
+          run: () => this.session.send({ type: 'newSession' }),
+        };
+    }
+  });
   private readonly audio = inject(HOST_AUDIO);
+  /**
+   * The volume of the track and the winner sound, from 0 to 100: full on a first visit, then as the
+   * Host last left it.
+   */
+  protected readonly volume = signal(storedVolume());
   private readonly winnerSound = inject(WINNER_SOUND);
 
   protected readonly listedPlaylists = computed(() => {
@@ -590,6 +697,13 @@ export default class HostPage {
   private playlistToRestore = loadHostPreferences().playlistId;
 
   constructor() {
+    // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
+    effect(() => {
+      const volume = this.volume() / 100;
+      this.audio.setVolume(volume);
+      this.winnerSound.setVolume(volume);
+    });
+
     // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
     let reportedRound = 0;
     // Which wait for a track is current: a voided Round's wait no longer is, since the Round after
@@ -654,6 +768,12 @@ export default class HostPage {
     if (link) this.session.send({ type: 'pickPlaylistLink', link });
   }
 
+  /** Sets the room's volume, from 0 to 100, and remembers it for the next visit. */
+  protected setVolume(volume: number): void {
+    this.volume.set(volume);
+    saveHostPreferences({ volume });
+  }
+
   /** Sends the settings with `changes` applied: they apply from the next Round. */
   protected setSettings(changes: Partial<RoundSettings>): void {
     const settings = { ...this.settings(), ...changes };
@@ -714,9 +834,35 @@ export default class HostPage {
     this.session.send({ type: 'backToSetup' });
   }
 
-  /** Esc closes the ⋯ menu and cancels a confirm. */
+  /**
+   * Space runs the main button, unless it is disabled, a confirm is open, or a text field or another
+   * control has focus and takes the key itself.
+   */
+  protected runMainAction(event: Event): void {
+    const action = this.mainAction();
+    if (!action || this.confirming() || takesSpace(event.target)) return;
+    event.preventDefault();
+    const held = event instanceof KeyboardEvent && event.repeat;
+    if (!action.disabled && !held) action.run();
+  }
+
+  /** *Start Round* once a Player has joined, warning when every Player is offline. */
+  private startRoundAction(): MainAction {
+    return {
+      label: 'Start Round',
+      disabled: false,
+      warning: this.everyoneOffline()
+        ? 'Every Player is offline: nobody will guess this Round.'
+        : null,
+      error: this.startRoundError(),
+      run: () => void this.startRound(),
+    };
+  }
+
+  /** Esc closes the ⋯ menu and the settings drawer, and cancels a confirm. */
   protected closeMenus(): void {
     this.menuOpen.set(false);
+    this.settingsOpen.set(false);
     this.confirmingEnd.set(false);
     this.confirmingVoid.set(false);
     this.confirmingRemoval.set(undefined);
@@ -778,6 +924,30 @@ export default class HostPage {
     this.showingResults.set(false);
     if (!ack.ok) this.resultsError.set(ack.error);
   }
+}
+
+/** A main button: its label, why it is unavailable, a warning, a refusal, and what it does. */
+interface MainAction {
+  label: string;
+  disabled: boolean;
+  hint?: string | null;
+  warning?: string | null;
+  error?: string;
+  run(): void;
+}
+
+/** Whether `target` is a control that handles Space itself: a field types it, a button clicks. */
+function takesSpace(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('input, textarea, select, button, a[href], [contenteditable]') !== null
+  );
+}
+
+/** The volume the Host last left, from 0 to 100, or full if none readable is stored. */
+function storedVolume(): number {
+  const { volume } = loadHostPreferences();
+  return typeof volume === 'number' && volume >= 0 && volume <= 100 ? volume : 100;
 }
 
 function percent(fraction: number): number {

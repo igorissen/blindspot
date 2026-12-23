@@ -671,6 +671,22 @@ describe('decide', () => {
       expect(refusal).toBe('noPlayers');
     });
 
+    it('starts a later Round while every Player is offline', () => {
+      const first = decide(ready(), { type: 'startRound' }, 3_000).state;
+      const revealed = decide(first, { type: 'endRound' }, 4_000).state;
+      const aliceOff = decide(
+        revealed,
+        { type: 'playerDisconnected', token: 'tok-1' },
+        5_000,
+      ).state;
+      const before = decide(aliceOff, { type: 'playerDisconnected', token: 'tok-2' }, 5_100).state;
+      const { state, refusal } = decide(before, { type: 'startRound' }, 6_000);
+
+      expect(refusal).toBeUndefined();
+      expect(state.phase).toBe('round');
+      expect(state.round?.number).toBe(2);
+    });
+
     /** The first Round started at 3 s, its track not playing yet. */
     const starting = (settings?: RoundSettings) =>
       decide(ready(settings), { type: 'startRound' }, 3_000).state;

@@ -3,11 +3,12 @@ import type { RoundSettings } from '@blindspot/shared';
 /**
  * What the Host Console remembers in its own `localStorage` (ADR 0004): the
  * last Playlist and Round settings, as Host preferences rather than Session
- * data, so they survive a server restart.
+ * data, so they survive a server restart, and the volume, from 0 to 100.
  */
 export interface HostPreferences {
   playlistId?: string;
   settings?: RoundSettings;
+  volume?: number;
 }
 
 const KEY = 'blindspot.host';
