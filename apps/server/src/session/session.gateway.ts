@@ -320,12 +320,15 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   /**
-   * Lets go of every token the Player Controllers hold: the Session no longer knows them, so each
-   * Controller stays connected with no Player, free to join again. Each socket's disconnect then
-   * reports nothing, since it holds no token.
+   * Lets go of every token the Player Controllers hold and tells each Controller that held one its
+   * Session ended: the Session no longer knows them, so each Controller stays connected with no
+   * Player, free to join again. Each socket's disconnect then reports nothing, since it holds no token.
    */
   private revokePlayerTokens(): void {
-    for (const socket of this.playSockets.keys()) this.playSockets.set(socket, undefined);
+    for (const [socket, token] of this.playSockets) {
+      if (token) socket.emit(PLAYER_TOKEN_REJECTED_EVENT);
+      this.playSockets.set(socket, undefined);
+    }
     this.tokenSockets.clear();
   }
 

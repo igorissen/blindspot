@@ -29,7 +29,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * who joined during a Round is told they play from the next one. At the Results it shows the
  * Player's final rank. A voided Round shows it was skipped and scored nothing. A Player the Host
  * removes is told so, then offered the join screen again. A Player whose stored token the server no
- * longer knows, after a restart or a New Session, is told the game ended and offered the join screen.
+ * longer knows, after a restart or a New Session, is told their Session ended and offered the join screen.
  */
 @Component({
   selector: 'bs-play-page',
@@ -39,7 +39,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     <p data-phase>{{ phase() }}</p>
 
     @if (snapshot(); as snapshot) {
-      @if (gameEnded() && !snapshot.you && !removed()) {
+      @if (sessionEnded() && !removed()) {
         <p role="alert">This game has ended. Join the new one.</p>
       }
       @if (removed()) {
@@ -257,10 +257,10 @@ export default class PlayPage {
    */
   protected readonly removed = signal(false);
   /**
-   * Whether the server rejected the stored token, so the game this phone joined has ended: it says
+   * Whether the server rejected the stored token, so the Session this phone joined has ended: it says
    * so until the Player joins the new one.
    */
-  protected readonly gameEnded = signal(false);
+  protected readonly sessionEnded = signal(false);
 
   constructor() {
     this.session.onPlayerRemoved(() => {
@@ -269,7 +269,7 @@ export default class PlayPage {
     });
     this.session.onPlayerTokenRejected(() => {
       localStorage.removeItem(PLAYER_TOKEN_KEY);
-      this.gameEnded.set(true);
+      this.sessionEnded.set(true);
     });
 
     // Keep the token in localStorage as soon as the server issues one, so a
@@ -278,7 +278,7 @@ export default class PlayPage {
       const you = this.snapshot()?.you;
       if (!you) return;
       localStorage.setItem(PLAYER_TOKEN_KEY, you.token);
-      this.gameEnded.set(false);
+      this.sessionEnded.set(false);
     });
   }
 

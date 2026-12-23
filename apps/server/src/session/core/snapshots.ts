@@ -121,10 +121,10 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
 
 /** The Player list the Host Console sees: Nicknames, online dots and points, never tokens. */
 function playerSummaries({ players, roundScores }: SessionState): PlayerSummary[] {
-  return players.map(({ token, nickname, offlineSince }) => ({
-    nickname,
-    online: offlineSince === null,
-    points: sessionPoints(roundScores, token),
+  return players.map((player) => ({
+    nickname: player.nickname,
+    online: isOnline(player),
+    points: sessionPoints(roundScores, player.token),
   }));
 }
 
@@ -160,11 +160,16 @@ function tookPart({ roundScores }: SessionState, token: PlayerToken): boolean {
 
 /** The Player list the Board sees: Nicknames, neon colors and whether each is online, never tokens. */
 function boardPlayerCards(players: Player[]): BoardPlayerCard[] {
-  return players.map(({ nickname, color, offlineSince }) => ({
-    nickname,
-    color,
-    online: offlineSince === null,
+  return players.map((player) => ({
+    nickname: player.nickname,
+    color: player.color,
+    online: isOnline(player),
   }));
+}
+
+/** Whether a Player's phone is connected: a display shows them offline otherwise. */
+function isOnline({ offlineSince }: Player): boolean {
+  return offlineSince === null;
 }
 
 /** The Player a Controller belongs to, or `null` when the token is unknown (a stale Session). */
@@ -220,11 +225,11 @@ function judgedGuesses({ roundScores }: SessionState, round: Round, player: Play
  */
 function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
   if (phase !== 'round' || !round) return null;
-  return takingPart(round, players).map(({ token, nickname, color, offlineSince }) => ({
-    nickname,
-    color,
-    online: offlineSince === null,
-    marks: byField((field) => raceMark(round, token, field)),
+  return takingPart(round, players).map((player) => ({
+    nickname: player.nickname,
+    color: player.color,
+    online: isOnline(player),
+    marks: byField((field) => raceMark(round, player.token, field)),
   }));
 }
 

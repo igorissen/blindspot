@@ -12,7 +12,12 @@ export class FakeSessionSocket implements SessionSocket {
   private readonly listeners = new Map<string, ((payload: never) => void)[]>();
   private readonly acks: CommandAck[] = [];
 
-  constructor(readonly auth: DisplayAuth) {}
+  constructor(private readonly readAuth: () => DisplayAuth) {}
+
+  /** The auth the socket would send if it connected now, as the real one reads it on each reconnect. */
+  get auth(): DisplayAuth {
+    return this.readAuth();
+  }
 
   on(event: string, listener: (payload: never) => void): void {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);

@@ -432,7 +432,8 @@ export const DISPLAY_CLOSED_EVENT = 'displayClosed';
 export const PLAYER_REMOVED_EVENT = 'playerRemoved';
 /**
  * Sent to a Player Controller that connects with a token the Session doesn't know, which no Host
- * removed: the server restarted or a New Session began since. The phone says the game ended and
+ * removed: the server restarted or a New Session began since. A New Session also sends it to each
+ * Controller connected under an old token. The phone says the Session ended and
  * offers the join screen.
  */
 export const PLAYER_TOKEN_REJECTED_EVENT = 'playerTokenRejected';

@@ -12,7 +12,7 @@ async function join(phone: Page, nickname: string): Promise<void> {
   await expect(phone.getByText(`Joined as ${nickname}`)).toBeVisible();
 }
 
-test('A Player reloads mid-Round on an iPhone, goes offline, and comes back after the game ended', async ({
+test('A Player reloads mid-Round on an iPhone, goes offline, and comes back after the Session ended', async ({
   page: host,
   context,
   openPhone,
@@ -66,7 +66,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
     'Someone Else',
   );
 
-  // The game ends and a New Session begins: her old token is no longer known. The New Session stays
+  // The Session ends and a New Session begins: her old token is no longer known. The New Session stays
   // in Setup, as every scenario leaves the one server it shares with the next.
   await host.getByRole('button', { name: 'More' }).click();
   await host.getByRole('menuitem', { name: 'End Session' }).click();

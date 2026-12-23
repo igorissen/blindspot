@@ -606,7 +606,7 @@ describe('the Session gateway', () => {
       expect(reconnected.snapshots[0].you).toEqual({ nickname: 'Alice', token });
     });
 
-    it('tells a Controller with a stale token the game ended, and gives it no Player: the Session restarted', async () => {
+    it('tells a Controller with a stale token its Session ended, and gives it no Player: the Session restarted', async () => {
       await startJoining();
       const phone = io(server.baseUrl, {
         auth: { display: 'play', playerToken: 'stale-token-from-an-old-session' },
@@ -1133,6 +1133,17 @@ describe('the Session gateway', () => {
             text: 'x',
           }),
         ).toEqual({ ok: false, error: 'Join the Session before you guess.' });
+      });
+
+      it('tells each connected Controller of the old Session that its Session ended', async () => {
+        const { host, player } = await results();
+        const told = new Promise((resolve) =>
+          player.socket.on(PLAYER_TOKEN_REJECTED_EVENT, resolve),
+        );
+
+        await send(host, { type: 'newSession' });
+
+        await told;
       });
 
       it('lets a Controller of the old Session join the new one', async () => {

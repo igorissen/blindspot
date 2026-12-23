@@ -31,7 +31,11 @@ export interface SessionSocket {
   disconnect(): void;
 }
 
-export type SessionSocketFactory = (auth: DisplayAuth) => SessionSocket;
+/**
+ * Opens a connection that reads its auth from `auth` each time it connects, so a Player Controller
+ * that reconnects after a phone lock or a server restart sends the token it holds by then.
+ */
+export type SessionSocketFactory = (auth: () => DisplayAuth) => SessionSocket;
 
 /** Opens the Socket.IO connection to the server that served the page. Specs swap in a fake. */
 export const SESSION_SOCKET_FACTORY = new InjectionToken<SessionSocketFactory>(
@@ -39,7 +43,7 @@ export const SESSION_SOCKET_FACTORY = new InjectionToken<SessionSocketFactory>(
   {
     providedIn: 'root',
     factory: () => (auth) => {
-      const socket = io({ auth });
+      const socket = io({ auth: (send) => send(auth()) });
       const sessionSocket: SessionSocket = {
         on: (event, listener) => {
           socket.on(event, listener as (...args: unknown[]) => void);
@@ -69,7 +73,7 @@ export interface SessionConnection<D extends Display> {
   onPlayerRemoved(listener: () => void): void;
   /**
    * Calls `listener` when the server no longer knows the token this Player Controller reconnected
-   * with: the game it joined has ended, by a server restart or a New Session.
+   * with: the Session it joined has ended, by a server restart or a New Session.
    */
   onPlayerTokenRejected(listener: () => void): void;
 }
@@ -88,7 +92,7 @@ function authFor(display: Display): DisplayAuth {
 
 /** Connects the calling page to the Session as `display`. The connection closes with the page. */
 export function injectSession<D extends Display>(display: D): SessionConnection<D> {
-  const socket = inject(SESSION_SOCKET_FACTORY)(authFor(display));
+  const socket = inject(SESSION_SOCKET_FACTORY)(() => authFor(display));
   const snapshot = signal<SnapshotFor[D] | undefined>(undefined);
   const closed = signal<string | undefined>(undefined);
   socket.on(SNAPSHOT_EVENT, (next: SnapshotFor[D]) => snapshot.set(next));

@@ -138,6 +138,21 @@ describe('the Player Controller', () => {
     expect(page().querySelector('input[name="nickname"]')).toBeNull();
   });
 
+  it('reconnects with the playerToken issued since the page opened: a phone lock costs no reload', async () => {
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    await fixture.whenStable();
+
+    expect(socket.auth.playerToken).toBe('tok-123');
+  });
+
+  it('reconnects with no playerToken once the server rejected it', () => {
+    localStorage.setItem(PLAYER_TOKEN_KEY, 'tok-from-an-old-session');
+    open();
+    socket.emit(PLAYER_TOKEN_REJECTED_EVENT, undefined);
+
+    expect(socket.auth.playerToken).toBeUndefined();
+  });
+
   it('reconnects with the stored playerToken', () => {
     localStorage.setItem(PLAYER_TOKEN_KEY, 'tok-123');
     open();
@@ -574,7 +589,7 @@ describe('the Player Controller', () => {
       socket.emit(PLAYER_TOKEN_REJECTED_EVENT, undefined);
     });
 
-    it('says the game ended, forgets the token and offers the join screen', () => {
+    it('says the Session ended, forgets the token and offers the join screen', () => {
       receive(JOINING);
 
       expect(alert()).toBe('This game has ended. Join the new one.');
@@ -582,14 +597,14 @@ describe('the Player Controller', () => {
       expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
     });
 
-    it('says the game ended even while the new one is not open yet', () => {
+    it('says the Session ended even while the new one is not open yet', () => {
       receive(SETUP);
 
       expect(alert()).toBe('This game has ended. Join the new one.');
       expect(text()).toContain('not open yet');
     });
 
-    it('stops saying so once the Player joins the new game', () => {
+    it('stops saying so once the Player joins the new Session', () => {
       receive(JOINING);
       receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
 
