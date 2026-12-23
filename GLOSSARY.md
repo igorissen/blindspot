@@ -54,6 +54,10 @@ _Avoid_: Turn, question, song
 What a **Player** submits for one field of a **Round**, either the track's title or its artist. It is locked once submitted, and a Player may pass instead. It is judged only at the **Reveal**.
 _Avoid_: Answer, response, attempt
 
+**Judgement**:
+How a **Guess** is marked at the **Reveal**: right when it matches the track's title, or any one credited artist, as plain strings after **Guess** normalization with a few typos allowed; wrong otherwise; passed when the **Player** passed the field or made no Guess in it. No display shows one before the Reveal.
+_Avoid_: Verdict, result, grade
+
 **Draft**:
 What a **Player** has typed in one field of a **Round** and not sent yet, kept on the server as they type. When the Round ends, the last Draft of each field the Player has neither sent nor passed is auto-submitted as their **Guess**, timed at the Round's end; an empty Draft submits nothing.
 _Avoid_: Pending answer, autosave
