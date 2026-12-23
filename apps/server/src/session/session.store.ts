@@ -8,6 +8,7 @@ import {
   isPlayer,
   type SessionCommand,
   type SessionState,
+  wasRemoved,
 } from './core/session.js';
 import { snapshotFor } from './core/snapshots.js';
 
@@ -44,5 +45,10 @@ export class SessionStore {
   /** Whether a Player with this token exists in the Session: a reconnect is accepted only then. */
   hasPlayer(token: PlayerToken): boolean {
     return isPlayer(this.state.players, token);
+  }
+
+  /** Whether the Host removed the Player with this token from the Session. */
+  wasRemoved(token: PlayerToken): boolean {
+    return wasRemoved(this.state, token);
   }
 }

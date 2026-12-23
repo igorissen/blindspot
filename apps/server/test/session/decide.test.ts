@@ -12,6 +12,7 @@ import {
   initialSession,
   type SessionCommand,
   type SessionState,
+  wasRemoved,
 } from '../../src/session/core/session.js';
 import { type SnapshotContext, snapshotFor } from '../../src/session/core/snapshots.js';
 import type { LoadedPlaylist, PlaylistItem, Track } from '../../src/music/music-source.js';
@@ -3020,6 +3021,22 @@ describe('decide', () => {
         { nickname: 'Bob', online: true, points: 0 },
         { nickname: 'Alice', online: true, points: 0 },
       ]);
+    });
+
+    it('remembers the removed token until a New Session, so a phone offline then is told later', () => {
+      const removed = decide(joining(), remove('Alice'), 3_000).state;
+
+      expect(wasRemoved(removed, 'tok-1')).toBe(true);
+      expect(wasRemoved(removed, 'tok-2')).toBe(false);
+      const results = after(
+        removed,
+        [4_000, { type: 'startRound' }],
+        [4_400, { type: 'trackPlaying', round: 1 }],
+        [5_000, { type: 'endSession' }],
+        [6_000, { type: 'showResults' }],
+      );
+      expect(wasRemoved(results, 'tok-1')).toBe(true);
+      expect(wasRemoved(decide(results, { type: 'newSession' }, 7_000).state, 'tok-1')).toBe(false);
     });
 
     it('ignores a Nickname no Player holds', () => {

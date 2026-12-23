@@ -19,6 +19,14 @@ export const DISPLAY_NAMES: Record<Display, string> = {
  */
 export type Phase = 'setup' | 'joining' | 'round' | 'reveal' | 'voided' | 'results';
 
+/**
+ * Whether a Round has just ended and the Session waits for the Host: at its Reveal, or once it was
+ * voided. From there the Host starts the next Round, or shows the Results once none is left.
+ */
+export function isAfterRound(phase: Phase): boolean {
+  return phase === 'reveal' || phase === 'voided';
+}
+
 /** What a display sends in the Socket.IO handshake `auth` to say which display it is. */
 export type DisplayAuth = InferOutput<typeof DisplayAuthSchema>;
 

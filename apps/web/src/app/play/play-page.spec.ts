@@ -468,6 +468,12 @@ describe('the Player Controller', () => {
       expect(page().querySelector('[data-countdown]')).toBeNull();
     });
 
+    it('says nothing of a voided Round to a Player who took no part in it', () => {
+      receive({ ...ROUND, phase: 'voided', yourGuesses: null });
+
+      expect(page().querySelector('[data-voided]')).toBeNull();
+    });
+
     it('shows no score before the Reveal', () => {
       receive(ROUND);
 

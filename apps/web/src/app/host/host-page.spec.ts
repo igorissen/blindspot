@@ -26,7 +26,8 @@ class RecordingWinnerSound implements WinnerSound {
 class RecordingHostAudio implements HostAudio {
   unlocks = 0;
   readonly waited: number[] = [];
-  private readonly playing = new Map<number, { resolve: () => void; reject: () => void }>();
+  /** The waits not settled yet, oldest first: a Round after a voided one waits on the same number. */
+  private readonly pending: { round: number; resolve: () => void; reject: () => void }[] = [];
 
   unlock(): void {
     this.unlocks++;
@@ -34,17 +35,22 @@ class RecordingHostAudio implements HostAudio {
 
   whenPlaying(round: number): Promise<void> {
     this.waited.push(round);
-    return new Promise((resolve, reject) => this.playing.set(round, { resolve, reject }));
+    return new Promise((resolve, reject) => this.pending.push({ round, resolve, reject }));
   }
 
-  /** Plays the track of `round`, as the audio would once Spotify starts it. */
+  /** Plays the track of `round`, as the audio would once Spotify starts it: the oldest wait for it settles. */
   startPlaying(round: number): void {
-    this.playing.get(round)?.resolve();
+    this.settle(round)?.resolve();
   }
 
   /** Fails to play the track of `round`. */
   failPlaying(round: number): void {
-    this.playing.get(round)?.reject();
+    this.settle(round)?.reject();
+  }
+
+  private settle(round: number) {
+    const index = this.pending.findIndex((wait) => wait.round === round);
+    return index === -1 ? undefined : this.pending.splice(index, 1)[0];
   }
 }
 
@@ -579,6 +585,22 @@ describe('the Host Console', () => {
 
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
           { type: 'trackPlaying', round: 1 },
+          { type: 'trackPlaying', round: 1 },
+        ]);
+      });
+
+      it('drops the voided Round’s wait for its track, so only the next Round’s playing counts', async () => {
+        receive(STARTING);
+        receive(VOIDED);
+        receive(STARTING);
+
+        audio.startPlaying(1);
+        await flush();
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([]);
+
+        audio.startPlaying(1);
+        await flush();
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
           { type: 'trackPlaying', round: 1 },
         ]);
       });

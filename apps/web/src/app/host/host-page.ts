@@ -6,6 +6,7 @@ import {
   GUESS_FIELDS,
   type GuessField,
   type HostSnapshot,
+  isAfterRound,
   type Judgement,
   MAX_PLAYLIST_LINK_LENGTH,
   type PlaylistPick,
@@ -544,8 +545,7 @@ export default class HostPage {
    */
   protected readonly onlyResultsLeft = computed(() => {
     const snapshot = this.snapshot();
-    const betweenRounds = snapshot?.phase === 'reveal' || snapshot?.phase === 'voided';
-    return betweenRounds && snapshot.tracksLeft === 0;
+    return !!snapshot && isAfterRound(snapshot.phase) && snapshot.tracksLeft === 0;
   });
   private readonly audio = inject(HOST_AUDIO);
   private readonly winnerSound = inject(WINNER_SOUND);
@@ -592,19 +592,29 @@ export default class HostPage {
   constructor() {
     // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
     let reportedRound = 0;
+    // Which wait for a track is current: a voided Round's wait no longer is, since the Round after
+    // it takes its number and must report only its own track playing.
+    let currentWait = 0;
     effect(() => {
       const snapshot = this.snapshot();
       const round = snapshot?.round;
-      // The Round after a voided one takes its number, so it is reported again.
-      if (snapshot?.phase === 'voided' && round) reportedRound = round.number - 1;
+      if (snapshot?.phase === 'voided' && round) {
+        reportedRound = round.number - 1;
+        currentWait++;
+      }
       if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
       if (round.number <= reportedRound) return;
       const { number } = round;
       reportedRound = number;
+      const wait = ++currentWait;
       this.audio.whenPlaying(number).then(
-        () => this.session.send({ type: 'trackPlaying', round: number }),
+        () => {
+          if (wait === currentWait) this.session.send({ type: 'trackPlaying', round: number });
+        },
         // Wait again on the next snapshot: skipping a track that never plays comes with #55.
-        () => (reportedRound = number - 1),
+        () => {
+          if (wait === currentWait) reportedRound = number - 1;
+        },
       );
     });
 
@@ -613,8 +623,7 @@ export default class HostPage {
     let lastPhase: HostSnapshot['phase'] | undefined;
     effect(() => {
       const phase = this.snapshot()?.phase;
-      const fromLastRound = lastPhase === 'reveal' || lastPhase === 'voided';
-      if (fromLastRound && phase === 'results') this.winnerSound.play();
+      if (lastPhase && isAfterRound(lastPhase) && phase === 'results') this.winnerSound.play();
       lastPhase = phase;
     });
 

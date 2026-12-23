@@ -6,7 +6,7 @@ import {
   type GuessCommand,
   type GuessField,
   GUESS_FIELDS,
-  MAX_PLAYERS,
+  isAfterRound,
   NICKNAME_LIMITS,
   normalize,
   type Phase,
@@ -70,6 +70,11 @@ export interface SessionState {
   seed: number;
   /** The Players who joined, in join order. */
   players: Player[];
+  /**
+   * The tokens of the Players the Host removed from this Session, so a Player Controller that was
+   * offline then is told when it comes back with one.
+   */
+  removedTokens: PlayerToken[];
   /** The Round playing or last revealed, `null` before the first Round. */
   round: Round | null;
   /**
@@ -252,6 +257,7 @@ export function initialSession(seed: number): SessionState {
     settings: DEFAULT_ROUND_SETTINGS,
     seed,
     players: [],
+    removedTokens: [],
     round: null,
     roundScores: [],
   };
@@ -440,7 +446,7 @@ export function nextTrack(state: SessionState): Track | null {
  * Reveal, or after a voided Round.
  */
 export function isBetweenRounds({ phase }: SessionState): boolean {
-  return phase === 'joining' || phase === 'reveal' || phase === 'voided';
+  return phase === 'joining' || isAfterRound(phase);
 }
 
 /**
@@ -506,9 +512,7 @@ function voidRound(state: SessionState): Decision {
  * Host ended it, so the Host gets one last look, and one last chance to overrule.
  */
 function endSession(state: SessionState, now: number): Decision {
-  if (state.phase !== 'round' && state.phase !== 'reveal' && state.phase !== 'voided') {
-    return { state, effects: [] };
-  }
+  if (state.phase !== 'round' && !isAfterRound(state.phase)) return { state, effects: [] };
   const ended = { ...state, nextTrackIndex: state.tracks.length };
   return state.phase === 'round' ? endRound(ended, now) : { state: ended, effects: [BROADCAST] };
 }
@@ -519,8 +523,7 @@ function endSession(state: SessionState, now: number): Decision {
  * before the final Standings.
  */
 function showResults(state: SessionState): Decision {
-  if (state.phase !== 'reveal' && state.phase !== 'voided') return { state, effects: [] };
-  if (tracksLeft(state) > 0) return { state, effects: [] };
+  if (!isAfterRound(state.phase) || tracksLeft(state) > 0) return { state, effects: [] };
   return { state: { ...state, phase: 'results' }, effects: [BROADCAST] };
 }
 
@@ -624,7 +627,9 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   if (nickname.length < NICKNAME_LIMITS.min || nickname.length > NICKNAME_LIMITS.max) {
     return refuse(state, 'invalid');
   }
-  if (state.players.length >= MAX_PLAYERS) return refuse(state, 'full');
+  // One neon color per slot, so with none free the Session is full; a removed Player frees theirs.
+  const color = PLAYER_COLORS.find((free) => state.players.every((other) => other.color !== free));
+  if (!color) return refuse(state, 'full');
   const normalizedNickname = normalize(nickname);
   if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
     return refuse(state, 'taken');
@@ -633,8 +638,7 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     token,
     nickname,
     normalizedNickname,
-    // A slot is free, so a color is: a removed Player frees theirs.
-    color: PLAYER_COLORS.find((color) => state.players.every((other) => other.color !== color))!,
+    color,
     offlineSince: null,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
@@ -643,9 +647,9 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
 /**
  * Removes the Player with `nickname`, once the Host confirmed, in any phase: a duplicate or a
  * prank. Their token is revoked, and their slot, color and Nickname are free again, so joining
- * again makes them a new Player with no points. During a Round their Guesses and Drafts go, and the
+ * again makes them a new Player with no Points. During a Round their Guesses and Drafts go, and the
  * Round ends if everyone else it waits for has finished. A revealed Round keeps them, so an
- * overrule rescores it with the speed bonuses as they were won; no display lists them any more.
+ * overrule rescores it with the Speed Bonuses as they were won; no display lists them any more.
  */
 function removePlayer(state: SessionState, nickname: string, now: number): Decision {
   const removed = state.players.find((player) => player.nickname === nickname);
@@ -654,7 +658,8 @@ function removePlayer(state: SessionState, nickname: string, now: number): Decis
   const players = state.players.filter((player) => player !== removed);
   const round =
     state.phase === 'round' && state.round ? withoutPlayer(state.round, token) : state.round;
-  const decision = endIfEveryoneFinished({ ...state, players, round }, now);
+  const removedTokens = [...state.removedTokens, token];
+  const decision = endIfEveryoneFinished({ ...state, players, removedTokens, round }, now);
   const revoke: Effect = { type: 'revokePlayerToken', token };
   return { ...decision, effects: [revoke, ...decision.effects] };
 }
@@ -766,6 +771,11 @@ function isLocked(round: Round, token: PlayerToken, field: GuessField): boolean 
 /** Whether the Host overruled the Guess the Player behind `token` made for `field` in `round`. */
 export function isHostCall(round: Round, token: PlayerToken, field: GuessField): boolean {
   return round.hostCalls.some((call) => call.token === token && call.field === field);
+}
+
+/** Whether `token` belonged to a Player the Host removed from this Session. */
+export function wasRemoved({ removedTokens }: SessionState, token: PlayerToken): boolean {
+  return removedTokens.includes(token);
 }
 
 /** Whether `token` belongs to a Player of the Session. */

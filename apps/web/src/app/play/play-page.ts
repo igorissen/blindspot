@@ -76,7 +76,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             <span data-countdown>{{ countdown() }}</span> s left
           </p>
         }
-        @if (snapshot.you && snapshot.phase === 'voided') {
+        <!-- Only a Player who took part in the voided Round has Guesses of their own in it. -->
+        @if (snapshot.phase === 'voided' && snapshot.yourGuesses) {
           <p data-voided>Skipped, no points</p>
         }
         @if (joinedMidRound()) {
