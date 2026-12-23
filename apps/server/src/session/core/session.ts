@@ -485,8 +485,8 @@ function refuse(state: SessionState, refusal: Refusal): Decision {
 }
 
 /**
- * Marks the Player behind `token` online or offline. An unknown token changes nothing. A Player
- * going offline is no longer waited for, so the Round ends if everyone else has finished.
+ * Marks the Player behind `token` online or offline. An unknown token changes nothing. Who is
+ * connected decides who the Round waits for, so it ends if everyone connected has now finished.
  */
 function setOnline(
   state: SessionState,
@@ -498,6 +498,5 @@ function setOnline(
   const players = state.players.map((player) =>
     player.token === token ? { ...player, online } : player,
   );
-  const next = { ...state, players };
-  return online ? { state: next, effects: [BROADCAST] } : endIfEveryoneFinished(next, now);
+  return endIfEveryoneFinished({ ...state, players }, now);
 }

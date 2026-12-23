@@ -906,6 +906,21 @@ describe('decide', () => {
         expect(state.phase).toBe('round');
       });
 
+      it('ends the Round when a Player who finished reconnects and no one else connected is still guessing', () => {
+        const nobodyOnline = after(
+          playing(),
+          passGuess('tok-1', 'title'),
+          passGuess('tok-1', 'artist'),
+          { type: 'playerDisconnected', token: 'tok-1' },
+          { type: 'playerDisconnected', token: 'tok-2' },
+        );
+        expect(nobodyOnline.phase).toBe('round');
+
+        const { state } = decide(nobodyOnline, { type: 'playerConnected', token: 'tok-1' }, 6_000);
+
+        expect(state.phase).toBe('reveal');
+      });
+
       it('keeps the Round playing while a connected Player still has a field open', () => {
         const state = after(
           playing(),
