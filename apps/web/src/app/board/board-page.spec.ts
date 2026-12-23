@@ -248,6 +248,42 @@ describe('the Board', () => {
       expect(countdown()).toBeUndefined();
     });
 
+    it('shows a small QR code of the join URL at the Reveal, so a late Player can join between Rounds', async () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+      });
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
+      });
+      expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
+    });
+
+    it('tags a Player who has played no Round yet New in the standings', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        standings: [
+          { nickname: 'Alice', color: '#FF2E93', points: 3, rank: 1, isNew: false },
+          { nickname: 'Cleo', color: '#FFD23F', points: 0, rank: 2, isNew: true },
+        ],
+      });
+
+      expect(
+        [...page().querySelectorAll('[data-standings] li')].map((line) => [
+          line.querySelector('.nickname')?.textContent?.trim(),
+          line.querySelector('[data-new]')?.textContent?.trim(),
+        ]),
+      ).toEqual([
+        ['Alice', undefined],
+        ['Cleo', 'New'],
+      ]);
+    });
+
     it('lists every Player’s Guesses at the Reveal, each marked right, wrong or passed, in their neon color, Title in pink and Artist in cyan', () => {
       emit(SNAPSHOT_EVENT, {
         ...ROUND,
@@ -270,8 +306,8 @@ describe('the Board', () => {
           },
         ],
         standings: [
-          { nickname: 'Bob Marley', color: '#1FE5FF', points: 3, rank: 1 },
-          { nickname: 'Alice', color: '#FF2E93', points: 0, rank: 2 },
+          { nickname: 'Bob Marley', color: '#1FE5FF', points: 3, rank: 1, isNew: false },
+          { nickname: 'Alice', color: '#FF2E93', points: 0, rank: 2, isNew: false },
         ],
       });
 

@@ -24,7 +24,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * dance-party canvas (#13): a Title field above an Artist field, each with its
  * own Send and Pass, locked once either is used. What the Player types goes to the server as a
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
- * track, the Player's own points, grade and rank, and every Player's Guesses and points.
+ * track, the Player's own points, grade and rank, and every Player's Guesses and points. A Player
+ * who joined during a Round is told they play from the next one.
  */
 @Component({
   selector: 'bs-play-page',
@@ -66,6 +67,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
           <p>
             <span data-countdown>{{ countdown() }}</span> s left
           </p>
+        }
+        @if (snapshot.you && snapshot.phase === 'round' && !snapshot.yourGuesses) {
+          <p data-joined-mid-round>You joined during this Round: you play from the next one.</p>
         }
         @if (guessing(); as guesses) {
           @for (field of guessFields; track field) {
