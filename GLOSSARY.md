@@ -33,7 +33,7 @@ The display on a **Player**'s own phone, used to join a **Session** and submit *
 _Avoid_: Client, remote, buzzer
 
 **Join URL**:
-The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. It works at any time after the **Host** starts the **Session**, but the **Board** shows it as a QR code and as text only between **Rounds**: large before the first **Round**, small at each **Reveal**.
+The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. It works from when the **Host** starts the **Session** until its **Results**, but the **Board** shows it as a QR code and as text only between **Rounds**: large before the first **Round**, small at each **Reveal**.
 _Avoid_: Invite link, lobby link
 
 ### Play
@@ -83,5 +83,9 @@ The display-only word a **Player**'s **Points** in one **Round** earn: Perfect f
 _Avoid_: Rating, judgement, verdict
 
 **Standings**:
-Every **Player** ranked by their **Points** in the **Session** so far, most first. **Players** with as many **Points** share a rank.
+Every **Player** ranked by their **Points** in the **Session** so far, most first. **Players** with as many **Points** share a rank, except at the **Results**.
 _Avoid_: Leaderboard, scoreboard, ranking
+
+**Results**:
+The end of a **Session**, reached only from a **Reveal** with no **Round** left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the position. The **Board** shows the first three positions as a podium, and the **Host Console** plays the winner sound.
+_Avoid_: Final scores, game over, leaderboard
