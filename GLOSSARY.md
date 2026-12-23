@@ -55,8 +55,12 @@ What a **Player** submits for one field of a **Round**, either the track's title
 _Avoid_: Answer, response, attempt
 
 **Judgement**:
-How a **Guess** is marked at the **Reveal**: right when it matches the track's title, or any one credited artist, as plain strings after **Guess** normalization with a few typos allowed; wrong otherwise; passed when the **Player** passed the field or made no Guess in it. No display shows one before the Reveal.
+How a **Guess** is marked at the **Reveal**: right when it matches the track's title, or any one credited artist, as plain strings after **Guess** normalization with a few typos allowed; wrong otherwise; passed when the **Player** passed the field or made no Guess in it. No display shows one before the Reveal. The **Host** may overrule it with a **Host Call**.
 _Avoid_: Verdict, result, grade
+
+**Host Call**:
+A **Judgement** the **Host** overruled on the current **Reveal** by tapping the **Guess**, flipping it between right and wrong; tapping it again puts it back. A passed Guess can't be overruled, and a Reveal is locked once the next **Round** starts or the **Results** show. The Round's **Points**, **Speed Bonuses** and **Grades**, and so the **Standings**, are recalculated, and every display tags the Guess "Host call".
+_Avoid_: Override, correction, manual judgement
 
 **Draft**:
 What a **Player** has typed in one field of a **Round** and not sent yet, kept on the server as they type. When the Round ends, the last Draft of each field the Player has neither sent nor passed is auto-submitted as their **Guess**, timed at the Round's end; an empty Draft submits nothing.
