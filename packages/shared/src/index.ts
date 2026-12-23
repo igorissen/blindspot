@@ -151,18 +151,13 @@ export type PlayerJudgements = Record<GuessField, Judgement>;
  */
 export type Grade = 'perfect' | 'great' | 'good' | 'missed';
 
-/** The speed bonus for the first and second right Guess of each field; an auto-submitted Guess earns none. */
-export const SPEED_BONUSES = [2, 1] as const;
-
 /**
  * What a Player scored in a Round at its Reveal (#43): 1 point per right field, plus the speed
- * bonus each field earned them.
+ * bonus each field earned them, and the grade those points earn.
  */
 export interface RoundScore {
   /** Every point of the Round, speed bonuses included. */
   points: number;
-  /** The speed bonus each field earned: 2, 1 or 0. */
-  bonuses: Record<GuessField, number>;
   grade: Grade;
 }
 

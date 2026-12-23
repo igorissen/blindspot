@@ -243,8 +243,8 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                       }
                     </td>
                   }
-                  @if (player.score; as score) {
-                    <td data-points>{{ pointsWon(score.points) }}</td>
+                  @if (snapshot.phase === 'reveal') {
+                    <td data-points>{{ player.score ? pointsWon(player.score.points) : '' }}</td>
                   }
                 </tr>
               }

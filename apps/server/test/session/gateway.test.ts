@@ -915,13 +915,13 @@ describe('the Session gateway', () => {
             nickname: 'Alice',
             guesses: { title: { status: 'sent', text: 'Secret Song' }, artist: null },
             judgements: { title: 'right', artist: 'passed' },
-            score: { points: 3, bonuses: { title: 2, artist: 0 }, grade: 'great' },
+            score: { points: 3, grade: 'great' },
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: { status: 'passed' } },
             judgements: { title: 'passed', artist: 'passed' },
-            score: { points: 0, bonuses: { title: 0, artist: 0 }, grade: 'missed' },
+            score: { points: 0, grade: 'missed' },
           },
         ];
         for (const phone of [alice, bob]) {

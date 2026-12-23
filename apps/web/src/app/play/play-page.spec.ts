@@ -343,13 +343,13 @@ describe('the Player Controller', () => {
               nickname: 'Alice',
               guesses: { title: { status: 'sent', text: 'Midnight' }, artist: null },
               judgements: { title: 'wrong', artist: 'passed' },
-              score: { points: 0, bonuses: { title: 0, artist: 0 }, grade: 'missed' },
+              score: { points: 0, grade: 'missed' },
             },
             {
               nickname: 'Bob',
               guesses: { title: { status: 'passed' }, artist: { status: 'sent', text: 'Luna' } },
               judgements: { title: 'passed', artist: 'right' },
-              score: { points: 3, bonuses: { title: 0, artist: 2 }, grade: 'great' },
+              score: { points: 3, grade: 'great' },
             },
           ],
         });
@@ -383,7 +383,7 @@ describe('the Player Controller', () => {
             nickname: 'Alice',
             guesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
             judgements: { title: 'right', artist: 'passed' },
-            score: { points: 2, bonuses: { title: 1, artist: 0 }, grade: 'good' },
+            score: { points: 2, grade: 'good' },
           },
         ],
         yourStanding: { points: 7, rank: 2 },
@@ -392,6 +392,20 @@ describe('the Player Controller', () => {
       expect(
         page().querySelector('[data-your-score]')?.textContent?.replace(/\s+/g, ' ').trim(),
       ).toBe('Good · +2 points · Rank 2 · 7 points in all');
+    });
+
+    it('shows a Player who joined during the Round only their rank at the Reveal', () => {
+      receive({
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        revealedGuesses: [],
+        yourStanding: { points: 0, rank: 3 },
+      });
+
+      expect(
+        page().querySelector('[data-your-score]')?.textContent?.replace(/\s+/g, ' ').trim(),
+      ).toBe('Rank 3 · 0 points in all');
     });
 
     it('shows no score before the Reveal', () => {

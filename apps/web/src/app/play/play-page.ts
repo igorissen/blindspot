@@ -12,7 +12,7 @@ import { injectCountdown } from '../session/countdown';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
-import { GRADE_NAMES, pointsLabel, pointsWon } from '../session/score-labels';
+import { GRADE_NAMES, pointsLabel, pointsWon, pointsWonLabel } from '../session/score-labels';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
 /**
@@ -112,11 +112,12 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             </figcaption>
           </figure>
         }
-        @if (yourScore(); as score) {
+        @if (snapshot.yourStanding; as standing) {
           <p data-your-score>
-            <strong>{{ gradeNames[score.grade] }}</strong> · {{ pointsWon(score.points) }}
-            {{ score.points === 1 ? 'point' : 'points' }} · Rank {{ score.rank }} ·
-            {{ pointsLabel(score.total) }} in all
+            @if (yourRoundScore(); as score) {
+              <strong>{{ gradeNames[score.grade] }}</strong> · {{ pointsWonLabel(score.points) }} ·
+            }
+            Rank {{ standing.rank }} · {{ pointsLabel(standing.points) }} in all
           </p>
         }
         @if (snapshot.revealedGuesses; as everyone) {
@@ -174,16 +175,16 @@ export default class PlayPage {
   protected readonly gradeNames = GRADE_NAMES;
   protected readonly pointsWon = pointsWon;
   protected readonly pointsLabel = pointsLabel;
+  protected readonly pointsWonLabel = pointsWonLabel;
 
-  /** The Player's own Round points and grade, with their rank and points in the Session, at the Reveal. */
-  protected readonly yourScore = computed(() => {
+  /**
+   * The Player's own points and grade in the revealed Round: none when they joined during it, so
+   * took no part, though they still have a rank in the Session.
+   */
+  protected readonly yourRoundScore = computed(() => {
     const snapshot = this.snapshot();
-    const standing = snapshot?.yourStanding;
-    const score = snapshot?.revealedGuesses?.find(
-      ({ nickname }) => nickname === snapshot.you?.nickname,
-    )?.score;
-    if (!standing || !score) return undefined;
-    return { ...score, rank: standing.rank, total: standing.points };
+    return snapshot?.revealedGuesses?.find(({ nickname }) => nickname === snapshot.you?.nickname)
+      ?.score;
   });
   /**
    * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the

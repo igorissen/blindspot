@@ -538,12 +538,12 @@ describe('the Host Console', () => {
               {
                 ...alice,
                 judgements: { title: 'right', artist: 'passed' },
-                score: { points: 3, bonuses: { title: 2, artist: 0 }, grade: 'great' },
+                score: { points: 3, grade: 'great' },
               },
               {
                 ...bob,
                 judgements: { title: 'passed', artist: 'passed' },
-                score: { points: 0, bonuses: { title: 0, artist: 0 }, grade: 'missed' },
+                score: { points: 0, grade: 'missed' },
               },
             ],
           },

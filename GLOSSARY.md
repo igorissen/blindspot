@@ -72,7 +72,7 @@ _Avoid_: Result, solution
 
 **Points**:
 What a **Player** scores at each **Reveal**: 1 per field whose **Guess** is right, plus a **Speed Bonus**. They add up over the **Session**.
-_Avoid_: Score (for a single Round), XP
+_Avoid_: XP, credits
 
 **Speed Bonus**:
 The extra **Points** for the first two right **Guesses** of a field in a **Round**: +2 for the first, +1 for the second. An auto-submitted **Guess** never earns one, nor keeps another from it.

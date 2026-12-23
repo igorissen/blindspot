@@ -13,6 +13,11 @@ export function pointsWon(points: number): string {
   return `+${points}`;
 }
 
+/** The points a Player won in a Round, in words: "+1 point", "+3 points". */
+export function pointsWonLabel(points: number): string {
+  return `+${pointsLabel(points)}`;
+}
+
 /** A count of points in words: "1 point", "5 points". */
 export function pointsLabel(points: number): string {
   return `${points} ${points === 1 ? 'point' : 'points'}`;

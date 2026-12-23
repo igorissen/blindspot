@@ -259,14 +259,14 @@ describe('the Board', () => {
             color: '#FF2E93',
             guesses: { title: { status: 'sent', text: 'Midnight' }, artist: { status: 'passed' } },
             judgements: { title: 'wrong', artist: 'passed' },
-            score: { points: 0, bonuses: { title: 0, artist: 0 }, grade: 'missed' },
+            score: { points: 0, grade: 'missed' },
           },
           {
             nickname: 'Bob Marley',
             color: '#1FE5FF',
             guesses: { title: null, artist: { status: 'sent', text: 'Luna' } },
             judgements: { title: 'passed', artist: 'right' },
-            score: { points: 3, bonuses: { title: 0, artist: 2 }, grade: 'great' },
+            score: { points: 3, grade: 'great' },
           },
         ],
         standings: [
