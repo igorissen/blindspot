@@ -38,6 +38,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     race: null,
     reveal: null,
     revealedGuesses: null,
+    standings: null,
   },
   play: {
     phase: 'joining',
@@ -48,6 +49,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     yourGuesses: null,
     yourDrafts: null,
     revealedGuesses: null,
+    yourStanding: null,
   },
 };
 

@@ -20,6 +20,7 @@ const SETUP: BoardSnapshot = {
   race: null,
   reveal: null,
   revealedGuesses: null,
+  standings: null,
 };
 
 /** A Board snapshot in Joining with no Players yet, as the server would send it. */
@@ -258,13 +259,19 @@ describe('the Board', () => {
             color: '#FF2E93',
             guesses: { title: { status: 'sent', text: 'Midnight' }, artist: { status: 'passed' } },
             judgements: { title: 'wrong', artist: 'passed' },
+            score: { points: 0, grade: 'missed' },
           },
           {
             nickname: 'Bob Marley',
             color: '#1FE5FF',
             guesses: { title: null, artist: { status: 'sent', text: 'Luna' } },
             judgements: { title: 'passed', artist: 'right' },
+            score: { points: 3, grade: 'great' },
           },
+        ],
+        standings: [
+          { nickname: 'Bob Marley', color: '#1FE5FF', points: 3, rank: 1 },
+          { nickname: 'Alice', color: '#FF2E93', points: 0, rank: 2 },
         ],
       });
 
@@ -274,10 +281,21 @@ describe('the Board', () => {
           row.querySelector('.nickname')?.textContent?.trim(),
           row.querySelector('.guess[data-field="title"]')?.textContent?.trim(),
           row.querySelector('.guess[data-field="artist"]')?.textContent?.trim(),
+          row.querySelector('[data-points]')?.textContent?.trim(),
         ]),
       ).toEqual([
-        ['Alice', 'Title: Midnight ✗', 'Artist: Passed –'],
-        ['Bob Marley', 'Title: — –', 'Artist: Luna ✓'],
+        ['Alice', 'Title: Midnight ✗', 'Artist: Passed –', '+0'],
+        ['Bob Marley', 'Title: — –', 'Artist: Luna ✓', '+3'],
+      ]);
+      expect(
+        [...page().querySelectorAll('[data-standings] li')].map((line) =>
+          ['.rank', '.nickname', '.total'].map((cell) =>
+            line.querySelector(cell)?.textContent?.trim(),
+          ),
+        ),
+      ).toEqual([
+        ['1', 'Bob Marley', '3'],
+        ['2', 'Alice', '0'],
       ]);
       expect(
         rows.map((row) =>

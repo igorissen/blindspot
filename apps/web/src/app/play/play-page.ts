@@ -12,6 +12,7 @@ import { injectCountdown } from '../session/countdown';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
+import { GRADE_NAMES, pointsLabel, pointsWon, pointsWonLabel } from '../session/score-labels';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
 /**
@@ -23,7 +24,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * dance-party canvas (#13): a Title field above an Artist field, each with its
  * own Send and Pass, locked once either is used. What the Player types goes to the server as a
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
- * track and every Player's Guesses.
+ * track, the Player's own points, grade and rank, and every Player's Guesses and points.
  */
 @Component({
   selector: 'bs-play-page',
@@ -111,6 +112,14 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             </figcaption>
           </figure>
         }
+        @if (snapshot.yourStanding; as standing) {
+          <p data-your-score>
+            @if (yourRoundScore(); as score) {
+              <strong>{{ gradeNames[score.grade] }}</strong> · {{ pointsWonLabel(score.points) }} ·
+            }
+            Rank {{ standing.rank }} · {{ pointsLabel(standing.points) }} in all
+          </p>
+        }
         @if (snapshot.revealedGuesses; as everyone) {
           <ul data-revealed-guesses aria-label="Guesses">
             @for (player of everyone; track player.nickname) {
@@ -123,6 +132,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                       <bs-judgement-mark [judgement]="judged[field]" />
                     }
                   </span>
+                }
+                @if (player.score; as score) {
+                  <span data-points>{{ pointsWon(score.points) }}</span>
                 }
               </li>
             }
@@ -141,6 +153,11 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     [data-revealed-guesses] [data-field] {
       border-bottom: 2px solid var(--field-color);
     }
+
+    [data-revealed-guesses] [data-points] {
+      margin-left: 0.5em;
+      font-weight: bold;
+    }
   `,
 })
 export default class PlayPage {
@@ -155,6 +172,20 @@ export default class PlayPage {
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly maxGuessLength = MAX_GUESS_LENGTH;
   protected readonly label = guessLabel;
+  protected readonly gradeNames = GRADE_NAMES;
+  protected readonly pointsWon = pointsWon;
+  protected readonly pointsLabel = pointsLabel;
+  protected readonly pointsWonLabel = pointsWonLabel;
+
+  /**
+   * The Player's own points and grade in the revealed Round: none when they joined during it, so
+   * took no part, though they still have a rank in the Session.
+   */
+  protected readonly yourRoundScore = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.revealedGuesses?.find(({ nickname }) => nickname === snapshot.you?.nickname)
+      ?.score;
+  });
   /**
    * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the
    * server kept, so a reload mid-Round restores them; a later snapshot never overwrites typing.

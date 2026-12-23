@@ -106,6 +106,7 @@ describe('the Session gateway', () => {
         race: null,
         reveal: null,
         revealedGuesses: null,
+        standings: null,
       },
     ]);
   });
@@ -123,6 +124,7 @@ describe('the Session gateway', () => {
         yourGuesses: null,
         yourDrafts: null,
         revealedGuesses: null,
+        yourStanding: null,
       },
     ]);
   });
@@ -348,6 +350,7 @@ describe('the Session gateway', () => {
         race: null,
         reveal: null,
         revealedGuesses: null,
+        standings: null,
       },
       {
         phase: 'joining',
@@ -358,6 +361,7 @@ describe('the Session gateway', () => {
         yourGuesses: null,
         yourDrafts: null,
         revealedGuesses: null,
+        yourStanding: null,
       },
     ]);
   });
@@ -560,7 +564,7 @@ describe('the Session gateway', () => {
       await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
 
       const snapshot = await host.snapshotWhere((s) => s.players.length === 1);
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true }]);
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
     });
 
     it('marks a Player offline on the Host Console when their Controller disconnects', async () => {
@@ -574,7 +578,7 @@ describe('the Session gateway', () => {
       const snapshot = await host.snapshotWhere(
         (s) => s.players.length === 1 && !s.players[0].online,
       );
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: false }]);
+      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: false, points: 0 }]);
     });
 
     it('lets a Player reconnect with their token and see their own snapshot', async () => {
@@ -649,7 +653,7 @@ describe('the Session gateway', () => {
       const offline = await host.snapshotWhere(
         (s) => s.players.length === 1 && !s.players[0].online,
       );
-      expect(offline.players).toEqual([{ nickname: 'Alice', online: false }]);
+      expect(offline.players).toEqual([{ nickname: 'Alice', online: false, points: 0 }]);
     });
   });
 
@@ -806,8 +810,14 @@ describe('the Session gateway', () => {
               artist: { status: 'passed' },
             },
             judgements: null,
+            score: null,
           },
-          { nickname: 'Bob', guesses: { title: null, artist: null }, judgements: null },
+          {
+            nickname: 'Bob',
+            guesses: { title: null, artist: null },
+            judgements: null,
+            score: null,
+          },
         ]);
       });
 
@@ -905,11 +915,13 @@ describe('the Session gateway', () => {
             nickname: 'Alice',
             guesses: { title: { status: 'sent', text: 'Secret Song' }, artist: null },
             judgements: { title: 'right', artist: 'passed' },
+            score: { points: 3, grade: 'great' },
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: { status: 'passed' } },
             judgements: { title: 'passed', artist: 'passed' },
+            score: { points: 0, grade: 'missed' },
           },
         ];
         for (const phone of [alice, bob]) {

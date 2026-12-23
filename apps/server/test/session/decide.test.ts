@@ -529,7 +529,7 @@ describe('decide', () => {
 
       const offline = decide(withAlice, { type: 'playerDisconnected', token: 'tok-1' }, 3_000);
       expect(snapshotFor(offline.state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Alice', online: false },
+        { nickname: 'Alice', online: false, points: 0 },
       ]);
       expect(offline.effects).toEqual([
         { type: 'scheduleDisconnectGrace', token: 'tok-1', delayMs: 10_000 },
@@ -538,7 +538,7 @@ describe('decide', () => {
 
       const online = decide(offline.state, { type: 'playerConnected', token: 'tok-1' }, 4_000);
       expect(snapshotFor(online.state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Alice', online: true },
+        { nickname: 'Alice', online: true, points: 0 },
       ]);
     });
 
@@ -571,8 +571,8 @@ describe('decide', () => {
         const snapshot = snapshotFor(withPlayers(), 'host', CONTEXT);
 
         expect(snapshot.players).toEqual([
-          { nickname: 'Alice', online: true },
-          { nickname: 'Bob', online: false },
+          { nickname: 'Alice', online: true, points: 0 },
+          { nickname: 'Bob', online: false, points: 0 },
         ]);
       });
 
@@ -612,6 +612,7 @@ describe('decide', () => {
           race: null,
           reveal: null,
           revealedGuesses: null,
+          standings: null,
         });
       });
     });
@@ -931,6 +932,7 @@ describe('decide', () => {
         expect(snapshotFor(offline, 'host', CONTEXT).players).toContainEqual({
           nickname: 'Bob',
           online: false,
+          points: 0,
         });
         expect(effects).toEqual([
           { type: 'scheduleDisconnectGrace', token: 'tok-2', delayMs: 10_000 },
@@ -1204,8 +1206,18 @@ describe('decide', () => {
             coverUrl: `https://covers.example/${id}.jpg`,
           },
           guesses: [
-            { nickname: 'Alice', guesses: { title: null, artist: null }, judgements: null },
-            { nickname: 'Bob', guesses: { title: null, artist: null }, judgements: null },
+            {
+              nickname: 'Alice',
+              guesses: { title: null, artist: null },
+              judgements: null,
+              score: null,
+            },
+            {
+              nickname: 'Bob',
+              guesses: { title: null, artist: null },
+              judgements: null,
+              score: null,
+            },
           ],
         });
       });
@@ -1227,11 +1239,13 @@ describe('decide', () => {
               artist: { status: 'passed' },
             },
             judgements: null,
+            score: null,
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: { status: 'sent', text: 'Bob artist' } },
             judgements: null,
+            score: null,
           },
         ]);
       });
@@ -1522,6 +1536,268 @@ describe('decide', () => {
       ['Sai', ['Sia'], 'wrong'],
     ])('judges the Artist %j for a track by %j %s', (text, artists, expected) => {
       expect(judged('artist', text, 'Any title', artists)).toBe(expected);
+    });
+  });
+
+  describe('scoring at the Reveal', () => {
+    /** A Guess step: Send `text`, Pass (`null`), or only Draft `text` for auto-submit. */
+    type Step = [token: string, field: GuessField, text: string | null, draft?: 'draft'];
+
+    /**
+     * A Session whose one track is "Hey Jude" by The Beatles, with Alice (tok-1), Bob (tok-2) and
+     * Carol (tok-3) in its first Round, playing from 4 s.
+     */
+    function playingHeyJude(): SessionState {
+      const only: LoadedPlaylist = {
+        id: 'one',
+        name: 'One',
+        items: [
+          {
+            kind: 'track',
+            playable: true,
+            track: {
+              id: 'only',
+              title: 'Hey Jude',
+              artists: ['The Beatles'],
+              durationMs: 200_000,
+              coverUrl: null,
+            },
+          },
+        ],
+      };
+      const commands: SessionCommand[] = [
+        { type: 'startSession' },
+        { type: 'joinSession', nickname: 'Alice', token: 'tok-1' },
+        { type: 'joinSession', nickname: 'Bob', token: 'tok-2' },
+        { type: 'joinSession', nickname: 'Carol', token: 'tok-3' },
+        { type: 'startRound' },
+        { type: 'trackPlaying', round: 1 },
+      ];
+      return commands.reduce(
+        (state, command, index) => decide(state, command, 1_000 * (index + 1)).state,
+        loaded(only),
+      );
+    }
+
+    /** Plays `steps` one second apart from 10 s, then the Host ends the Round. */
+    function revealedAfter(steps: Step[]): SessionState {
+      const commands = steps.map(([token, field, text, draft]): SessionCommand => {
+        if (text === null) return { type: 'passGuess', token, field };
+        return draft
+          ? { type: 'draftGuess', token, field, text }
+          : { type: 'sendGuess', token, field, text };
+      });
+      return [...commands, { type: 'endRound' } as const].reduce(
+        (state, command, index) => decide(state, command, 10_000 + 1_000 * index).state,
+        playingHeyJude(),
+      );
+    }
+
+    /** Each Player's Round score at the Reveal, as the Host Console shows it. */
+    function scores(steps: Step[]) {
+      return snapshotFor(revealedAfter(steps), 'host', CONTEXT).round?.guesses.map(
+        ({ nickname, score }) => [nickname, score],
+      );
+    }
+
+    const points = (steps: Step[]) =>
+      Object.fromEntries(
+        (scores(steps) ?? []).map(([nickname, score]) => [
+          nickname,
+          typeof score === 'object' ? score?.points : null,
+        ]),
+      );
+
+    it.each<[string, Step[], Record<string, number>]>([
+      ['no Guess scores nothing', [], { Alice: 0, Bob: 0, Carol: 0 }],
+      [
+        'the first right Guess earns +2',
+        [['tok-1', 'title', 'Hey Jude']],
+        { Alice: 3, Bob: 0, Carol: 0 },
+      ],
+      [
+        'the second right Guess earns +1, the third none',
+        [
+          ['tok-2', 'title', 'hey jude'],
+          ['tok-3', 'title', 'Hey Jdue'],
+          ['tok-1', 'title', 'Hey Jude'],
+        ],
+        { Alice: 1, Bob: 3, Carol: 2 },
+      ],
+      [
+        'a wrong or passed Guess scores nothing and takes no bonus',
+        [
+          ['tok-1', 'title', 'Yesterday'],
+          ['tok-2', 'title', null],
+          ['tok-3', 'title', 'Hey Jude'],
+        ],
+        { Alice: 0, Bob: 0, Carol: 3 },
+      ],
+      [
+        'each field ranks its own speed bonus',
+        [
+          ['tok-1', 'title', 'Hey Jude'],
+          ['tok-2', 'artist', 'Beatles'],
+          ['tok-2', 'title', 'Hey Jude'],
+          ['tok-1', 'artist', 'The Beatles'],
+        ],
+        { Alice: 5, Bob: 5, Carol: 0 },
+      ],
+      [
+        'both fields first earns 6',
+        [
+          ['tok-1', 'title', 'Hey Jude'],
+          ['tok-1', 'artist', 'The Beatles'],
+        ],
+        { Alice: 6, Bob: 0, Carol: 0 },
+      ],
+      [
+        'an auto-submitted right Guess scores the point but no bonus',
+        [['tok-1', 'title', 'Hey Jude', 'draft']],
+        { Alice: 1, Bob: 0, Carol: 0 },
+      ],
+      [
+        'an auto-submitted right Guess never takes the second bonus',
+        [
+          ['tok-1', 'title', 'Hey Jude', 'draft'],
+          ['tok-2', 'title', 'Hey Jude', 'draft'],
+          ['tok-3', 'title', 'Hey Jude'],
+        ],
+        { Alice: 1, Bob: 1, Carol: 3 },
+      ],
+      [
+        'an auto-submitted wrong Guess scores nothing',
+        [['tok-1', 'title', 'Yesterday', 'draft']],
+        { Alice: 0, Bob: 0, Carol: 0 },
+      ],
+    ])('scores the Round: %s', (_, steps, expected) => {
+      expect(points(steps)).toEqual(expected);
+    });
+
+    it.each<[string, Step[], number, string]>([
+      [
+        'both fields first',
+        [
+          ['tok-1', 'title', 'Hey Jude'],
+          ['tok-1', 'artist', 'Beatles'],
+        ],
+        6,
+        'perfect',
+      ],
+      [
+        'one field first and one second',
+        [
+          ['tok-1', 'title', 'Hey Jude'],
+          ['tok-2', 'artist', 'Beatles'],
+          ['tok-1', 'artist', 'Beatles'],
+        ],
+        5,
+        'perfect',
+      ],
+      [
+        'one field first and one auto-submitted',
+        [
+          ['tok-1', 'title', 'Hey Jude'],
+          ['tok-1', 'artist', 'Beatles', 'draft'],
+        ],
+        4,
+        'perfect',
+      ],
+      ['one field first', [['tok-1', 'title', 'Hey Jude']], 3, 'great'],
+      [
+        'one field second',
+        [
+          ['tok-2', 'title', 'Hey Jude'],
+          ['tok-1', 'title', 'Hey Jude'],
+        ],
+        2,
+        'good',
+      ],
+      ['one field auto-submitted', [['tok-1', 'title', 'Hey Jude', 'draft']], 1, 'good'],
+      ['nothing right', [['tok-1', 'title', 'Yesterday']], 0, 'missed'],
+    ])('grades Alice’s %s', (_, steps, expectedPoints, grade) => {
+      const alice = snapshotFor(revealedAfter(steps), 'host', CONTEXT).round?.guesses[0].score;
+
+      expect(alice?.points).toBe(expectedPoints);
+      expect(alice?.grade).toBe(grade);
+    });
+
+    it.each(['board', 'play'] as const)(
+      'shows the %s every Player’s score at the Reveal',
+      (display) => {
+        const state = revealedAfter([['tok-1', 'title', 'Hey Jude']]);
+        const snapshot = snapshotFor(state, display, CONTEXT, 'tok-1');
+
+        expect(
+          snapshot.revealedGuesses?.map(({ nickname, score }) => [nickname, score?.points]),
+        ).toEqual([
+          ['Alice', 3],
+          ['Bob', 0],
+          ['Carol', 0],
+        ]);
+      },
+    );
+
+    /** Bob first on the Title, Alice second, Carol nothing: Bob 3, Alice 2, Carol 0. */
+    const ranked = (): Step[] => [
+      ['tok-2', 'title', 'Hey Jude'],
+      ['tok-1', 'title', 'Hey Jude'],
+    ];
+
+    it('shows the Board the standings at the Reveal, most points first', () => {
+      expect(snapshotFor(revealedAfter(ranked()), 'board', CONTEXT).standings).toEqual([
+        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 3, rank: 1 },
+        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 2, rank: 2 },
+        { nickname: 'Carol', color: PLAYER_COLORS[2], points: 0, rank: 3 },
+      ]);
+    });
+
+    it('ranks Players with as many points together, in join order', () => {
+      const state = revealedAfter([
+        ['tok-3', 'title', 'Hey Jude'],
+        ['tok-2', 'artist', 'Beatles'],
+      ]);
+
+      expect(
+        snapshotFor(state, 'board', CONTEXT).standings?.map(({ nickname, rank }) => [
+          nickname,
+          rank,
+        ]),
+      ).toEqual([
+        ['Bob', 1],
+        ['Carol', 1],
+        ['Alice', 3],
+      ]);
+    });
+
+    it('shows the Board no standings before the Reveal', () => {
+      expect(snapshotFor(playingHeyJude(), 'board', CONTEXT).standings).toBeNull();
+    });
+
+    it('shows each Player their own points and rank at the Reveal', () => {
+      const state = revealedAfter(ranked());
+
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourStanding).toEqual({
+        points: 2,
+        rank: 2,
+      });
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourStanding).toEqual({
+        points: 3,
+        rank: 1,
+      });
+      expect(snapshotFor(playingHeyJude(), 'play', CONTEXT, 'tok-1').yourStanding).toBeNull();
+    });
+
+    it('shows the Host Console every Player’s points in the Session', () => {
+      expect(
+        snapshotFor(revealedAfter(ranked()), 'host', CONTEXT).players.map(
+          ({ nickname, points }) => [nickname, points],
+        ),
+      ).toEqual([
+        ['Alice', 2],
+        ['Bob', 3],
+        ['Carol', 0],
+      ]);
     });
   });
 });

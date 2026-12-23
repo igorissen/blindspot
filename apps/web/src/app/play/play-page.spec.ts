@@ -14,6 +14,7 @@ const JOINING: PlayerSnapshot = {
   yourGuesses: null,
   yourDrafts: null,
   revealedGuesses: null,
+  yourStanding: null,
 };
 const SETUP: PlayerSnapshot = { ...JOINING, phase: 'setup' };
 
@@ -342,21 +343,25 @@ describe('the Player Controller', () => {
               nickname: 'Alice',
               guesses: { title: { status: 'sent', text: 'Midnight' }, artist: null },
               judgements: { title: 'wrong', artist: 'passed' },
+              score: { points: 0, grade: 'missed' },
             },
             {
               nickname: 'Bob',
               guesses: { title: { status: 'passed' }, artist: { status: 'sent', text: 'Luna' } },
               judgements: { title: 'passed', artist: 'right' },
+              score: { points: 3, grade: 'great' },
             },
           ],
         });
 
         const rows = [...page().querySelectorAll('[data-revealed-guesses] li')].map((row) =>
-          row.textContent?.replace(/\s+/g, ' ').trim(),
+          [...row.querySelectorAll('strong, [data-field], [data-points]')]
+            .map((part) => part.textContent?.replace(/\s+/g, ' ').trim())
+            .join(' '),
         );
         expect(rows).toEqual([
-          'Alice Title Midnight ✗ Artist — –',
-          'Bob Title Passed – Artist Luna ✓',
+          'Alice Title Midnight ✗ Artist — – +0',
+          'Bob Title Passed – Artist Luna ✓ +3',
         ]);
         expect(
           [...page().querySelectorAll('[data-revealed-guesses] [data-judgement]')].map((mark) =>
@@ -365,6 +370,48 @@ describe('the Player Controller', () => {
         ).toEqual(['Wrong', 'Passed', 'Passed', 'Right']);
         expect(field('title')).toBeNull();
       });
+    });
+
+    it('shows the Player their points, grade and rank at the Reveal', () => {
+      receive({
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        yourGuesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
+        revealedGuesses: [
+          {
+            nickname: 'Alice',
+            guesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
+            judgements: { title: 'right', artist: 'passed' },
+            score: { points: 2, grade: 'good' },
+          },
+        ],
+        yourStanding: { points: 7, rank: 2 },
+      });
+
+      expect(
+        page().querySelector('[data-your-score]')?.textContent?.replace(/\s+/g, ' ').trim(),
+      ).toBe('Good · +2 points · Rank 2 · 7 points in all');
+    });
+
+    it('shows a Player who joined during the Round only their rank at the Reveal', () => {
+      receive({
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        revealedGuesses: [],
+        yourStanding: { points: 0, rank: 3 },
+      });
+
+      expect(
+        page().querySelector('[data-your-score]')?.textContent?.replace(/\s+/g, ' ').trim(),
+      ).toBe('Rank 3 · 0 points in all');
+    });
+
+    it('shows no score before the Reveal', () => {
+      receive(ROUND);
+
+      expect(page().querySelector('[data-your-score]')).toBeNull();
     });
 
     it('shows the cover, title and every credited artist at the Reveal', () => {
