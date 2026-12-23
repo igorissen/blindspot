@@ -10,6 +10,7 @@ import {
   isLaptopDisplay,
   type LaptopDisplay,
   PLAYER_REMOVED_EVENT,
+  PLAYER_TOKEN_REJECTED_EVENT,
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
@@ -24,6 +25,7 @@ export interface SessionSocket {
   on(event: typeof SNAPSHOT_EVENT, listener: (snapshot: never) => void): void;
   on(event: typeof DISPLAY_CLOSED_EVENT, listener: (closed: DisplayClosed) => void): void;
   on(event: typeof PLAYER_REMOVED_EVENT, listener: () => void): void;
+  on(event: typeof PLAYER_TOKEN_REJECTED_EVENT, listener: () => void): void;
   emit(event: typeof COMMAND_EVENT, command: Command): void;
   emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck>;
   disconnect(): void;
@@ -65,6 +67,11 @@ export interface SessionConnection<D extends Display> {
   closedMessage: Signal<string | undefined>;
   /** Calls `listener` each time the Host removes the Player this Player Controller belongs to. */
   onPlayerRemoved(listener: () => void): void;
+  /**
+   * Calls `listener` when the server no longer knows the token this Player Controller reconnected
+   * with: the game it joined has ended, by a server restart or a New Session.
+   */
+  onPlayerTokenRejected(listener: () => void): void;
 }
 
 function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): string {
@@ -95,6 +102,7 @@ export function injectSession<D extends Display>(display: D): SessionConnection<
     sendWithAck: (command) => socket.emitWithAck(COMMAND_EVENT, command),
     closedMessage: closed.asReadonly(),
     onPlayerRemoved: (listener) => socket.on(PLAYER_REMOVED_EVENT, listener),
+    onPlayerTokenRejected: (listener) => socket.on(PLAYER_TOKEN_REJECTED_EVENT, listener),
   };
 }
 

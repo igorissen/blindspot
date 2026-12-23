@@ -14,6 +14,7 @@ import {
   MAX_PLAYERS,
   NICKNAME_LIMITS,
   PLAYER_REMOVED_EVENT,
+  PLAYER_TOKEN_REJECTED_EVENT,
   type PlayerToken,
   SNAPSHOT_EVENT,
   type SnapshotFor,
@@ -149,8 +150,13 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         // leaves the Controller free to join again.
         const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
         this.playSockets.set(socket, token);
-        // A Player removed while their Controller was offline is told now.
-        if (playerToken && this.store.wasRemoved(playerToken)) socket.emit(PLAYER_REMOVED_EVENT);
+        // A Player removed while their Controller was offline is told now; any other unknown
+        // token is from a Session that has ended, by a restart or a New Session.
+        if (playerToken && !token) {
+          socket.emit(
+            this.store.wasRemoved(playerToken) ? PLAYER_REMOVED_EVENT : PLAYER_TOKEN_REJECTED_EVENT,
+          );
+        }
         // addTokenSocket broadcasts when the first socket for the token connects,
         // which already sends this socket its snapshot. Otherwise, send it directly.
         const broadcasted = token ? this.addTokenSocket(token, socket) : false;

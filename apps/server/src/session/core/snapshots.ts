@@ -1,6 +1,6 @@
 import {
   GUESS_FIELDS,
-  type BoardPlayerSummary,
+  type BoardPlayerCard,
   type GuessField,
   type HostSnapshot,
   type HostStanding,
@@ -63,7 +63,7 @@ const PROJECTIONS: {
     phase: state.phase,
     serverNow: now,
     joinUrl,
-    players: boardPlayerSummaries(state.players),
+    players: boardPlayerCards(state.players),
     round: state.round && roundTimer(state.round),
     race: race(state),
     reveal: revealed(state),
@@ -158,9 +158,13 @@ function tookPart({ roundScores }: SessionState, token: PlayerToken): boolean {
   return roundScores.some(({ byPlayer }) => token in byPlayer);
 }
 
-/** The Player list the Board sees: Nicknames and neon colors, never tokens. */
-function boardPlayerSummaries(players: Player[]): BoardPlayerSummary[] {
-  return players.map(({ nickname, color }) => ({ nickname, color }));
+/** The Player list the Board sees: Nicknames, neon colors and whether each is online, never tokens. */
+function boardPlayerCards(players: Player[]): BoardPlayerCard[] {
+  return players.map(({ nickname, color, offlineSince }) => ({
+    nickname,
+    color,
+    online: offlineSince === null,
+  }));
 }
 
 /** The Player a Controller belongs to, or `null` when the token is unknown (a stale Session). */
@@ -216,9 +220,10 @@ function judgedGuesses({ roundScores }: SessionState, round: Round, player: Play
  */
 function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
   if (phase !== 'round' || !round) return null;
-  return takingPart(round, players).map(({ token, nickname, color }) => ({
+  return takingPart(round, players).map(({ token, nickname, color, offlineSince }) => ({
     nickname,
     color,
+    online: offlineSince === null,
     marks: byField((field) => raceMark(round, token, field)),
   }));
 }

@@ -31,8 +31,8 @@ const JOINING: BoardSnapshot = { ...SETUP, phase: 'joining' };
 const WITH_PLAYERS: BoardSnapshot = {
   ...JOINING,
   players: [
-    { nickname: 'Alice', color: '#FF2E93' },
-    { nickname: 'Bob Marley', color: '#1FE5FF' },
+    { nickname: 'Alice', color: '#FF2E93', online: true },
+    { nickname: 'Bob Marley', color: '#1FE5FF', online: true },
   ],
 };
 
@@ -128,12 +128,24 @@ describe('the Board', () => {
       const full = PLAYER_COLORS.map((color, index) => ({
         nickname: `Player ${index + 1}`,
         color,
+        online: true,
       }));
 
       emit(SNAPSHOT_EVENT, { ...JOINING, players: full });
 
       expect(players()).toHaveLength(12);
       expect(page().textContent).toContain('12 Players in');
+    });
+
+    it('dims the card of a Player whose phone is offline, and says so to a screen reader', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...WITH_PLAYERS,
+        players: [WITH_PLAYERS.players[0], { ...WITH_PLAYERS.players[1], online: false }],
+      });
+
+      expect(players().map((item) => item.hasAttribute('data-offline'))).toEqual([false, true]);
+      expect(words(players()[1])).toContain('offline');
+      expect(words(players()[0])).not.toContain('offline');
     });
 
     it('says no Players have joined yet', () => {
@@ -152,7 +164,7 @@ describe('the Board', () => {
       emit(SNAPSHOT_EVENT, {
         ...WITH_PLAYERS,
         serverNow: 10_900,
-        players: [...WITH_PLAYERS.players, { nickname: 'Cleo', color: '#FFD23F' }],
+        players: [...WITH_PLAYERS.players, { nickname: 'Cleo', color: '#FFD23F', online: true }],
       });
 
       expect(delay).toBe('-200ms');
@@ -201,12 +213,18 @@ describe('the Board', () => {
           {
             nickname: 'Alice',
             color: '#FF2E93',
+            online: true,
             marks: {
               title: { status: 'sent', elapsedMs: 4_200 },
               artist: { status: 'passed', elapsedMs: 9_000 },
             },
           },
-          { nickname: 'Bob Marley', color: '#1FE5FF', marks: { title: null, artist: null } },
+          {
+            nickname: 'Bob Marley',
+            color: '#1FE5FF',
+            online: true,
+            marks: { title: null, artist: null },
+          },
         ],
       });
 
@@ -233,6 +251,21 @@ describe('the Board', () => {
           ['artist', 'open', 'Artist not sent yet', 'Artist'],
         ],
       ]);
+    });
+
+    it('dims the race card of a Player whose phone is offline', () => {
+      const open = { title: null, artist: null };
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        race: [
+          { nickname: 'Alice', color: '#FF2E93', online: true, marks: open },
+          { nickname: 'Bob Marley', color: '#1FE5FF', online: false, marks: open },
+        ],
+      });
+
+      const cards = [...page().querySelectorAll('[data-race] li')];
+      expect(cards.map((card) => card.hasAttribute('data-offline'))).toEqual([false, true]);
+      expect(words(cards[1])).toContain('offline');
     });
 
     it('says to get ready while the track starts, before the countdown', () => {

@@ -21,7 +21,8 @@ const ROOMY_PLAYER_COUNT = 6;
 /**
  * The Board, the shared display on the TV, laid out as the "Stage" of the
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
- * and each joined Player's avatar in their neon color; the Reveal keeps a small one, so a late
+ * and each joined Player's avatar in their neon color, dimmed while their phone is offline, as is
+ * their race card; the Reveal keeps a small one, so a late
  * Player can join between Rounds, and none shows during a Round. A Round shows a central
  * countdown above a card per Player marking which field they sent or passed
  * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
@@ -71,7 +72,7 @@ const ROOMY_PLAYER_COUNT = 6;
               [class.crowded]="joining.players.length > roomyPlayerCount"
             >
               @for (player of joining.players; track player.nickname; let index = $index) {
-                <li class="player">
+                <li class="player" [attr.data-offline]="player.online ? null : ''">
                   <span
                     aria-hidden="true"
                     data-player-avatar
@@ -82,6 +83,9 @@ const ROOMY_PLAYER_COUNT = 6;
                     >{{ initial(player.nickname) }}</span
                   >
                   <span class="nickname">{{ player.nickname }}</span>
+                  @if (!player.online) {
+                    <span class="visually-hidden">offline</span>
+                  }
                 </li>
               }
             </ul>
@@ -101,7 +105,7 @@ const ROOMY_PLAYER_COUNT = 6;
           }
           <ul data-race class="race" aria-label="Race">
             @for (card of raceCards(); track card.nickname) {
-              <li class="race-card">
+              <li class="race-card" [attr.data-offline]="card.online ? null : ''">
                 <span class="racer">
                   <span
                     aria-hidden="true"
@@ -111,6 +115,9 @@ const ROOMY_PLAYER_COUNT = 6;
                     >{{ initial(card.nickname) }}</span
                   >
                   <span class="nickname">{{ card.nickname }}</span>
+                  @if (!card.online) {
+                    <span class="visually-hidden">offline</span>
+                  }
                 </span>
                 <span class="marks">
                   @for (mark of card.marks; track mark.field) {
@@ -407,6 +414,13 @@ const ROOMY_PLAYER_COUNT = 6;
       margin: calc(20 * var(--px)) 0 0;
       padding: 0;
       list-style: none;
+    }
+
+    /* A Player whose phone is offline: their card stays in place, dimmed, until they come back. */
+    .player[data-offline],
+    .race-card[data-offline] {
+      opacity: 0.35;
+      filter: grayscale(0.8);
     }
 
     .race-card {

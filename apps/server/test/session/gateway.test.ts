@@ -8,7 +8,10 @@ import {
   type HostSnapshot,
   PLAYER_COLORS,
   PLAYER_REMOVED_EVENT,
+  PLAYER_TOKEN_REJECTED_EVENT,
+  type PlayerSnapshot,
   type RoundSettings,
+  SNAPSHOT_EVENT,
   type SignIn,
 } from '@blindspot/shared';
 import { networkInterfaces } from 'node:os';
@@ -603,11 +606,19 @@ describe('the Session gateway', () => {
       expect(reconnected.snapshots[0].you).toEqual({ nickname: 'Alice', token });
     });
 
-    it('gives a Player with a stale token no Player: the Session restarted', async () => {
+    it('tells a Controller with a stale token the game ended, and gives it no Player: the Session restarted', async () => {
       await startJoining();
-      const player = await server.connect('play', 'stale-token-from-an-old-session');
+      const phone = io(server.baseUrl, {
+        auth: { display: 'play', playerToken: 'stale-token-from-an-old-session' },
+        transports: ['websocket'],
+        forceNew: true,
+      });
+      const rejected = new Promise((resolve) => phone.on(PLAYER_TOKEN_REJECTED_EVENT, resolve));
+      const snapshot = new Promise<PlayerSnapshot>((resolve) => phone.on(SNAPSHOT_EVENT, resolve));
 
-      expect(player.snapshots[0].you).toBeNull();
+      await rejected;
+      expect((await snapshot).you).toBeNull();
+      phone.disconnect();
     });
 
     it('refuses a joinSession command from the Host Console', async () => {
@@ -701,8 +712,13 @@ describe('the Session gateway', () => {
         forceNew: true,
       });
       const removed = new Promise((resolve) => back.on(PLAYER_REMOVED_EVENT, resolve));
+      let rejected = false;
+      back.on(PLAYER_TOKEN_REJECTED_EVENT, () => (rejected = true));
 
       await removed;
+      // A round trip on the socket, so a rejection sent on connect would have arrived.
+      await back.emitWithAck(COMMAND_EVENT, { type: 'passGuess', field: 'title' });
+      expect(rejected).toBe(false);
       back.disconnect();
     });
 
@@ -1027,6 +1043,37 @@ describe('the Session gateway', () => {
         expect((await board.snapshotWhere(revealed)).revealedGuesses?.[0].guesses).toEqual({
           title: { status: 'sent', text: 'Secret Song' },
           artist: null,
+        });
+      });
+
+      it('restores a reconnecting Player’s locked field, Draft and points: a phone lock or reload costs nothing', async () => {
+        const { host, alice } = await bothPlaying();
+        const token = (await alice.snapshotWhere((s) => s.you !== null)).you!.token;
+        await guess(alice, { type: 'sendGuess', field: 'title', text: 'Secret Song' });
+        await guess(alice, { type: 'draftGuess', field: 'artist', text: 'Hidden' });
+        alice.socket.disconnect();
+        await host.snapshotWhere((s) => s.players.some((p) => p.nickname === 'Alice' && !p.online));
+
+        const back = await server.connect('play', token);
+
+        expect(back.snapshots[0]).toMatchObject({
+          you: { nickname: 'Alice', token },
+          yourGuesses: { title: { status: 'sent', text: 'Secret Song' }, artist: null },
+          yourDrafts: { title: '', artist: 'Hidden' },
+        });
+        expect(await guess(back, { type: 'passGuess', field: 'title' })).toMatchObject({
+          ok: false,
+        });
+        await host.snapshotWhere((s) => s.players.some((p) => p.nickname === 'Alice' && p.online));
+
+        await send(host, { type: 'endRound' });
+        await back.snapshotWhere(revealed);
+        back.socket.disconnect();
+        const again = await server.connect('play', token);
+
+        expect(again.snapshots[0]).toMatchObject({
+          you: { nickname: 'Alice', token },
+          yourStanding: { points: 3, rank: 1 },
         });
       });
 
