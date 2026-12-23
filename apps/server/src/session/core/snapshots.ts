@@ -6,8 +6,6 @@ import {
   type NamedGuesses,
   type PlayerDrafts,
   type PlayerGuesses,
-  type PlayerJudgements,
-  type Phase,
   type RoundTimer,
   type TrackDetails,
   type Display,
@@ -21,7 +19,7 @@ import {
   type SnapshotFor,
   type Standing,
 } from '@blindspot/shared';
-import { judge } from './judge.js';
+import { sessionPoints, standings } from './score.js';
 import type { PickedPlaylist, Player, Round, RoundGuess, SessionState } from './session.js';
 
 /**
@@ -43,8 +41,8 @@ const PROJECTIONS: {
     playlists: state.playlists,
     playlist: state.playlist && hostPlaylist(state.playlist),
     settings: state.settings,
-    players: playerSummaries(state.players),
-    round: state.round && hostRound(state.phase, state.round, state.players),
+    players: playerSummaries(state),
+    round: state.round && hostRound(state, state.round),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -55,11 +53,11 @@ const PROJECTIONS: {
     race: race(state),
     reveal: revealed(state),
     revealedGuesses: revealedGuesses(state, (round, player) => ({
-      ...judgedGuesses(round, player),
+      ...judgedGuesses(state, round, player),
       color: player.color,
     })),
     standings:
-      standings(state)?.map(({ player: { nickname, color }, points, rank }) => ({
+      revealedStandings(state)?.map(({ player: { nickname, color }, points, rank }) => ({
         nickname,
         color,
         points,
@@ -74,7 +72,7 @@ const PROJECTIONS: {
     reveal: revealed(state),
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
     yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
-    revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(round, player)),
+    revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(state, round, player)),
     yourStanding: playerToken ? ownStanding(state, playerToken) : null,
   }),
 };
@@ -108,31 +106,26 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
 }
 
 /** The Player list the Host Console sees: Nicknames, online dots and points, never tokens. */
-function playerSummaries(players: Player[]): PlayerSummary[] {
-  return players.map(({ nickname, offlineSince, points }) => ({
+function playerSummaries({ players, roundScores }: SessionState): PlayerSummary[] {
+  return players.map(({ token, nickname, offlineSince }) => ({
     nickname,
     online: offlineSince === null,
-    points,
+    points: sessionPoints(roundScores, token),
   }));
 }
 
-/**
- * Every Player's standing in the Session at the Reveal, most points first and in join order
- * between equals, who share a rank; `null` before it.
- */
-function standings({ phase, players }: SessionState): (Standing & { player: Player })[] | null {
-  if (phase !== 'reveal') return null;
-  const sorted = [...players].sort((a, b) => b.points - a.points);
-  return sorted.map((player) => ({
-    player,
-    points: player.points,
-    rank: 1 + sorted.filter((other) => other.points > player.points).length,
-  }));
+/** The Standings, which the Board and Player Controllers show only at the Reveal; `null` before it. */
+function revealedStandings({
+  phase,
+  players,
+  roundScores,
+}: SessionState): (Standing & { player: Player })[] | null {
+  return phase === 'reveal' ? standings(players, roundScores) : null;
 }
 
 /** The Player's own points and rank at the Reveal, or `null` before it or for an unknown token. */
 function ownStanding(state: SessionState, token: PlayerToken): Standing | null {
-  const own = standings(state)?.find(({ player }) => player.token === token);
+  const own = revealedStandings(state)?.find(({ player }) => player.token === token);
   return own ? { points: own.points, rank: own.rank } : null;
 }
 
@@ -148,13 +141,12 @@ function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
 }
 
 /** The Round as the Host Console sees it: its countdown and, always, its track and every Guess. */
-function hostRound(phase: Phase, round: Round, players: Player[]): HostSnapshot['round'] {
+function hostRound(state: SessionState, round: Round): HostSnapshot['round'] {
+  const { players } = state;
   return {
     ...roundTimer(round),
     track: trackDetails(round),
-    guesses: takingPart(round, players).map((player) =>
-      phase === 'reveal' ? judgedGuesses(round, player) : namedGuesses(round, player),
-    ),
+    guesses: takingPart(round, players).map((player) => judgedGuesses(state, round, player)),
   };
 }
 
@@ -168,13 +160,17 @@ function namedGuesses(round: Round, { token, nickname }: Player): NamedGuesses {
   return { nickname, guesses: guessesOf(round, token), judgements: null, score: null };
 }
 
-/** A Player's Guesses in `round` as the Reveal shows them, each judged against its track, and their score. */
-function judgedGuesses(round: Round, player: Player): NamedGuesses {
-  const named = namedGuesses(round, player);
-  const judgements: PlayerJudgements = byField((field) =>
-    judge(field, named.guesses[field], round.track),
-  );
-  return { ...named, judgements, score: round.scores?.[player.token] ?? null };
+/**
+ * A Player's Guesses in `round` with how the Reveal judged them and what they scored: neither
+ * before the Reveal, which alone judges and scores them.
+ */
+function judgedGuesses({ roundScores }: SessionState, round: Round, player: Player): NamedGuesses {
+  const scores = roundScores.find((entry) => entry.round === round.number);
+  return {
+    ...namedGuesses(round, player),
+    judgements: round.judgements?.[player.token] ?? null,
+    score: scores?.byPlayer[player.token] ?? null,
+  };
 }
 
 /**

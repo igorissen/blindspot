@@ -1,5 +1,14 @@
-import { type Guess, type GuessField, type Judgement, normalize } from '@blindspot/shared';
+import {
+  type Guess,
+  type GuessField,
+  GUESS_FIELDS,
+  type Judgement,
+  normalize,
+  type PlayerJudgements,
+  type PlayerToken,
+} from '@blindspot/shared';
 import type { Track } from '../../music/music-source.js';
+import type { Round } from './session.js';
 
 /**
  * How a Guess for `field` is judged against `track` at the Reveal (#42), as plain strings (ADR
@@ -61,4 +70,24 @@ function titleForms(title: string): string[] {
     .replace(/\s-\s.*$/, '')
     .replace(/\s(?:feat|ft|featuring)\.?\s.*$/i, '');
   return [normalize(title), normalize(stripped)];
+}
+
+/**
+ * Every Judgement of `round`, by the token of each Player taking part: made once, at its Reveal,
+ * which alone judges Guesses (#42).
+ */
+export function judgeRound(round: Round): Record<PlayerToken, PlayerJudgements> {
+  return Object.fromEntries(
+    round.playerTokens.map((token) => [
+      token,
+      Object.fromEntries(
+        GUESS_FIELDS.map((field) => {
+          const made = round.guesses.find(
+            (entry) => entry.token === token && entry.field === field,
+          );
+          return [field, judge(field, made?.guess ?? null, round.track)];
+        }),
+      ) as PlayerJudgements,
+    ]),
+  );
 }

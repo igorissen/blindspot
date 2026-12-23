@@ -15,11 +15,13 @@ import {
   type PlayerToken,
   type PlaylistList,
   type PlaylistPick,
+  type PlayerJudgements,
   type PlaylistSummary,
   type RoundScore,
   type RoundSettings,
 } from '@blindspot/shared';
 import type { LoadedPlaylist, Track } from '../../music/music-source.js';
+import { judgeRound } from './judge.js';
 import { roundStartMs } from './round-start.js';
 import { scoreRound } from './score.js';
 import { draw, shuffle } from './shuffle.js';
@@ -42,8 +44,6 @@ export interface Player {
    * still waits for them a little after they go offline.
    */
   offlineSince: number | null;
-  /** Every point the Player has scored in the Session, speed bonuses included. */
-  points: number;
 }
 
 /**
@@ -67,6 +67,18 @@ export interface SessionState {
   players: Player[];
   /** The Round playing or last revealed, `null` before the first Round. */
   round: Round | null;
+  /**
+   * What each Player scored in every revealed Round, oldest first: a Player's points in the Session
+   * add them up, so rescoring a Round only replaces its entry.
+   */
+  roundScores: RoundScores[];
+}
+
+/** What each Player taking part scored in one revealed Round, by token. */
+export interface RoundScores {
+  /** The Round's number: 1 for the first Round of the Session. */
+  round: number;
+  byPlayer: Record<PlayerToken, RoundScore>;
 }
 
 /** One Round: its track, and the timing it was started with. */
@@ -86,8 +98,8 @@ export interface Round {
   guesses: RoundGuess[];
   /** The last draft of each field a Player has typed in, auto-submitted at the Round's end if still open. */
   drafts: RoundDraft[];
-  /** What each Player taking part scored, by token: `null` until the Reveal scores the Round. */
-  scores: Record<PlayerToken, RoundScore> | null;
+  /** How each Player taking part's Guesses are judged, by token: `null` until the Reveal judges them. */
+  judgements: Record<PlayerToken, PlayerJudgements> | null;
 }
 
 /**
@@ -199,6 +211,7 @@ export function initialSession(seed: number): SessionState {
     seed,
     players: [],
     round: null,
+    roundScores: [],
   };
 }
 
@@ -315,7 +328,7 @@ function startRound(state: SessionState): Decision {
         playerTokens: state.players.map(({ token }) => token),
         guesses: [],
         drafts: [],
-        scores: null,
+        judgements: null,
       },
     },
     effects: [{ type: 'playTrack', trackId: track.id, offsetMs: startMs }, BROADCAST],
@@ -340,19 +353,21 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
 /**
  * Ends the Round and reveals its track: on timeout, early when the Host asks, or once everyone has
  * finished. The music pauses (ADR 0002), the last draft of each field still open is
- * auto-submitted, and the Round is scored, each Player's points added to their Session total.
+ * auto-submitted, and every Guess is judged and scored.
  */
 function endRound(state: SessionState, now: number): Decision {
   const { phase, round } = state;
   if (phase !== 'round' || !round) return { state, effects: [] };
   const submitted = autoSubmitDrafts(round, now);
-  const scores = scoreRound(submitted);
-  const players = state.players.map((player) => ({
-    ...player,
-    points: player.points + (scores[player.token]?.points ?? 0),
-  }));
+  const judgements = judgeRound(submitted);
+  const scores: RoundScores = { round: round.number, byPlayer: scoreRound(submitted, judgements) };
   return {
-    state: { ...state, phase: 'reveal', players, round: { ...submitted, scores } },
+    state: {
+      ...state,
+      phase: 'reveal',
+      round: { ...submitted, judgements },
+      roundScores: [...state.roundScores, scores],
+    },
     effects: [{ type: 'pauseAudio' }, BROADCAST],
   };
 }
@@ -415,7 +430,6 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
     color: PLAYER_COLORS[state.players.length],
     offlineSince: null,
-    points: 0,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }

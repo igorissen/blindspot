@@ -406,7 +406,6 @@ describe('decide', () => {
           normalizedNickname: 'alice',
           color: '#FF2E93',
           offlineSince: null,
-          points: 0,
         },
       ]);
       expect(effects).toEqual([{ type: 'broadcast' }]);
