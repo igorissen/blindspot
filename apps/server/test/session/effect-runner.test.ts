@@ -11,6 +11,7 @@ function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
     playTrack: vi.fn(),
     pauseAudio: vi.fn(),
     scheduleTimeout: vi.fn(),
+    scheduleDisconnectGrace: vi.fn(),
     ...overrides,
   };
 }

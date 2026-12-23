@@ -5,6 +5,7 @@ import {
   type DraftCommand,
   type GuessCommand,
   type GuessField,
+  GUESS_FIELDS,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
   normalize,
@@ -34,9 +35,18 @@ export interface Player {
   normalizedNickname: string;
   /** The Player's neon color on the Board: the first color in the palette no other Player holds. */
   color: PlayerColor;
-  /** Whether a Player Controller currently holds the token open. */
-  online: boolean;
+  /**
+   * When the Player went offline, or `null` while a Player Controller holds the token open. A Round
+   * still waits for them a little after they go offline.
+   */
+  offlineSince: number | null;
 }
+
+/**
+ * How long a Round still waits for a Player after their Controller disconnects: a locked phone or a
+ * Wi-Fi blip must not end the Round for everyone at once.
+ */
+export const DISCONNECT_GRACE_MS = 10_000;
 
 export interface SessionState {
   phase: Phase;
@@ -110,6 +120,8 @@ export type AdapterCommand =
   | { type: 'playlistLoadFailed'; reference: string; error: string }
   | { type: 'playerConnected'; token: PlayerToken }
   | { type: 'playerDisconnected'; token: PlayerToken }
+  /** The grace period a `scheduleDisconnectGrace` effect asked for, for `token`. */
+  | { type: 'disconnectGraceEnded'; token: PlayerToken }
   /** The timeout a `scheduleTimeout` effect asked for, for `round`. */
   | { type: 'roundTimedOut'; round: number };
 
@@ -159,7 +171,9 @@ export type Effect =
   /** Pause the music on the Host Console (ADR 0002). */
   | { type: 'pauseAudio' }
   /** Report back with `roundTimedOut` for `round` once `delayMs` has passed. */
-  | { type: 'scheduleTimeout'; round: number; delayMs: number };
+  | { type: 'scheduleTimeout'; round: number; delayMs: number }
+  /** Report back with `disconnectGraceEnded` for `token` once `delayMs` has passed. */
+  | { type: 'scheduleDisconnectGrace'; token: PlayerToken; delayMs: number };
 
 export interface Decision {
   state: SessionState;
@@ -252,9 +266,11 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'joinSession':
       return join(state, command.nickname, command.token);
     case 'playerConnected':
-      return setOnline(state, command.token, true);
+      return setOnline(state, command.token, true, now);
     case 'playerDisconnected':
-      return setOnline(state, command.token, false);
+      return setOnline(state, command.token, false, now);
+    case 'disconnectGraceEnded':
+      return everyoneFinished(state, now) ? endRound(state, now) : { state, effects: [] };
     case 'sendGuess':
       return guess(
         state,
@@ -315,8 +331,9 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
 }
 
 /**
- * Ends the Round and reveals its track: on timeout, or early when the Host asks. The music pauses
- * (ADR 0002), and the last draft of each field still open is auto-submitted.
+ * Ends the Round and reveals its track: on timeout, early when the Host asks, or once everyone has
+ * finished. The music pauses (ADR 0002), and the last draft of each field still open is
+ * auto-submitted.
  */
 function endRound(state: SessionState, now: number): Decision {
   const { phase, round } = state;
@@ -329,7 +346,7 @@ function endRound(state: SessionState, now: number): Decision {
 
 /**
  * Submits the last draft of each field no one sent or passed, timed at the Round's end: when it
- * times out, even if the timeout is handled a little later, or `now` when the Host ends it early.
+ * times out, even if the timeout is handled a little later, or `now` when it ends early.
  */
 function autoSubmitDrafts(round: Round, now: number): Round {
   const endedAt = round.endsAt === null ? now : Math.min(now, round.endsAt);
@@ -384,7 +401,7 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     normalizedNickname,
     // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
     color: PLAYER_COLORS[state.players.length],
-    online: true,
+    offlineSince: null,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }
@@ -407,7 +424,34 @@ function guess(
     ...round.guesses,
     { token, field, guess: made, receivedAt: now, autoSubmitted: false },
   ];
-  return { state: { ...state, round: { ...round, guesses } }, effects: [BROADCAST] };
+  return endIfEveryoneFinished({ ...state, round: { ...round, guesses } }, now);
+}
+
+/**
+ * Ends the Round as soon as everyone it waits for has finished, so no one waits for nothing;
+ * otherwise just broadcasts the change.
+ */
+function endIfEveryoneFinished(state: SessionState, now: number): Decision {
+  return everyoneFinished(state, now) ? endRound(state, now) : { state, effects: [BROADCAST] };
+}
+
+/**
+ * Whether a Round is playing, someone taking part is connected, and every Player it waits for has
+ * sent or passed both fields. It waits for the Players taking part who are connected, or went
+ * offline less than `DISCONNECT_GRACE_MS` ago, even just before it; not for one who joined during it.
+ */
+function everyoneFinished({ phase, round, players }: SessionState, now: number): boolean {
+  if (phase !== 'round' || !round) return false;
+  const waitedFor = players.filter(
+    ({ token, offlineSince }) =>
+      round.playerTokens.includes(token) &&
+      (offlineSince === null || now - offlineSince < DISCONNECT_GRACE_MS),
+  );
+  // With no one connected, no one has finished: a dropped network must not end the Round.
+  return (
+    waitedFor.some(({ offlineSince }) => offlineSince === null) &&
+    waitedFor.every(({ token }) => GUESS_FIELDS.every((field) => isLocked(round, token, field)))
+  );
 }
 
 /**
@@ -465,16 +509,25 @@ function refuse(state: SessionState, refusal: Refusal): Decision {
   return { state, effects: [], refusal };
 }
 
-/** Marks the Player behind `token` online or offline. An unknown token changes nothing. */
-function setOnline(state: SessionState, token: PlayerToken, online: boolean): Decision {
+/**
+ * Marks the Player behind `token` online or offline. An unknown token changes nothing. Who is
+ * connected decides who the Round waits for, so it ends if everyone it waits for has now finished.
+ * A Player going offline is still waited for until their grace period ends, which is checked again
+ * then, in whatever phase they left: a Round may start meanwhile.
+ */
+function setOnline(
+  state: SessionState,
+  token: PlayerToken,
+  online: boolean,
+  now: number,
+): Decision {
   if (!isPlayer(state.players, token)) return { state, effects: [] };
-  return {
-    state: {
-      ...state,
-      players: state.players.map((player) =>
-        player.token === token ? { ...player, online } : player,
-      ),
-    },
-    effects: [BROADCAST],
-  };
+  const offlineSince = online ? null : now;
+  const players = state.players.map((player) =>
+    player.token === token ? { ...player, offlineSince } : player,
+  );
+  const decision = endIfEveryoneFinished({ ...state, players }, now);
+  if (online) return decision;
+  const grace: Effect = { type: 'scheduleDisconnectGrace', token, delayMs: DISCONNECT_GRACE_MS };
+  return { ...decision, effects: [grace, ...decision.effects] };
 }

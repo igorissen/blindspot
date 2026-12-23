@@ -95,7 +95,7 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
 
 /** The Player list the Host Console sees: Nicknames and online dots, never tokens. */
 function playerSummaries(players: Player[]): PlayerSummary[] {
-  return players.map(({ nickname, online }) => ({ nickname, online }));
+  return players.map(({ nickname, offlineSince }) => ({ nickname, online: offlineSince === null }));
 }
 
 /** The Player list the Board sees: Nicknames and neon colors, never tokens. */
