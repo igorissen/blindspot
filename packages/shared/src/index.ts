@@ -88,13 +88,16 @@ export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
 export type PlayerToken = string;
 
 /**
- * The Guess normalization (#8): lowercase, no accents, `&`→`and`, no punctuation,
- * collapsed whitespace, no leading "The". Nicknames are compared after it, so
- * "Alice", "ALICE" and " Álice! " all collide.
+ * The Guess normalization (#8): lowercase, no accents, ø, æ and ß folded to o, ae and ss,
+ * `&`→`and`, no punctuation, collapsed whitespace, no leading "The". Nicknames are compared after
+ * it, so "Alice", "ALICE" and " Álice! " all collide, and so do "Bjørn" and "Bjorn".
  */
 export function normalize(text: string): string {
   return text
     .toLowerCase()
+    .replace(/ø/g, 'o')
+    .replace(/æ/g, 'ae')
+    .replace(/ß/g, 'ss')
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/&/g, 'and')
