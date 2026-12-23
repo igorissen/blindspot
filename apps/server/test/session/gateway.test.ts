@@ -914,6 +914,25 @@ describe('the Session gateway', () => {
           { ...everyone[1], color: PLAYER_COLORS[1] },
         ]);
       });
+      it('pushes a Draft only to its Player’s Controllers: no other display is sent a snapshot', async () => {
+        const { host, board, alice, bob } = await bothPlaying();
+        const bobsToken = (await bob.snapshotWhere((s) => s.you !== null)).you?.token;
+        const bobsOtherTab = await server.connect('play', bobsToken);
+        const others = [host, board, alice] as TestDisplay<Display>[];
+        const before = others.map((display) => display.snapshots.length);
+
+        await guess(bob, { type: 'draftGuess', field: 'title', text: 'Secret' });
+
+        for (const phone of [bob, bobsOtherTab]) {
+          await phone.snapshotWhere((s) => s.yourDrafts?.title === 'Secret');
+        }
+        // A refused command is a round trip on each socket: a push sent before it has arrived.
+        for (const display of others) {
+          await display.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'X' });
+        }
+        expect(others.map((display) => display.snapshots.length)).toEqual(before);
+      });
+
       it('submits a Player’s last draft when time runs out, even once their phone went offline', async () => {
         const { board, alice } = await bothPlaying();
         expect(await guess(alice, { type: 'draftGuess', field: 'title', text: 'Secret' })).toEqual({

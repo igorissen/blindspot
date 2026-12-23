@@ -55,6 +55,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
+      pushToPlayer: ({ token }) => this.pushToPlayer(token),
       listPlaylists: () =>
         this.reportBack(
           this.music.listPlaylists().then(
@@ -295,6 +296,12 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     for (const [socket, token] of this.playSockets) {
       socket.emit(SNAPSHOT_EVENT, this.snapshotFor('play', token));
     }
+  }
+
+  /** Sends the Player behind `token` their snapshot, on every Controller holding it open. */
+  private pushToPlayer(token: PlayerToken): void {
+    const snapshot = this.snapshotFor('play', token);
+    for (const socket of this.tokenSockets.get(token) ?? []) socket.emit(SNAPSHOT_EVENT, snapshot);
   }
 
   private snapshotFor<D extends Display>(display: D, playerToken?: PlayerToken): SnapshotFor[D] {

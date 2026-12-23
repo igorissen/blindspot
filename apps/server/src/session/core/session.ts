@@ -145,6 +145,8 @@ export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers';
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
   | { type: 'broadcast' }
+  /** Push a fresh snapshot only to the Player Controllers holding `token`: the change shows on no other display. */
+  | { type: 'pushToPlayer'; token: PlayerToken }
   /** Ask the music source for the Playlists, then report back with `playlistsListed` or `playlistsListFailed`. */
   | { type: 'listPlaylists' }
   /**
@@ -410,7 +412,7 @@ function guess(
 
 /**
  * Keeps what the Player has typed in one open field, trimmed, replacing their earlier draft of
- * it; an empty draft clears it. Only the Player's own Controller is shown it.
+ * it; an empty draft clears it. Only the Player's own snapshot shows it, so only it is pushed.
  */
 function draft(
   state: SessionState,
@@ -424,7 +426,10 @@ function draft(
   const others = round.drafts.filter((other) => other.token !== token || other.field !== field);
   const trimmed = text.trim();
   const drafts = trimmed ? [...others, { token, field, text: trimmed }] : others;
-  return { state: { ...state, round: { ...round, drafts } }, effects: [BROADCAST] };
+  return {
+    state: { ...state, round: { ...round, drafts } },
+    effects: [{ type: 'pushToPlayer', token }],
+  };
 }
 
 /**

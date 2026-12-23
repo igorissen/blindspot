@@ -849,7 +849,7 @@ describe('decide', () => {
         );
 
         expect(refusal).toBeUndefined();
-        expect(effects).toEqual([{ type: 'broadcast' }]);
+        expect(effects).toEqual([{ type: 'pushToPlayer', token: 'tok-1' }]);
         expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourDrafts).toEqual({
           title: 'Trac',
           artist: '',

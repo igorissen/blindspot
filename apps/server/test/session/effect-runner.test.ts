@@ -5,6 +5,7 @@ import { EffectRunner, type EffectHandlers } from '../../src/session/effect-runn
 function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
   return {
     broadcast: vi.fn(),
+    pushToPlayer: vi.fn(),
     listPlaylists: vi.fn(),
     loadPlaylist: vi.fn(),
     playTrack: vi.fn(),
