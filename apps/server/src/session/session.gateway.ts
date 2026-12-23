@@ -111,7 +111,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
           }
         });
       },
-      // Never cancelled: the core ignores a grace period that a reconnect or a later disconnect outdated.
+      // Never cancelled: the core checks again who it waits for at that time, so an outdated one changes nothing.
       scheduleDisconnectGrace: ({ token, delayMs }) => {
         this.clock.schedule(delayMs, () => {
           try {

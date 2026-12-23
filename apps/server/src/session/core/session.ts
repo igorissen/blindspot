@@ -436,9 +436,9 @@ function endIfEveryoneFinished(state: SessionState, now: number): Decision {
 }
 
 /**
- * Whether a Round is playing and every Player it waits for has sent or passed both fields. It
- * waits for the Players taking part who are connected, or went offline less than
- * `DISCONNECT_GRACE_MS` ago; not for one who joined during it.
+ * Whether a Round is playing, someone taking part is connected, and every Player it waits for has
+ * sent or passed both fields. It waits for the Players taking part who are connected, or went
+ * offline less than `DISCONNECT_GRACE_MS` ago, even just before it; not for one who joined during it.
  */
 function everyoneFinished({ phase, round, players }: SessionState, now: number): boolean {
   if (phase !== 'round' || !round) return false;
@@ -447,9 +447,9 @@ function everyoneFinished({ phase, round, players }: SessionState, now: number):
       round.playerTokens.includes(token) &&
       (online || (offlineSince !== null && now - offlineSince < DISCONNECT_GRACE_MS)),
   );
-  // With no one to wait for, no one has finished: a dropped network must not end the Round.
+  // With no one connected, no one has finished: a dropped network must not end the Round.
   return (
-    waitedFor.length > 0 &&
+    waitedFor.some(({ online }) => online) &&
     waitedFor.every(({ token }) => GUESS_FIELDS.every((field) => isLocked(round, token, field)))
   );
 }
@@ -512,7 +512,8 @@ function refuse(state: SessionState, refusal: Refusal): Decision {
 /**
  * Marks the Player behind `token` online or offline. An unknown token changes nothing. Who is
  * connected decides who the Round waits for, so it ends if everyone it waits for has now finished.
- * A Player going offline during a Round is still waited for until their grace period ends.
+ * A Player going offline is still waited for until their grace period ends, which is checked again
+ * then, in whatever phase they left: a Round may start meanwhile.
  */
 function setOnline(
   state: SessionState,
@@ -526,7 +527,7 @@ function setOnline(
     player.token === token ? { ...player, online, offlineSince } : player,
   );
   const decision = endIfEveryoneFinished({ ...state, players }, now);
-  if (online || decision.state.phase !== 'round') return decision;
+  if (online) return decision;
   const grace: Effect = { type: 'scheduleDisconnectGrace', token, delayMs: DISCONNECT_GRACE_MS };
   return { ...decision, effects: [grace, ...decision.effects] };
 }
