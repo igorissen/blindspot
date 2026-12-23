@@ -202,7 +202,7 @@ export interface RaceMark {
 }
 
 /** One Player's card in the Board's submission race: a mark per field, `null` while it is open. */
-export interface RacingPlayer extends BoardPlayerSummary {
+export interface RacingPlayer extends BoardPlayerCard {
   marks: Record<GuessField, RaceMark | null>;
 }
 
@@ -264,6 +264,11 @@ export interface PlayerSummary {
 export interface BoardPlayerSummary {
   nickname: string;
   color: PlayerColor;
+}
+
+/** A Player's card on the Board, dimmed while they are offline. */
+export interface BoardPlayerCard extends BoardPlayerSummary {
+  online: boolean;
 }
 
 /**
@@ -343,8 +348,8 @@ export interface HostStanding extends Standing {
 export interface BoardSnapshot extends SnapshotBase {
   /** The Join URL, which the Board shows as a QR code between Rounds: in Joining and at the Reveal. */
   joinUrl: string;
-  /** The Players who joined, in join order, each with their neon color. */
-  players: BoardPlayerSummary[];
+  /** The Players who joined, in join order, each with their neon color and whether they are online. */
+  players: BoardPlayerCard[];
   /** The current Round's countdown, without its track; `null` before the first Round. */
   round: RoundTimer | null;
   /**
@@ -425,3 +430,10 @@ export const DISPLAY_CLOSED_EVENT = 'displayClosed';
  * which has no Player: the phone says so, then offers the join screen.
  */
 export const PLAYER_REMOVED_EVENT = 'playerRemoved';
+/**
+ * Sent to a Player Controller that connects with a token the Session doesn't know, which no Host
+ * removed: the server restarted or a New Session began since. A New Session also sends it to each
+ * Controller connected under an old token. The phone says the Session ended and
+ * offers the join screen.
+ */
+export const PLAYER_TOKEN_REJECTED_EVENT = 'playerTokenRejected';

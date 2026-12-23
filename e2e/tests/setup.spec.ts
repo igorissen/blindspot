@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startSession } from '../support/session.js';
 
 test('The Host picks a Playlist, starts the Session and goes back to Setup', async ({
   page: host,
@@ -8,9 +9,7 @@ test('The Host picks a Playlist, starts the Session and goes back to Setup', asy
   await board.goto('/board');
   await host.goto('/host');
 
-  await host.getByRole('button', { name: /Neon Nights/ }).click();
-  await expect(host.locator('[data-playlist-status]')).toHaveText('7 tracks loaded, 3 skipped');
-  await host.getByRole('button', { name: 'Start Session' }).click();
+  await startSession(host);
 
   await expect(host.locator('[data-phase]')).toHaveText('Joining');
   await expect(board.locator('[data-phase]')).toHaveText('Joining');

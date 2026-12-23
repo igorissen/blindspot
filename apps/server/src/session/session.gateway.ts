@@ -14,6 +14,7 @@ import {
   MAX_PLAYERS,
   NICKNAME_LIMITS,
   PLAYER_REMOVED_EVENT,
+  PLAYER_TOKEN_REJECTED_EVENT,
   type PlayerToken,
   SNAPSHOT_EVENT,
   type SnapshotFor,
@@ -149,8 +150,13 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         // leaves the Controller free to join again.
         const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
         this.playSockets.set(socket, token);
-        // A Player removed while their Controller was offline is told now.
-        if (playerToken && this.store.wasRemoved(playerToken)) socket.emit(PLAYER_REMOVED_EVENT);
+        // A Player removed while their Controller was offline is told now; any other unknown
+        // token is from a Session that has ended, by a restart or a New Session.
+        if (playerToken && !token) {
+          socket.emit(
+            this.store.wasRemoved(playerToken) ? PLAYER_REMOVED_EVENT : PLAYER_TOKEN_REJECTED_EVENT,
+          );
+        }
         // addTokenSocket broadcasts when the first socket for the token connects,
         // which already sends this socket its snapshot. Otherwise, send it directly.
         const broadcasted = token ? this.addTokenSocket(token, socket) : false;
@@ -314,12 +320,15 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   /**
-   * Lets go of every token the Player Controllers hold: the Session no longer knows them, so each
-   * Controller stays connected with no Player, free to join again. Each socket's disconnect then
-   * reports nothing, since it holds no token.
+   * Lets go of every token the Player Controllers hold and tells each Controller that held one its
+   * Session ended: the Session no longer knows them, so each Controller stays connected with no
+   * Player, free to join again. Each socket's disconnect then reports nothing, since it holds no token.
    */
   private revokePlayerTokens(): void {
-    for (const socket of this.playSockets.keys()) this.playSockets.set(socket, undefined);
+    for (const [socket, token] of this.playSockets) {
+      if (token) socket.emit(PLAYER_TOKEN_REJECTED_EVENT);
+      this.playSockets.set(socket, undefined);
+    }
     this.tokenSockets.clear();
   }
 

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { startSession } from '../support/session.js';
 
 test('A Board refresh or a second Board tab takes over, and the old tab says so', async ({
   page: host,
@@ -19,9 +20,7 @@ test('A Board refresh or a second Board tab takes over, and the old tab says so'
   await secondBoard.reload();
   await expect(secondBoard.locator('[data-phase]')).toHaveText('Setup');
 
-  await host.getByRole('button', { name: /Neon Nights/ }).click();
-  await expect(host.locator('[data-playlist-status]')).toHaveText('7 tracks loaded, 3 skipped');
-  await host.getByRole('button', { name: 'Start Session' }).click();
+  await startSession(host);
 
   await expect(secondBoard.locator('[data-phase]')).toHaveText('Joining');
   await expect(firstBoard.getByRole('alert')).toHaveText('Opened in another tab');

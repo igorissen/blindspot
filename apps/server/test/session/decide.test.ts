@@ -578,6 +578,15 @@ describe('decide', () => {
         ]);
       });
 
+      it('tells the Board which Players are offline, so it dims their cards', () => {
+        const snapshot = snapshotFor(withPlayers(), 'board', CONTEXT);
+
+        expect(snapshot.players.map(({ nickname, online }) => ({ nickname, online }))).toEqual([
+          { nickname: 'Alice', online: true },
+          { nickname: 'Bob', online: false },
+        ]);
+      });
+
       it('tells a Player Controller who has not joined that it has no Player yet', () => {
         const snapshot = snapshotFor(joining(), 'play', CONTEXT);
 
@@ -607,8 +616,8 @@ describe('decide', () => {
           serverNow: 0,
           joinUrl: CONTEXT.joinUrl,
           players: [
-            { nickname: 'Alice', color: '#FF2E93' },
-            { nickname: 'Bob', color: '#1FE5FF' },
+            { nickname: 'Alice', color: '#FF2E93', online: true },
+            { nickname: 'Bob', color: '#1FE5FF', online: false },
           ],
           round: null,
           race: null,
@@ -1316,6 +1325,7 @@ describe('decide', () => {
           {
             nickname: 'Alice',
             color: PLAYER_COLORS[0],
+            online: true,
             marks: {
               title: { status: 'sent', elapsedMs: 1_600 },
               artist: { status: 'passed', elapsedMs: 1_601 },
@@ -1324,6 +1334,7 @@ describe('decide', () => {
           {
             nickname: 'Bob',
             color: PLAYER_COLORS[1],
+            online: true,
             marks: { title: null, artist: { status: 'sent', elapsedMs: 1_602 } },
           },
         ]);
@@ -1331,8 +1342,32 @@ describe('decide', () => {
 
       it('lists every Player in the race with open fields before the track plays', () => {
         expect(snapshotFor(starting(), 'board', CONTEXT).race).toEqual([
-          { nickname: 'Alice', color: PLAYER_COLORS[0], marks: { title: null, artist: null } },
-          { nickname: 'Bob', color: PLAYER_COLORS[1], marks: { title: null, artist: null } },
+          {
+            nickname: 'Alice',
+            color: PLAYER_COLORS[0],
+            online: true,
+            marks: { title: null, artist: null },
+          },
+          {
+            nickname: 'Bob',
+            color: PLAYER_COLORS[1],
+            online: true,
+            marks: { title: null, artist: null },
+          },
+        ]);
+      });
+
+      it('tells the Board which racing Players are offline, so it dims their cards', () => {
+        const offline = decide(guessed(), { type: 'playerDisconnected', token: 'tok-2' }, 6_000);
+
+        expect(
+          snapshotFor(offline.state, 'board', CONTEXT).race?.map(({ nickname, online }) => ({
+            nickname,
+            online,
+          })),
+        ).toEqual([
+          { nickname: 'Alice', online: true },
+          { nickname: 'Bob', online: false },
         ]);
       });
 

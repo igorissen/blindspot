@@ -1,26 +1,27 @@
 import type { BoardSnapshot } from '@blindspot/shared';
 import { raceCards } from './race-view';
 
-/** A Board snapshot mid-Round: Alice sent her Title at 4.2 s and passed her Artist; Bob has sent nothing. */
+/** A Board snapshot mid-Round: Alice sent her Title at 4.2 s and passed her Artist; Bob, offline, has sent nothing. */
 const RACING: BoardSnapshot = {
   phase: 'round',
   serverNow: 10_000,
   joinUrl: 'http://192.168.1.5:8888/play',
   players: [
-    { nickname: 'Alice', color: '#FF2E93' },
-    { nickname: 'bob', color: '#1FE5FF' },
+    { nickname: 'Alice', color: '#FF2E93', online: true },
+    { nickname: 'bob', color: '#1FE5FF', online: false },
   ],
   round: { number: 1, roundEndsAt: 31_000 },
   race: [
     {
       nickname: 'Alice',
       color: '#FF2E93',
+      online: true,
       marks: {
         title: { status: 'sent', elapsedMs: 4_200 },
         artist: { status: 'passed', elapsedMs: 12_750 },
       },
     },
-    { nickname: 'bob', color: '#1FE5FF', marks: { title: null, artist: null } },
+    { nickname: 'bob', color: '#1FE5FF', online: false, marks: { title: null, artist: null } },
   ],
   reveal: null,
   standings: null,
@@ -33,6 +34,7 @@ describe('raceCards', () => {
       {
         nickname: 'Alice',
         color: '#FF2E93',
+        online: true,
         marks: [
           { field: 'title', status: 'sent', time: '4.2 s', label: 'Title sent in 4.2 s' },
           { field: 'artist', status: 'passed', time: '12.7 s', label: 'Artist passed in 12.7 s' },
@@ -41,6 +43,7 @@ describe('raceCards', () => {
       {
         nickname: 'bob',
         color: '#1FE5FF',
+        online: false,
         marks: [
           { field: 'title', status: 'open', time: null, label: 'Title not sent yet' },
           { field: 'artist', status: 'open', time: null, label: 'Artist not sent yet' },
@@ -61,6 +64,7 @@ describe('raceCards', () => {
         {
           nickname: 'Alice',
           color: '#FF2E93',
+          online: true,
           marks: { title: { status: 'sent', elapsedMs }, artist: null },
         },
       ],

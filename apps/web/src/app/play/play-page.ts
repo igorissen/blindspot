@@ -28,7 +28,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * track, the Player's own points, grade and rank, and every Player's Guesses and points. A Player
  * who joined during a Round is told they play from the next one. At the Results it shows the
  * Player's final rank. A voided Round shows it was skipped and scored nothing. A Player the Host
- * removes is told so, then offered the join screen again.
+ * removes is told so, then offered the join screen again. A Player whose stored token the server no
+ * longer knows, after a restart or a New Session, is told their Session ended and offered the join screen.
  */
 @Component({
   selector: 'bs-play-page',
@@ -38,6 +39,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     <p data-phase>{{ phase() }}</p>
 
     @if (snapshot(); as snapshot) {
+      @if (sessionEnded() && !removed()) {
+        <p role="alert">This game has ended. Join the new one.</p>
+      }
       @if (removed()) {
         <p role="alert">Removed by the Host</p>
         <button type="button" (click)="removed.set(false)">Back to the join screen</button>
@@ -252,18 +256,29 @@ export default class PlayPage {
    * screen, where joining again makes them a new Player.
    */
   protected readonly removed = signal(false);
+  /**
+   * Whether the server rejected the stored token, so the Session this phone joined has ended: it says
+   * so until the Player joins the new one.
+   */
+  protected readonly sessionEnded = signal(false);
 
   constructor() {
     this.session.onPlayerRemoved(() => {
       localStorage.removeItem(PLAYER_TOKEN_KEY);
       this.removed.set(true);
     });
+    this.session.onPlayerTokenRejected(() => {
+      localStorage.removeItem(PLAYER_TOKEN_KEY);
+      this.sessionEnded.set(true);
+    });
 
     // Keep the token in localStorage as soon as the server issues one, so a
     // reload or a phone lock reconnects the Player instead of asking to join.
     effect(() => {
       const you = this.snapshot()?.you;
-      if (you) localStorage.setItem(PLAYER_TOKEN_KEY, you.token);
+      if (!you) return;
+      localStorage.setItem(PLAYER_TOKEN_KEY, you.token);
+      this.sessionEnded.set(false);
     });
   }
 

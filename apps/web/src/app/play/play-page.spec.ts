@@ -1,4 +1,9 @@
-import { PLAYER_REMOVED_EVENT, type PlayerSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
+import {
+  PLAYER_REMOVED_EVENT,
+  PLAYER_TOKEN_REJECTED_EVENT,
+  type PlayerSnapshot,
+  SNAPSHOT_EVENT,
+} from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
@@ -131,6 +136,21 @@ describe('the Player Controller', () => {
 
     expect(text()).toContain('Alice');
     expect(page().querySelector('input[name="nickname"]')).toBeNull();
+  });
+
+  it('reconnects with the playerToken issued since the page opened: a phone lock costs no reload', async () => {
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    await fixture.whenStable();
+
+    expect(socket.auth.playerToken).toBe('tok-123');
+  });
+
+  it('reconnects with no playerToken once the server rejected it', () => {
+    localStorage.setItem(PLAYER_TOKEN_KEY, 'tok-from-an-old-session');
+    open();
+    socket.emit(PLAYER_TOKEN_REJECTED_EVENT, undefined);
+
+    expect(socket.auth.playerToken).toBeUndefined();
   });
 
   it('reconnects with the stored playerToken', () => {
@@ -559,6 +579,37 @@ describe('the Player Controller', () => {
 
       expect(alert()).toBeUndefined();
       expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
+    });
+  });
+
+  describe('when the server no longer knows the stored token', () => {
+    beforeEach(() => {
+      localStorage.setItem(PLAYER_TOKEN_KEY, 'tok-from-an-old-session');
+      open();
+      socket.emit(PLAYER_TOKEN_REJECTED_EVENT, undefined);
+    });
+
+    it('says the Session ended, forgets the token and offers the join screen', () => {
+      receive(JOINING);
+
+      expect(alert()).toBe('This game has ended. Join the new one.');
+      expect(localStorage.getItem(PLAYER_TOKEN_KEY)).toBeNull();
+      expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
+    });
+
+    it('says the Session ended even while the new one is not open yet', () => {
+      receive(SETUP);
+
+      expect(alert()).toBe('This game has ended. Join the new one.');
+      expect(text()).toContain('not open yet');
+    });
+
+    it('stops saying so once the Player joins the new Session', () => {
+      receive(JOINING);
+      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
+
+      expect(alert()).toBeUndefined();
+      expect(text()).toContain('Joined as Alice');
     });
   });
 });

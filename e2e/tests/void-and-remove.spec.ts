@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
+import { startSession } from '../support/session.js';
 
 /** Joins the Session as `nickname` from a phone, and waits until it is in. */
 async function join(phone: Page, nickname: string): Promise<void> {
@@ -16,9 +17,7 @@ test('The Host removes a Player, who joins again, then voids a Round, which scor
   const board = await context.newPage();
   await board.goto('/board');
   await host.goto('/host');
-  await host.getByRole('button', { name: /Neon Nights/ }).click();
-  await expect(host.locator('[data-playlist-status]')).toHaveText('7 tracks loaded, 3 skipped');
-  await host.getByRole('button', { name: 'Start Session' }).click();
+  await startSession(host);
 
   const alice = await openPhone('iphone', '/play');
   const bob = await openPhone('pixel', '/play');

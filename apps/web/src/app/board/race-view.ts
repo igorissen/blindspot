@@ -11,6 +11,8 @@ import { GUESS_FIELD_NAMES } from '../session/guess-fields';
 export interface RaceCard {
   nickname: string;
   color: PlayerColor;
+  /** Whether the Player's phone is connected: the Board dims the card while it is not. */
+  online: boolean;
   /** One mark per Guess field, in `GUESS_FIELDS` order. */
   marks: RaceMarkView[];
 }
@@ -27,9 +29,10 @@ export interface RaceMarkView {
 
 /** The race cards for a Board snapshot, in join order: none outside a Round. */
 export function raceCards(snapshot: BoardSnapshot | undefined): RaceCard[] {
-  return (snapshot?.race ?? []).map(({ nickname, color, marks }) => ({
+  return (snapshot?.race ?? []).map(({ nickname, color, online, marks }) => ({
     nickname,
     color,
+    online,
     marks: GUESS_FIELDS.map((field) => markView(field, marks[field])),
   }));
 }

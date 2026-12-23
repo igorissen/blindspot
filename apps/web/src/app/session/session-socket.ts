@@ -10,6 +10,7 @@ import {
   isLaptopDisplay,
   type LaptopDisplay,
   PLAYER_REMOVED_EVENT,
+  PLAYER_TOKEN_REJECTED_EVENT,
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
@@ -24,12 +25,17 @@ export interface SessionSocket {
   on(event: typeof SNAPSHOT_EVENT, listener: (snapshot: never) => void): void;
   on(event: typeof DISPLAY_CLOSED_EVENT, listener: (closed: DisplayClosed) => void): void;
   on(event: typeof PLAYER_REMOVED_EVENT, listener: () => void): void;
+  on(event: typeof PLAYER_TOKEN_REJECTED_EVENT, listener: () => void): void;
   emit(event: typeof COMMAND_EVENT, command: Command): void;
   emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck>;
   disconnect(): void;
 }
 
-export type SessionSocketFactory = (auth: DisplayAuth) => SessionSocket;
+/**
+ * Opens a connection that reads its auth from `auth` each time it connects, so a Player Controller
+ * that reconnects after a phone lock or a server restart sends the token it holds by then.
+ */
+export type SessionSocketFactory = (auth: () => DisplayAuth) => SessionSocket;
 
 /** Opens the Socket.IO connection to the server that served the page. Specs swap in a fake. */
 export const SESSION_SOCKET_FACTORY = new InjectionToken<SessionSocketFactory>(
@@ -37,7 +43,7 @@ export const SESSION_SOCKET_FACTORY = new InjectionToken<SessionSocketFactory>(
   {
     providedIn: 'root',
     factory: () => (auth) => {
-      const socket = io({ auth });
+      const socket = io({ auth: (send) => send(auth()) });
       const sessionSocket: SessionSocket = {
         on: (event, listener) => {
           socket.on(event, listener as (...args: unknown[]) => void);
@@ -65,6 +71,11 @@ export interface SessionConnection<D extends Display> {
   closedMessage: Signal<string | undefined>;
   /** Calls `listener` each time the Host removes the Player this Player Controller belongs to. */
   onPlayerRemoved(listener: () => void): void;
+  /**
+   * Calls `listener` when the server no longer knows the token this Player Controller reconnected
+   * with: the Session it joined has ended, by a server restart or a New Session.
+   */
+  onPlayerTokenRejected(listener: () => void): void;
 }
 
 function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): string {
@@ -81,7 +92,7 @@ function authFor(display: Display): DisplayAuth {
 
 /** Connects the calling page to the Session as `display`. The connection closes with the page. */
 export function injectSession<D extends Display>(display: D): SessionConnection<D> {
-  const socket = inject(SESSION_SOCKET_FACTORY)(authFor(display));
+  const socket = inject(SESSION_SOCKET_FACTORY)(() => authFor(display));
   const snapshot = signal<SnapshotFor[D] | undefined>(undefined);
   const closed = signal<string | undefined>(undefined);
   socket.on(SNAPSHOT_EVENT, (next: SnapshotFor[D]) => snapshot.set(next));
@@ -95,6 +106,7 @@ export function injectSession<D extends Display>(display: D): SessionConnection<
     sendWithAck: (command) => socket.emitWithAck(COMMAND_EVENT, command),
     closedMessage: closed.asReadonly(),
     onPlayerRemoved: (listener) => socket.on(PLAYER_REMOVED_EVENT, listener),
+    onPlayerTokenRejected: (listener) => socket.on(PLAYER_TOKEN_REJECTED_EVENT, listener),
   };
 }
 
