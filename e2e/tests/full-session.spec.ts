@@ -26,6 +26,7 @@ async function pass(phone: Page, name: 'title' | 'artist'): Promise<void> {
   await expect(field(phone, name).locator('form')).toHaveCount(0);
 }
 
+/** Joins the Session as `nickname` from a phone, and waits until it is in. */
 async function join(phone: Page, nickname: string): Promise<void> {
   await phone.getByLabel('Nickname').fill(nickname);
   await phone.getByRole('button', { name: 'Join' }).click();

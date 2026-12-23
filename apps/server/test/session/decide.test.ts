@@ -2300,6 +2300,29 @@ describe('decide', () => {
           ],
         ],
         [
+          'a Player’s two right fields of a Round add up',
+          [
+            {
+              steps: [
+                ['tok-1', 'title', 'right', 1],
+                ['tok-1', 'artist', 'right', 1],
+              ],
+            },
+            {
+              steps: [
+                ['tok-2', 'title', 'right', 1],
+                ['tok-2', 'artist', 'right', 5],
+              ],
+            },
+          ],
+          [
+            ['Alice', 6, 1],
+            ['Bob', 6, 2],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
           'an auto-submitted right Guess counts as the full Round length, however early the Round ended',
           [
             { steps: [['tok-1', 'title', 'drafted', 5]], endsAfter: 20 },

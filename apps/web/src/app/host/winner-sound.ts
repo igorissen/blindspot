@@ -7,6 +7,7 @@ import { InjectionToken } from '@angular/core';
 export interface WinnerSound {
   /** Called inside the Host's *Final results* click: browsers let a page play sound only after one. */
   unlock(): void;
+  /** Plays the sound once; nothing until `unlock` has run. */
   play(): void;
 }
 
@@ -47,6 +48,7 @@ export function synthesizedWinnerSound(): WinnerSound {
   };
 }
 
+/** The Host Console's winner sound. Specs swap in one that counts its plays. */
 export const WINNER_SOUND = new InjectionToken<WinnerSound>('WinnerSound', {
   providedIn: 'root',
   factory: synthesizedWinnerSound,

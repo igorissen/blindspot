@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
@@ -37,7 +37,7 @@ import { WINNER_SOUND } from './winner-sound';
 @Component({
   selector: 'bs-host-page',
   imports: [JudgementMark, NgTemplateOutlet],
-  host: { '(document:keydown.escape)': 'confirmingEnd.set(false)' },
+  host: { '(document:keydown.escape)': 'closeMenus()' },
   template: `
     <h1>Host Console</h1>
     @if (session.closedMessage(); as message) {
@@ -413,7 +413,11 @@ export default class HostPage {
   protected readonly session = injectSession('host');
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
-  protected readonly menuOpen = signal(false);
+  /** Whether the ⋯ menu is open: it closes whenever the phase changes, and on Esc. */
+  protected readonly menuOpen = linkedSignal({
+    source: () => this.snapshot()?.phase,
+    computation: () => false,
+  });
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly startRoundError = signal<string | undefined>(undefined);
   /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
@@ -560,16 +564,25 @@ export default class HostPage {
     if (!ack.ok) this.startRoundError.set(ack.error);
   }
 
+  /** Goes back to Setup from Joining, unlocking the Playlist. */
   protected backToSetup(): void {
     this.menuOpen.set(false);
     this.session.send({ type: 'backToSetup' });
   }
 
+  /** Esc closes the ⋯ menu and cancels a confirm. */
+  protected closeMenus(): void {
+    this.menuOpen.set(false);
+    this.confirmingEnd.set(false);
+  }
+
+  /** Asks the Host to confirm *End Session*, which can't be undone. */
   protected askToEndSession(): void {
     this.menuOpen.set(false);
     this.confirmingEnd.set(true);
   }
 
+  /** Ends the Session once the Host confirmed: the server reveals the Round playing first. */
   protected endSession(): void {
     this.confirmingEnd.set(false);
     this.session.send({ type: 'endSession' });

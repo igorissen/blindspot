@@ -56,11 +56,11 @@ const PROJECTIONS: {
     tracksLeft: tracksLeft(state),
     upNext: upNext(state),
     standings:
-      state.phase === 'results'
-        ? finalStandings(state.players, state.roundScores).map(
-            ({ player: { nickname }, points, rank }) => ({ nickname, points, rank }),
-          )
-        : null,
+      resultsStandings(state)?.map(({ player: { nickname }, points, rank }) => ({
+        nickname,
+        points,
+        rank,
+      })) ?? null,
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -137,8 +137,13 @@ function playerSummaries({ players, roundScores }: SessionState): PlayerSummary[
  * The Standings, which the Board and Player Controllers show only at the Reveal and, final, at the
  * Results; `null` in every other phase.
  */
-function revealedStandings({ phase, players, roundScores }: SessionState): PlayerStanding[] | null {
-  if (phase === 'reveal') return standings(players, roundScores);
+function revealedStandings(state: SessionState): PlayerStanding[] | null {
+  if (state.phase === 'reveal') return standings(state.players, state.roundScores);
+  return resultsStandings(state);
+}
+
+/** The final Standings, which every display shows at the Results; `null` before them. */
+function resultsStandings({ phase, players, roundScores }: SessionState): PlayerStanding[] | null {
   return phase === 'results' ? finalStandings(players, roundScores) : null;
 }
 

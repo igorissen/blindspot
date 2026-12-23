@@ -735,6 +735,19 @@ describe('the Host Console', () => {
         expect(socket.sent).not.toContainEqual({ type: 'endSession' });
       });
 
+      it('closes the ⋯ menu when the phase changes, and on Esc', () => {
+        receive(JOINED);
+        click('⋯');
+        receive(PLAYING);
+        expect(() => button('End Session')).toThrow();
+
+        click('⋯');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        fixture.detectChanges();
+
+        expect(() => button('End Session')).toThrow();
+      });
+
       it('offers no End Session before the first Round, nor once no Round is left', () => {
         receive(JOINED);
         click('⋯');

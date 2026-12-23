@@ -2,7 +2,7 @@ import { Component, computed, input } from '@angular/core';
 import type { BoardStanding } from '@blindspot/shared';
 import { initialOf } from './initial';
 import { OnBeat } from './on-beat';
-import { podium } from './podium-view';
+import { podiumView } from './podium-view';
 
 /**
  * The Results on the Board: the first three positions stand on a podium, second on the left,
@@ -19,7 +19,7 @@ import { podium } from './podium-view';
         @for (step of view().podium; track step.place) {
           <li class="step" [attr.data-place]="step.place">
             <ul class="winners">
-              @for (winner of step.standings; track winner.nickname; let index = $index) {
+              @for (winner of step.players; track winner.nickname; let index = $index) {
                 <li class="winner">
                   <span
                     aria-hidden="true"
@@ -267,5 +267,5 @@ export class BoardResults {
   readonly clockOffset = input.required<number>();
   /** The letter on a Player's avatar. */
   protected readonly initial = initialOf;
-  protected readonly view = computed(() => podium(this.standings()));
+  protected readonly view = computed(() => podiumView(this.standings()));
 }

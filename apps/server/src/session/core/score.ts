@@ -69,12 +69,17 @@ export function sessionPoints(roundScores: RoundScores[], token: PlayerToken): n
 /** A Player's Standing, with the Player it belongs to. */
 export type PlayerStanding = Standing & { player: Player };
 
+/** How long the Player behind `token` took over their right Guesses in every revealed Round. */
+export function sessionRightGuessMs(roundScores: RoundScores[], token: PlayerToken): number {
+  return roundScores.reduce((sum, { byPlayer }) => sum + (byPlayer[token]?.rightGuessMs ?? 0), 0);
+}
+
 /**
  * The Standings at a Reveal: every Player ranked by their points in the Session, most first and in
  * join order between equals, who share a rank; the next rank skips past them (1, 1, 3).
  */
 export function standings(players: Player[], roundScores: RoundScores[]): PlayerStanding[] {
-  return rank(
+  return rankBy(
     players.map((player) => ({ player, points: sessionPoints(roundScores, player.token) })),
     (a, b) => b.points - a.points,
   );
@@ -85,14 +90,11 @@ export function standings(players: Player[], roundScores: RoundScores[]): Player
  * ranked by the lowest total time over their right Guesses; those still level share the position.
  */
 export function finalStandings(players: Player[], roundScores: RoundScores[]): PlayerStanding[] {
-  return rank(
+  return rankBy(
     players.map((player) => ({
       player,
       points: sessionPoints(roundScores, player.token),
-      rightGuessMs: roundScores.reduce(
-        (sum, { byPlayer }) => sum + (byPlayer[player.token]?.rightGuessMs ?? 0),
-        0,
-      ),
+      rightGuessMs: sessionRightGuessMs(roundScores, player.token),
     })),
     (a, b) => b.points - a.points || a.rightGuessMs - b.rightGuessMs,
   ).map(({ player, points, rank }) => ({ player, points, rank }));
@@ -102,7 +104,7 @@ export function finalStandings(players: Player[], roundScores: RoundScores[]): P
  * Sorts `entries` by `compare`, keeping join order between equals, and gives each the rank of 1
  * plus how many come strictly before it, so equals share a rank.
  */
-function rank<E extends { player: Player; points: number }>(
+function rankBy<E extends { player: Player; points: number }>(
   entries: E[],
   compare: (a: E, b: E) => number,
 ): (E & { rank: number })[] {
