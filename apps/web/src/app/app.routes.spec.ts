@@ -46,6 +46,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     round: null,
     reveal: null,
     yourGuesses: null,
+    yourDrafts: null,
     revealedGuesses: null,
   },
 };

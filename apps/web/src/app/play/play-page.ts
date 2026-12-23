@@ -5,6 +5,7 @@ import {
   type GuessField,
   MAX_GUESS_LENGTH,
   NICKNAME_LIMITS,
+  type PlayerDrafts,
   type PlayerGuesses,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
@@ -149,10 +150,17 @@ export default class PlayPage {
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly maxGuessLength = MAX_GUESS_LENGTH;
   protected readonly label = guessLabel;
-  /** What the Player has typed in each field and not sent yet, emptied when a new Round starts. */
-  protected readonly drafts = linkedSignal<number | undefined, Record<GuessField, string>>({
+  /**
+   * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the
+   * server kept, so a reload mid-Round restores them; a later snapshot never overwrites typing.
+   */
+  protected readonly drafts = linkedSignal<number | undefined, PlayerDrafts>({
     source: () => this.snapshot()?.round?.number,
-    computation: () => perField(''),
+    // The source is read on every snapshot, not only when the Round number changes: keep typing.
+    computation: (round, previous) =>
+      previous && previous.source === round
+        ? previous.value
+        : (this.snapshot()?.yourDrafts ?? perField('')),
   });
   /** The fields whose Send or Pass awaits the server's answer, so a double tap sends once. */
   protected readonly pending = signal(perField(false));

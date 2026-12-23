@@ -410,7 +410,7 @@ function guess(
 
 /**
  * Keeps what the Player has typed in one open field, trimmed, replacing their earlier draft of
- * it; an empty draft clears it. No display shows a draft, so nothing is broadcast.
+ * it; an empty draft clears it. Only the Player's own Controller is shown it.
  */
 function draft(
   state: SessionState,
@@ -424,7 +424,7 @@ function draft(
   const others = round.drafts.filter((other) => other.token !== token || other.field !== field);
   const trimmed = text.trim();
   const drafts = trimmed ? [...others, { token, field, text: trimmed }] : others;
-  return { state: { ...state, round: { ...round, drafts } }, effects: [] };
+  return { state: { ...state, round: { ...round, drafts } }, effects: [BROADCAST] };
 }
 
 /**

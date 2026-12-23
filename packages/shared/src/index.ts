@@ -118,6 +118,9 @@ export type Guess = { status: 'sent'; text: string } | { status: 'passed' };
 /** A Player's Guesses in a Round, one per field: `null` while that field is still open. */
 export type PlayerGuesses = Record<GuessField, Guess | null>;
 
+/** What a Player has typed and not sent in each field of a Round: empty when nothing. */
+export type PlayerDrafts = Record<GuessField, string>;
+
 /** One Player's Guesses in a Round, by Nickname. */
 export interface NamedGuesses {
   nickname: string;
@@ -267,6 +270,11 @@ export interface PlayerSnapshot extends SnapshotBase {
   reveal: TrackDetails | null;
   /** This Player's own Guesses in the current Round; `null` before their first Round. */
   yourGuesses: PlayerGuesses | null;
+  /**
+   * This Player's own Drafts while a Round they take part in is on, so a reload restores what they
+   * typed; `null` in every other phase. No other display ever sees them.
+   */
+  yourDrafts: PlayerDrafts | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
   revealedGuesses: NamedGuesses[] | null;
 }

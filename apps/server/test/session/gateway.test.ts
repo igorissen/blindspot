@@ -121,6 +121,7 @@ describe('the Session gateway', () => {
         round: null,
         reveal: null,
         yourGuesses: null,
+        yourDrafts: null,
         revealedGuesses: null,
       },
     ]);
@@ -355,6 +356,7 @@ describe('the Session gateway', () => {
         round: null,
         reveal: null,
         yourGuesses: null,
+        yourDrafts: null,
         revealedGuesses: null,
       },
     ]);
@@ -859,8 +861,9 @@ describe('the Session gateway', () => {
         });
       });
 
-      it('never sends a Player another Player’s Guess text, nor the Board any, before the Reveal', async () => {
-        const { board, alice, bob } = await bothPlaying();
+      it('never sends a Player another Player’s Guess or Draft text, nor the Board any, before the Reveal', async () => {
+        const { host, board, alice, bob } = await bothPlaying();
+        await guess(bob, { type: 'draftGuess', field: 'title', text: 'Bob-title-draft' });
         await guess(alice, { type: 'sendGuess', field: 'title', text: 'Alice-title-guess' });
         await guess(bob, { type: 'sendGuess', field: 'artist', text: 'Bob-artist-guess' });
         await guess(alice, { type: 'sendGuess', field: 'artist', text: 'Alice-artist-guess' });
@@ -883,6 +886,10 @@ describe('the Session gateway', () => {
         }
         for (const snapshot of beforeReveal(board.snapshots)) {
           expect(snapshot).not.toMatch(/Alice-|Bob-/);
+        }
+        expect(bob.snapshots.some((s) => s.yourDrafts?.title === 'Bob-title-draft')).toBe(true);
+        for (const snapshot of beforeReveal(host.snapshots)) {
+          expect(snapshot).not.toContain('Bob-title-draft');
         }
       });
 

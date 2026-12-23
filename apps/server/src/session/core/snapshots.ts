@@ -5,6 +5,7 @@ import {
   type GuessField,
   type HostSnapshot,
   type NamedGuesses,
+  type PlayerDrafts,
   type PlayerGuesses,
   type RoundTimer,
   type TrackDetails,
@@ -59,6 +60,7 @@ const PROJECTIONS: {
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
+    yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
     revealedGuesses: revealedGuesses(state, namedGuesses),
   }),
 };
@@ -168,6 +170,18 @@ function raceMark(round: Round, token: PlayerToken, field: GuessField): RaceMark
  */
 function ownGuesses({ round }: SessionState, token: PlayerToken): PlayerGuesses | null {
   return round?.playerTokens.includes(token) ? guessesOf(round, token) : null;
+}
+
+/**
+ * A Player's own Drafts while a Round they take part in is on: only their own snapshot carries
+ * them, and only until the Reveal, which auto-submits them.
+ */
+function ownDrafts({ phase, round }: SessionState, token: PlayerToken): PlayerDrafts | null {
+  if (phase !== 'round' || !round?.playerTokens.includes(token)) return null;
+  return byField(
+    (field) =>
+      round.drafts.find((draft) => draft.token === token && draft.field === field)?.text ?? '',
+  );
 }
 
 /** The Guesses the Player behind `token` made in `round`, one per field. */

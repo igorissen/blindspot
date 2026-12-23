@@ -12,6 +12,7 @@ const JOINING: PlayerSnapshot = {
   round: null,
   reveal: null,
   yourGuesses: null,
+  yourDrafts: null,
   revealedGuesses: null,
 };
 const SETUP: PlayerSnapshot = { ...JOINING, phase: 'setup' };
@@ -312,6 +313,22 @@ describe('the Player Controller', () => {
         receive({ ...GUESSING, round: { number: 2, roundEndsAt: 61_000 } });
 
         expect(input('title')?.value).toBe('');
+      });
+
+      it('restores the Drafts the server kept when the Controller reconnects mid-Round', () => {
+        receive({ ...GUESSING, yourDrafts: { title: 'Midnight', artist: '' } });
+
+        expect(input('title')?.value).toBe('Midnight');
+        expect(input('artist')?.value).toBe('');
+      });
+
+      it('keeps what the Player is typing when a snapshot carries an older Draft', () => {
+        receive({ ...GUESSING, yourDrafts: { title: '', artist: '' } });
+        type('title', 'Midnight Ar');
+
+        receive({ ...GUESSING, yourDrafts: { title: 'Midnight', artist: '' } });
+
+        expect(input('title')?.value).toBe('Midnight Ar');
       });
 
       it('lists every Player’s Guesses at the Reveal', () => {

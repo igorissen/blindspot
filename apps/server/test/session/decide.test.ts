@@ -841,11 +841,43 @@ describe('decide', () => {
     });
 
     describe('drafts and auto-submit', () => {
-      it('keeps a draft quietly: nothing any display shows changes', () => {
-        const { refusal, effects } = decide(playing(), draftGuess('tok-1', 'title', 'Trac'), 5_000);
+      it('keeps a draft and pushes it to the Player’s own Controller, so a reload restores it', () => {
+        const { state, refusal, effects } = decide(
+          playing(),
+          draftGuess('tok-1', 'title', ' Trac '),
+          5_000,
+        );
 
         expect(refusal).toBeUndefined();
-        expect(effects).toEqual([]);
+        expect(effects).toEqual([{ type: 'broadcast' }]);
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourDrafts).toEqual({
+          title: 'Trac',
+          artist: '',
+        });
+      });
+
+      it('shows no one else a Player’s draft before the Reveal', () => {
+        const drafted = decide(playing(), draftGuess('tok-1', 'title', 'Alice-draft'), 5_000).state;
+        const bob = snapshotFor(drafted, 'play', CONTEXT, 'tok-2');
+
+        expect(bob.yourDrafts).toEqual({ title: '', artist: '' });
+        for (const snapshot of [
+          bob,
+          snapshotFor(drafted, 'board', CONTEXT),
+          snapshotFor(drafted, 'host', CONTEXT),
+        ]) {
+          expect(JSON.stringify(snapshot)).not.toContain('Alice-draft');
+        }
+      });
+
+      it('carries no drafts outside a Round, nor for a Player not taking part', () => {
+        const drafted = decide(playing(), draftGuess('tok-1', 'title', 'Track'), 5_000).state;
+        const revealed = decide(drafted, { type: 'endRound' }, 6_000).state;
+        const joinedLate = decide(drafted, join('Carol', 'tok-3'), 5_500).state;
+
+        expect(snapshotFor(ready(), 'play', CONTEXT, 'tok-1').yourDrafts).toBeNull();
+        expect(snapshotFor(revealed, 'play', CONTEXT, 'tok-1').yourDrafts).toBeNull();
+        expect(snapshotFor(joinedLate, 'play', CONTEXT, 'tok-3').yourDrafts).toBeNull();
       });
 
       it.each<[string, SessionCommand, number]>([
