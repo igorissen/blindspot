@@ -1,8 +1,31 @@
 import { DISPLAY_CLOSED_EVENT, type HostSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
+import { HOST_PLAYER, type HostPlayer } from './host-player';
 import HostPage from './host-page';
+
+/** A Host Console player a spec controls: it counts unlocks and reports playing when the spec says. */
+class RecordingHostPlayer implements HostPlayer {
+  unlocks = 0;
+  readonly waited: number[] = [];
+  private readonly playing = new Map<number, () => void>();
+
+  unlock(): void {
+    this.unlocks++;
+  }
+
+  whenPlaying(round: number): Promise<void> {
+    this.waited.push(round);
+    return new Promise((resolve) => this.playing.set(round, resolve));
+  }
+
+  /** Plays the track of `round`, as the player would once Spotify starts it. */
+  startPlaying(round: number): void {
+    this.playing.get(round)?.();
+  }
+}
 
 const LISTED: HostSnapshot = {
   phase: 'setup',
@@ -18,6 +41,7 @@ const LISTED: HostSnapshot = {
   playlist: null,
   settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
   players: [],
+  round: null,
 };
 
 const LOADED: HostSnapshot = {
@@ -28,13 +52,18 @@ const LOADED: HostSnapshot = {
 describe('the Host Console', () => {
   let fixture: ComponentFixture<HostPage>;
   let socket: FakeSessionSocket;
+  let player: RecordingHostPlayer;
 
   /** Opens the Host Console, as a fresh page load would. */
   function open() {
     const sockets = fakeSessionSockets();
+    player = new RecordingHostPlayer();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory }],
+      providers: [
+        { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
+        { provide: HOST_PLAYER, useValue: player },
+      ],
     });
     fixture = TestBed.createComponent(HostPage);
     fixture.detectChanges();
@@ -312,6 +341,120 @@ describe('the Host Console', () => {
       receive({ ...LOADED, phase: 'joining', players: [] });
 
       expect(page().querySelector('[data-players]')).toBeNull();
+    });
+  });
+
+  describe('a Round', () => {
+    const JOINED: HostSnapshot = {
+      ...LOADED,
+      phase: 'joining',
+      players: [{ nickname: 'Alice', online: true }],
+    };
+    const TRACK = {
+      title: 'Midnight Arcade',
+      artists: ['The Pixel Hearts', 'Luna Vega'],
+      coverUrl: 'https://covers.example/midnight.jpg',
+    };
+    /** The first Round, its track asked for but not playing yet. */
+    const STARTING: HostSnapshot = {
+      ...JOINED,
+      phase: 'round',
+      serverNow: 1_000,
+      round: { number: 1, roundEndsAt: null, track: TRACK },
+    };
+    /** The first Round, 30 s left on the server's clock. */
+    const PLAYING: HostSnapshot = {
+      ...STARTING,
+      round: { number: 1, roundEndsAt: 31_000, track: TRACK },
+    };
+    const countdown = () => page().querySelector('[data-countdown]')?.textContent?.trim();
+    const flush = async () => {
+      await Promise.resolve();
+      fixture.detectChanges();
+    };
+
+    afterEach(() => vi.useRealTimers());
+
+    it('can’t start the first Round before a Player joins', () => {
+      receive({ ...JOINED, players: [] });
+
+      expect(button('Start Round').disabled).toBe(true);
+      expect(text()).toContain('Waiting for a Player to join');
+    });
+
+    it('unlocks audio and starts the Round on the Host’s click', () => {
+      receive(JOINED);
+
+      click('Start Round');
+
+      expect(player.unlocks).toBe(1);
+      expect(socket.sent).toContainEqual({ type: 'startRound' });
+    });
+
+    it('says why the server refused to start the Round', async () => {
+      receive(JOINED);
+      socket.nextAck({
+        ok: false,
+        error: 'Wait for at least one Player to join before the first Round.',
+      });
+
+      click('Start Round');
+      await flush();
+
+      expect(page().querySelector('[role="alert"]')?.textContent).toContain(
+        'Wait for at least one Player to join',
+      );
+    });
+
+    it('reports the track playing once, when the player starts it', async () => {
+      receive(STARTING);
+      expect(text()).toContain('Starting the track…');
+      expect(socket.sent).not.toContainEqual({ type: 'trackPlaying', round: 1 });
+
+      player.startPlaying(1);
+      await flush();
+      receive({ ...STARTING, serverNow: 1_100 });
+
+      expect(player.waited).toEqual([1]);
+      expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
+        { type: 'trackPlaying', round: 1 },
+      ]);
+    });
+
+    it('shows the current track: cover, title and every credited artist', () => {
+      receive(PLAYING);
+
+      expect(text()).toContain('Midnight Arcade');
+      expect(text()).toContain('The Pixel Hearts, Luna Vega');
+      expect(page().querySelector('img')?.getAttribute('src')).toBe(TRACK.coverUrl);
+    });
+
+    it('counts down to the end of the Round on the server’s clock', () => {
+      vi.useFakeTimers({ now: 500_000 });
+      open();
+      receive(PLAYING);
+      expect(countdown()).toBe('30');
+
+      vi.advanceTimersByTime(10_000);
+      fixture.detectChanges();
+
+      expect(countdown()).toBe('20');
+    });
+
+    it('ends the Round early', () => {
+      receive(PLAYING);
+
+      click('End Round early');
+
+      expect(socket.sent).toContainEqual({ type: 'endRound' });
+    });
+
+    it('still shows the track at the Reveal, without the countdown or End Round early', () => {
+      receive({ ...PLAYING, phase: 'reveal' });
+
+      expect(text()).toContain('Midnight Arcade');
+      expect(countdown()).toBeUndefined();
+      expect(() => button('End Round early')).toThrow();
     });
   });
 

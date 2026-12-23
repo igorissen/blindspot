@@ -3,7 +3,14 @@ import { EffectRunner, type EffectHandlers } from '../../src/session/effect-runn
 
 /** Handlers that do nothing, except those a test passes in. */
 function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
-  return { broadcast: vi.fn(), listPlaylists: vi.fn(), loadPlaylist: vi.fn(), ...overrides };
+  return {
+    broadcast: vi.fn(),
+    listPlaylists: vi.fn(),
+    loadPlaylist: vi.fn(),
+    playTrack: vi.fn(),
+    scheduleTimeout: vi.fn(),
+    ...overrides,
+  };
 }
 
 describe('the effect runner', () => {

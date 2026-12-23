@@ -53,6 +53,14 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('startSession') }),
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
+  v.object({ type: v.literal('startRound') }),
+  /** *End Round early*: the same as a timeout. */
+  v.object({ type: v.literal('endRound') }),
+  /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
+  v.object({
+    type: v.literal('trackPlaying'),
+    round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  }),
   /**
    * The Nickname is checked by the Session core, which trims it and words a refusal the Player
    * can read; the schema only bounds it, so a phone can't send megabytes.
@@ -75,5 +83,8 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   startSession: 'host',
   backToSetup: 'host',
   setRoundSettings: 'host',
+  startRound: 'host',
+  trackPlaying: 'host',
+  endRound: 'host',
   joinSession: 'play',
 };

@@ -27,9 +27,17 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     playlist: null,
     settings: DEFAULT_ROUND_SETTINGS,
     players: [],
+    round: null,
   },
-  board: { phase: 'joining', serverNow: 0, joinUrl: 'http://192.168.1.5:8888/play', players: [] },
-  play: { phase: 'joining', serverNow: 0, you: null },
+  board: {
+    phase: 'joining',
+    serverNow: 0,
+    joinUrl: 'http://192.168.1.5:8888/play',
+    players: [],
+    round: null,
+    reveal: null,
+  },
+  play: { phase: 'joining', serverNow: 0, you: null, round: null, reveal: null },
 };
 
 describe('display routes', () => {

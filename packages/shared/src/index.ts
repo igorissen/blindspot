@@ -156,6 +156,24 @@ export interface BoardPlayerSummary {
   color: PlayerColor;
 }
 
+/**
+ * A Round's countdown: the Round ends at `roundEndsAt` on the server's clock, which
+ * `serverNow` lets a display line up with. It is `null` until the track is playing.
+ */
+export interface RoundTimer {
+  /** 1 for the first Round of the Session. */
+  number: number;
+  roundEndsAt: number | null;
+}
+
+/** What the Reveal shows of a track: never on the Board or a Player Controller before it (ADR 0003). */
+export interface TrackDetails {
+  title: string;
+  /** Every credited artist, in credit order. */
+  artists: string[];
+  coverUrl: string | null;
+}
+
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
@@ -164,6 +182,8 @@ export interface HostSnapshot extends SnapshotBase {
   settings: RoundSettings;
   /** The Players who joined, in join order. */
   players: PlayerSummary[];
+  /** The current Round with its track, which the Host Console always shows; `null` before the first Round. */
+  round: (RoundTimer & { track: TrackDetails }) | null;
 }
 
 export interface BoardSnapshot extends SnapshotBase {
@@ -171,6 +191,10 @@ export interface BoardSnapshot extends SnapshotBase {
   joinUrl: string;
   /** The Players who joined, in join order, each with their neon color. */
   players: BoardPlayerSummary[];
+  /** The current Round's countdown, without its track; `null` before the first Round. */
+  round: RoundTimer | null;
+  /** The track, once the Round is revealed; `null` until then. */
+  reveal: TrackDetails | null;
 }
 
 /** The Player a Player Controller belongs to, as only that Controller sees them. */
@@ -182,6 +206,10 @@ export interface OwnPlayer {
 export interface PlayerSnapshot extends SnapshotBase {
   /** The Player this Controller belongs to, `null` until they join. */
   you: OwnPlayer | null;
+  /** The current Round's countdown, without its track; `null` before the first Round. */
+  round: RoundTimer | null;
+  /** The track, once the Round is revealed; `null` until then. */
+  reveal: TrackDetails | null;
 }
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */

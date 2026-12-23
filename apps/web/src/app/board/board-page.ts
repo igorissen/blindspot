@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, signal } from '@angular/core';
 import { toDataURL } from 'qrcode';
+import { injectCountdown } from '../session/countdown';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { OnBeat } from './on-beat';
@@ -15,7 +16,9 @@ const ROOMY_PLAYER_COUNT = 6;
 /**
  * The Board, the shared display on the TV, laid out as the "Stage" of the
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
- * and each joined Player's avatar in their neon color. Everything moves on the
+ * and each joined Player's avatar in their neon color. A Round shows a central
+ * countdown, and its Reveal the track's cover, title and every credited artist.
+ * Everything moves on the
  * 120 BPM beat, and nothing moves when the OS asks for reduced motion.
  */
 @Component({
@@ -75,6 +78,27 @@ const ROOMY_PLAYER_COUNT = 6;
             <p class="hint">The Host starts the first Round when everyone is in.</p>
           </div>
         </div>
+      } @else if (countdown() !== null) {
+        <p data-phase class="visually-hidden">{{ phase() }}</p>
+        <div class="round">
+          <p class="countdown" aria-live="off">
+            <span data-countdown [bsOnBeat]="clockOffset()">{{ countdown() }}</span>
+          </p>
+          <p class="hint">Type your Guesses on your phone</p>
+        </div>
+      } @else if (reveal(); as track) {
+        <p data-phase class="visually-hidden">{{ phase() }}</p>
+        <figure data-reveal class="reveal">
+          @if (track.coverUrl) {
+            <img class="cover" [src]="track.coverUrl" alt="" />
+          } @else {
+            <div class="cover no-cover" aria-hidden="true">♪</div>
+          }
+          <figcaption>
+            <p class="track-title">{{ track.title }}</p>
+            <p class="track-artists">{{ track.artists.join(', ') }}</p>
+          </figcaption>
+        </figure>
       } @else {
         <div class="idle">
           <ng-container [ngTemplateOutlet]="title" />
@@ -257,6 +281,86 @@ const ROOMY_PLAYER_COUNT = 6;
       font-size: calc(46 * var(--px));
     }
 
+    .round,
+    .reveal {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: calc(40 * var(--px));
+      height: 100%;
+      margin: 0;
+    }
+
+    .countdown {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: calc(360 * var(--px));
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+      text-shadow:
+        calc(10 * var(--px)) calc(10 * var(--px)) 0 var(--cyan),
+        calc(-8 * var(--px)) calc(-6 * var(--px)) 0 var(--pink);
+    }
+
+    .countdown span {
+      display: inline-block;
+    }
+
+    .round .hint {
+      margin: 0;
+    }
+
+    .reveal {
+      flex-direction: row;
+      gap: calc(80 * var(--px));
+      padding: 0 calc(110 * var(--px));
+    }
+
+    .cover {
+      flex: none;
+      width: calc(520 * var(--px));
+      height: calc(520 * var(--px));
+      border-radius: calc(28 * var(--px));
+      object-fit: cover;
+      box-shadow:
+        0 0 0 calc(8 * var(--px)) var(--pink),
+        0 0 calc(60 * var(--px)) rgb(255 46 147 / 70%);
+    }
+
+    .no-cover {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #2a0f55;
+      font-size: calc(200 * var(--px));
+    }
+
+    .reveal figcaption {
+      min-width: 0;
+    }
+
+    /* Pink always means Title, and cyan always means Artist (#13). */
+    .track-title {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: calc(96 * var(--px));
+      line-height: 1.05;
+      color: var(--pink);
+      overflow-wrap: anywhere;
+    }
+
+    .track-artists {
+      margin: calc(24 * var(--px)) 0 0;
+      font-size: calc(54 * var(--px));
+      font-weight: 800;
+      color: var(--cyan);
+      overflow-wrap: anywhere;
+    }
+
     .phase {
       margin: 0;
       font-size: calc(46 * var(--px));
@@ -271,6 +375,10 @@ const ROOMY_PLAYER_COUNT = 6;
     @media (prefers-reduced-motion: no-preference) {
       .title {
         animation: beat 0.5s ease-out infinite;
+      }
+
+      .countdown span {
+        animation: beat-number 0.5s ease-out infinite;
       }
 
       .qr-card {
@@ -294,6 +402,16 @@ const ROOMY_PLAYER_COUNT = 6;
       }
       12% {
         transform: skewX(-9deg) scale(1.04);
+      }
+    }
+
+    @keyframes beat-number {
+      0%,
+      100% {
+        transform: scale(1);
+      }
+      12% {
+        transform: scale(1.04);
       }
     }
 
@@ -344,6 +462,13 @@ export default class BoardPage {
     return snapshot?.phase === 'joining' ? snapshot : undefined;
   });
   private readonly joinUrl = computed(() => this.joining()?.joinUrl);
+  /** The seconds left in the Round, `null` outside one and until its track plays. */
+  protected readonly countdown = injectCountdown(this.snapshot);
+  /** The revealed track at the Reveal, `undefined` in every other phase. */
+  protected readonly reveal = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'reveal' ? (snapshot.reveal ?? undefined) : undefined;
+  });
 
   constructor() {
     // Generate the QR code once per distinct join URL, not on every snapshot.

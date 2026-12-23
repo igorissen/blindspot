@@ -15,6 +15,12 @@ export function shuffle<T>(items: readonly T[], seed: number): { items: T[]; see
   return { items: shuffled, seed: next };
 }
 
+/** One seeded draw in [0, 1), with the seed to keep for the next one. */
+export function draw(seed: number): { random: number; seed: number } {
+  const [random, next] = mulberry32(seed);
+  return { random, seed: next };
+}
+
 /** One step of the Mulberry32 generator: a number in [0, 1) and the seed after it. */
 function mulberry32(seed: number): [number, number] {
   const advanced = (seed + 0x6d2b79f5) >>> 0;
