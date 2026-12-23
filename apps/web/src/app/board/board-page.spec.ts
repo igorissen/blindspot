@@ -175,6 +175,14 @@ describe('the Board', () => {
       expect(page().querySelector('[data-join-qr]')).toBeNull();
     });
 
+    it('says to get ready while the track starts, before the countdown', () => {
+      emit(SNAPSHOT_EVENT, { ...ROUND, round: { number: 1, roundEndsAt: null } });
+
+      expect(page().textContent).toContain('Get ready');
+      expect(countdown()).toBeUndefined();
+      expect(page().querySelector('[data-phase]')?.textContent).toBe('Round');
+    });
+
     it('shows the cover, title and every credited artist at the Reveal', () => {
       emit(SNAPSHOT_EVENT, {
         ...ROUND,

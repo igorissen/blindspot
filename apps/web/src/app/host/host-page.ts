@@ -15,7 +15,7 @@ import {
 import { injectCountdown } from '../session/countdown';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
-import { HOST_PLAYER } from './host-player';
+import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
 
 /**
@@ -274,7 +274,7 @@ export default class HostPage {
   protected readonly menuOpen = signal(false);
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly startRoundError = signal<string | undefined>(undefined);
-  private readonly player = inject(HOST_PLAYER);
+  private readonly audio = inject(HOST_AUDIO);
 
   protected readonly listedPlaylists = computed(() => {
     const playlists = this.snapshot()?.playlists;
@@ -309,16 +309,20 @@ export default class HostPage {
   private playlistToRestore = loadHostPreferences().playlistId;
 
   constructor() {
-    // Report each Round's track playing once, when the player starts it: the server starts the timer then.
+    // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
     let reportedRound = 0;
     effect(() => {
-      const round = this.snapshot()?.round;
-      if (this.snapshot()?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
+      const snapshot = this.snapshot();
+      const round = snapshot?.round;
+      if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
       if (round.number <= reportedRound) return;
-      reportedRound = round.number;
-      void this.player
-        .whenPlaying(round.number)
-        .then(() => this.session.send({ type: 'trackPlaying', round: round.number }));
+      const { number } = round;
+      reportedRound = number;
+      this.audio.whenPlaying(number).then(
+        () => this.session.send({ type: 'trackPlaying', round: number }),
+        // Wait again on the next snapshot: skipping a track that never plays comes with #55.
+        () => (reportedRound = number - 1),
+      );
     });
 
     let askedForPlaylists = false;
@@ -396,7 +400,7 @@ export default class HostPage {
 
   /** Unlocks audio within the Host's click, then starts the Round; a refusal shows beside the button. */
   protected async startRound(): Promise<void> {
-    this.player.unlock();
+    this.audio.unlock();
     this.startRoundError.set(undefined);
     const ack = await this.session.sendWithAck({ type: 'startRound' });
     if (!ack.ok) this.startRoundError.set(ack.error);

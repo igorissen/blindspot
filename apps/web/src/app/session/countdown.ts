@@ -13,6 +13,17 @@ export function secondsLeft(roundEndsAt: number, clockOffset: number, now: numbe
   return Math.max(0, Math.ceil((roundEndsAt - (now + clockOffset)) / 1_000));
 }
 
+/**
+ * The server's clock minus this browser's, in milliseconds. It is worked out as each
+ * snapshot arrives, when `serverNow` was the server's clock.
+ */
+export function clockOffsetOf(snapshot: Signal<{ serverNow: number } | undefined>): Signal<number> {
+  return computed(() => {
+    const current = snapshot();
+    return current ? current.serverNow - Date.now() : 0;
+  });
+}
+
 /** The part of a snapshot the countdown reads. */
 interface TimedSnapshot {
   phase: Phase;
@@ -26,15 +37,11 @@ interface TimedSnapshot {
  */
 export function injectCountdown(
   snapshot: Signal<TimedSnapshot | undefined>,
+  clockOffset = clockOffsetOf(snapshot),
 ): Signal<number | null> {
   const now = signal(Date.now());
   const timer = setInterval(() => now.set(Date.now()), TICK_MS);
   inject(DestroyRef).onDestroy(() => clearInterval(timer));
-  // Worked out when each snapshot arrives: serverNow was the server's clock at that moment.
-  const clockOffset = computed(() => {
-    const current = snapshot();
-    return current ? current.serverNow - Date.now() : 0;
-  });
   return computed(() => {
     const current = snapshot();
     const roundEndsAt = current?.phase === 'round' ? current.round?.roundEndsAt : null;

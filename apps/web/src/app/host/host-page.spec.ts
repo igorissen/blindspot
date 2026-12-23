@@ -3,14 +3,14 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
-import { HOST_PLAYER, type HostPlayer } from './host-player';
+import { HOST_AUDIO, type HostAudio } from './host-audio';
 import HostPage from './host-page';
 
-/** A Host Console player a spec controls: it counts unlocks and reports playing when the spec says. */
-class RecordingHostPlayer implements HostPlayer {
+/** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
+class RecordingHostAudio implements HostAudio {
   unlocks = 0;
   readonly waited: number[] = [];
-  private readonly playing = new Map<number, () => void>();
+  private readonly playing = new Map<number, { resolve: () => void; reject: () => void }>();
 
   unlock(): void {
     this.unlocks++;
@@ -18,12 +18,17 @@ class RecordingHostPlayer implements HostPlayer {
 
   whenPlaying(round: number): Promise<void> {
     this.waited.push(round);
-    return new Promise((resolve) => this.playing.set(round, resolve));
+    return new Promise((resolve, reject) => this.playing.set(round, { resolve, reject }));
   }
 
-  /** Plays the track of `round`, as the player would once Spotify starts it. */
+  /** Plays the track of `round`, as the audio would once Spotify starts it. */
   startPlaying(round: number): void {
-    this.playing.get(round)?.();
+    this.playing.get(round)?.resolve();
+  }
+
+  /** Fails to play the track of `round`. */
+  failPlaying(round: number): void {
+    this.playing.get(round)?.reject();
   }
 }
 
@@ -52,17 +57,17 @@ const LOADED: HostSnapshot = {
 describe('the Host Console', () => {
   let fixture: ComponentFixture<HostPage>;
   let socket: FakeSessionSocket;
-  let player: RecordingHostPlayer;
+  let audio: RecordingHostAudio;
 
   /** Opens the Host Console, as a fresh page load would. */
   function open() {
     const sockets = fakeSessionSockets();
-    player = new RecordingHostPlayer();
+    audio = new RecordingHostAudio();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
-        { provide: HOST_PLAYER, useValue: player },
+        { provide: HOST_AUDIO, useValue: audio },
       ],
     });
     fixture = TestBed.createComponent(HostPage);
@@ -387,7 +392,7 @@ describe('the Host Console', () => {
 
       click('Start Round');
 
-      expect(player.unlocks).toBe(1);
+      expect(audio.unlocks).toBe(1);
       expect(socket.sent).toContainEqual({ type: 'startRound' });
     });
 
@@ -406,19 +411,32 @@ describe('the Host Console', () => {
       );
     });
 
-    it('reports the track playing once, when the player starts it', async () => {
+    it('reports the track playing once, when the audio starts it', async () => {
       receive(STARTING);
       expect(text()).toContain('Starting the track…');
       expect(socket.sent).not.toContainEqual({ type: 'trackPlaying', round: 1 });
 
-      player.startPlaying(1);
+      audio.startPlaying(1);
       await flush();
       receive({ ...STARTING, serverNow: 1_100 });
 
-      expect(player.waited).toEqual([1]);
+      expect(audio.waited).toEqual([1]);
       expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
         { type: 'trackPlaying', round: 1 },
       ]);
+    });
+
+    it('waits again on the next snapshot when the audio fails to start the track', async () => {
+      receive(STARTING);
+
+      audio.failPlaying(1);
+      await flush();
+      receive({ ...STARTING, serverNow: 1_100 });
+      audio.startPlaying(1);
+      await flush();
+
+      expect(audio.waited).toEqual([1, 1]);
+      expect(socket.sent).toContainEqual({ type: 'trackPlaying', round: 1 });
     });
 
     it('shows the current track: cover, title and every credited artist', () => {

@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, signal } from '@angular/core';
 import { toDataURL } from 'qrcode';
-import { injectCountdown } from '../session/countdown';
+import { clockOffsetOf, injectCountdown } from '../session/countdown';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { OnBeat } from './on-beat';
@@ -18,8 +18,8 @@ const ROOMY_PLAYER_COUNT = 6;
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
  * and each joined Player's avatar in their neon color. A Round shows a central
  * countdown, and its Reveal the track's cover, title and every credited artist.
- * Everything moves on the
- * 120 BPM beat, and nothing moves when the OS asks for reduced motion.
+ * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
+ * reduced motion.
  */
 @Component({
   selector: 'bs-board-page',
@@ -78,13 +78,17 @@ const ROOMY_PLAYER_COUNT = 6;
             <p class="hint">The Host starts the first Round when everyone is in.</p>
           </div>
         </div>
-      } @else if (countdown() !== null) {
+      } @else if (inRound()) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
         <div class="round">
-          <p class="countdown" aria-live="off">
-            <span data-countdown [bsOnBeat]="clockOffset()">{{ countdown() }}</span>
-          </p>
-          <p class="hint">Type your Guesses on your phone</p>
+          @if (countdown() !== null) {
+            <p class="countdown" aria-live="off">
+              <span data-countdown [bsOnBeat]="clockOffset()">{{ countdown() }}</span>
+            </p>
+            <p class="hint">Type your Guesses on your phone</p>
+          } @else {
+            <p class="hint">Get ready…</p>
+          }
         </div>
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
@@ -452,10 +456,7 @@ export default class BoardPage {
   protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
   protected readonly roomyPlayerCount = ROOMY_PLAYER_COUNT;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
-  protected readonly clockOffset = computed(() => {
-    const snapshot = this.snapshot();
-    return snapshot ? snapshot.serverNow - Date.now() : 0;
-  });
+  protected readonly clockOffset = clockOffsetOf(this.snapshot);
   /** The snapshot while Players can join, and `undefined` in every other phase. */
   protected readonly joining = computed(() => {
     const snapshot = this.snapshot();
@@ -463,12 +464,11 @@ export default class BoardPage {
   });
   private readonly joinUrl = computed(() => this.joining()?.joinUrl);
   /** The seconds left in the Round, `null` outside one and until its track plays. */
-  protected readonly countdown = injectCountdown(this.snapshot);
-  /** The revealed track at the Reveal, `undefined` in every other phase. */
-  protected readonly reveal = computed(() => {
-    const snapshot = this.snapshot();
-    return snapshot?.phase === 'reveal' ? (snapshot.reveal ?? undefined) : undefined;
-  });
+  protected readonly countdown = injectCountdown(this.snapshot, this.clockOffset);
+  /** Whether a Round is on: it shows the countdown, or that its track is starting. */
+  protected readonly inRound = computed(() => this.snapshot()?.phase === 'round');
+  /** The revealed track: the server sends it only at the Reveal. */
+  protected readonly reveal = computed(() => this.snapshot()?.reveal ?? undefined);
 
   constructor() {
     // Generate the QR code once per distinct join URL, not on every snapshot.

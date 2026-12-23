@@ -699,7 +699,7 @@ describe('the Session gateway', () => {
 
     const revealed = (snapshot: { phase: string }) => snapshot.phase === 'reveal';
 
-    it('reveals the track on the Board and the phones once the timer runs out', async () => {
+    it('reveals the track on the Board and the Player Controllers once the timer runs out', async () => {
       const { board, player } = await playing();
 
       server.clock.advance(29_999);

@@ -93,7 +93,11 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         this.cancelTimeout?.();
         this.cancelTimeout = this.clock.schedule(delayMs, () => {
           this.cancelTimeout = undefined;
-          this.dispatch({ type: 'roundTimedOut', round });
+          try {
+            this.dispatch({ type: 'roundTimedOut', round });
+          } catch (error) {
+            this.logger.error(`The timeout of Round ${round} failed`, stackOf(error));
+          }
         });
       },
     },
@@ -201,10 +205,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       if (command.output.type === 'joinSession') {
         return this.handleJoin(socket, command.output.nickname);
       }
-      const { effects, refusal } = this.store.dispatch(command.output);
-      if (refusal) return { ok: false, error: refusalMessage(refusal) };
-      this.effects.run(effects);
-      return { ok: true };
+      const refusal = this.dispatch(command.output);
+      return refusal ? { ok: false, error: refusalMessage(refusal) } : { ok: true };
     } catch (error) {
       this.logger.error(`The ${command.output.type} command failed`, stackOf(error));
       return { ok: false, error: 'The server could not carry out this command.' };
@@ -238,9 +240,11 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     return !isLaptopDisplay(display) || this.laptopSockets.get(display) === socket;
   }
 
-  /** Applies a command from a display or an adapter, then carries out its effects. */
-  private dispatch(command: SessionCommand): void {
-    this.effects.run(this.store.dispatch(command).effects);
+  /** Applies a command from a display or an adapter, then carries out its effects. Returns why the core refused it, if it did. */
+  private dispatch(command: SessionCommand): Refusal | undefined {
+    const { effects, refusal } = this.store.dispatch(command);
+    this.effects.run(effects);
+    return refusal;
   }
 
   /** Feeds the core the command an adapter reports once its work is done. A failure is logged, never left unhandled. */
