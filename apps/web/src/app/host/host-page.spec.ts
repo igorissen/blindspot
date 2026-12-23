@@ -25,12 +25,18 @@ class RecordingWinnerSound implements WinnerSound {
 /** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
 class RecordingHostAudio implements HostAudio {
   unlocks = 0;
+  /** Every volume set, from 0 to 1, oldest first. */
+  readonly volumes: number[] = [];
   readonly waited: number[] = [];
   /** The waits not settled yet, oldest first: a Round after a voided one waits on the same number. */
   private readonly pending: { round: number; resolve: () => void; reject: () => void }[] = [];
 
   unlock(): void {
     this.unlocks++;
+  }
+
+  setVolume(volume: number): void {
+    this.volumes.push(volume);
   }
 
   whenPlaying(round: number): Promise<void> {
@@ -112,6 +118,7 @@ describe('the Host Console', () => {
     socket.emit(SNAPSHOT_EVENT, snapshot);
     fixture.detectChanges();
   }
+  const receiveSnapshot = receive;
 
   const page = (): HTMLElement => fixture.nativeElement;
   const text = () => page().textContent ?? '';
@@ -432,6 +439,128 @@ describe('the Host Console', () => {
 
       expect(button('Start Round').disabled).toBe(true);
       expect(text()).toContain('Waiting for a Player to join');
+    });
+
+    describe('the main button', () => {
+      const main = () => [
+        ...page().querySelectorAll<HTMLButtonElement>('[data-main-action] button'),
+      ];
+      /** Presses Space on `target`, the page itself unless a control has focus. */
+      function space(target: Element = document.body) {
+        target.dispatchEvent(
+          new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+        );
+        fixture.detectChanges();
+      }
+      const LAST_REVEAL: HostSnapshot = { ...PLAYING, phase: 'reveal', tracksLeft: 0 };
+
+      it.each<[string, string, HostSnapshot]>([
+        ['Setup', 'Start Session', LOADED],
+        ['Joining', 'Start Round', JOINED],
+        ['a Round', 'End Round early', PLAYING],
+        ['a Reveal', 'Start Round', { ...PLAYING, phase: 'reveal' }],
+        ['a voided Round', 'Start Round', { ...PLAYING, phase: 'voided' }],
+        ['the last Reveal', 'Final results', LAST_REVEAL],
+        ['the Results', 'New Session', { ...LAST_REVEAL, phase: 'results', standings: [] }],
+      ])('is the one main button in %s: %s', (_, label, snapshot) => {
+        receive(snapshot);
+
+        expect(main().map((found) => found.textContent?.trim())).toEqual([label]);
+      });
+
+      it('is not there while the Host is signed out of Spotify', () => {
+        receive({ ...LISTED, signIn: { status: 'signedOut', error: null }, playlists: null });
+
+        expect(main()).toEqual([]);
+      });
+
+      it.each<[string, HostSnapshot, object]>([
+        ['starts the Session', LOADED, { type: 'startSession' }],
+        ['starts the Round', JOINED, { type: 'startRound' }],
+        ['ends the Round early', PLAYING, { type: 'endRound' }],
+        ['asks for the Results', LAST_REVEAL, { type: 'showResults' }],
+      ])('runs on Space: %s', (_, snapshot, command) => {
+        receive(snapshot);
+
+        space();
+
+        expect(socket.sent).toContainEqual(command);
+      });
+
+      it('unlocks audio when Space starts the Round', () => {
+        receive(JOINED);
+
+        space();
+
+        expect(audio.unlocks).toBe(1);
+      });
+
+      it('does nothing on Space while it is disabled', () => {
+        receive({ ...JOINED, players: [] });
+
+        space();
+
+        expect(socket.sent).not.toContainEqual({ type: 'startRound' });
+      });
+
+      it('leaves Space to a text field or a focused button', () => {
+        receive(LISTED);
+        receive(LOADED);
+        space(input('Playlist link'));
+        space(button('Sunday Coffee'));
+
+        expect(socket.sent).not.toContainEqual({ type: 'startSession' });
+      });
+
+      it('does nothing on Space while a confirm is open, until Esc cancels it', () => {
+        receive(PLAYING);
+        click('Void Round');
+
+        space();
+        expect(socket.sent).not.toContainEqual({ type: 'endRound' });
+
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        fixture.detectChanges();
+        expect(page().querySelector('[role="alertdialog"]')).toBeNull();
+
+        space();
+        expect(socket.sent).toContainEqual({ type: 'endRound' });
+        expect(socket.sent).not.toContainEqual({ type: 'voidRound' });
+      });
+    });
+
+    describe('with every Player offline', () => {
+      const OFFLINE = [
+        { nickname: 'Alice', online: false, points: 0 },
+        { nickname: 'Bob', online: false, points: 0 },
+      ];
+      const warning = () => page().querySelector('[data-offline-warning]')?.textContent;
+
+      it('can’t start the first Round until a Player is back online', () => {
+        receive({ ...JOINED, players: OFFLINE });
+
+        expect(button('Start Round').disabled).toBe(true);
+        expect(text()).toContain('Waiting for a Player to come back online');
+      });
+
+      it('warns before a later Round, and still starts it', () => {
+        receive({ ...PLAYING, phase: 'reveal', players: OFFLINE });
+
+        expect(warning()).toContain('Every Player is offline');
+        click('Start Round');
+
+        expect(socket.sent).toContainEqual({ type: 'startRound' });
+      });
+
+      it('gives no warning while a Player is online', () => {
+        receive({
+          ...PLAYING,
+          phase: 'reveal',
+          players: [OFFLINE[0], { ...OFFLINE[1], online: true }],
+        });
+
+        expect(warning()).toBeUndefined();
+      });
     });
 
     it('unlocks audio and starts the Round on the Host’s click', () => {
@@ -1047,8 +1176,64 @@ describe('the Host Console', () => {
     });
   });
 
+  /** Opens the settings drawer. */
+  function openSettings() {
+    if (button('Settings').getAttribute('aria-expanded') !== 'true') click('Settings');
+  }
+
+  describe('the settings drawer', () => {
+    const drawer = () => page().querySelector('#settings-drawer');
+
+    it('is closed until the Host opens it', () => {
+      receive(LISTED);
+
+      expect(drawer()).toBeNull();
+      expect(button('Settings').getAttribute('aria-expanded')).toBe('false');
+      expect(() => input('Round length')).toThrow();
+    });
+
+    it.each(['setup', 'joining', 'round', 'reveal', 'voided', 'results'] as const)(
+      'opens in %s, saying changes apply from the next Round',
+      (phase) => {
+        receive({ ...LOADED, phase });
+
+        click('Settings');
+
+        expect(button('Settings').getAttribute('aria-expanded')).toBe('true');
+        expect(drawer()?.textContent).toContain('Changes apply from the next Round');
+        expect(input('Round length')).toBeTruthy();
+      },
+    );
+
+    it('closes on a second click, and on Esc', () => {
+      receive(LISTED);
+      click('Settings');
+      click('Settings');
+      expect(drawer()).toBeNull();
+
+      click('Settings');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      fixture.detectChanges();
+
+      expect(drawer()).toBeNull();
+    });
+
+    it('stays open as the phase changes', () => {
+      receive({ ...LOADED, phase: 'joining' });
+      click('Settings');
+
+      receive({ ...LOADED, phase: 'round' });
+
+      expect(drawer()).not.toBeNull();
+    });
+  });
+
   describe('Round settings', () => {
     const settingsSent = () => socket.sent.filter(({ type }) => type === 'setRoundSettings');
+    const receive = (snapshot: HostSnapshot) => {
+      receiveSnapshot(snapshot);
+      openSettings();
+    };
 
     it('shows the settings the Session plays with', () => {
       receive({
@@ -1146,6 +1331,7 @@ describe('the Host Console', () => {
     /** Neon Nights has loaded and the Host sets a 50 s Round, then the server restarts and the page reloads. */
     function restart() {
       receive({ ...LOADED, settings: { ...MINE, roundLengthSeconds: 30 } });
+      openSettings();
       change('Round length', '50');
       open();
     }
@@ -1197,6 +1383,49 @@ describe('the Host Console', () => {
       receive(LISTED);
 
       expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
+    });
+  });
+
+  describe('the volume', () => {
+    it.each<[string, HostSnapshot | undefined]>([
+      ['before the first snapshot', undefined],
+      ['in Setup', LISTED],
+      ['in Joining', { ...LOADED, phase: 'joining' }],
+      ['in a Round', { ...LOADED, phase: 'round' }],
+      ['at the Results', { ...LOADED, phase: 'results' }],
+    ])('has a slider %s', (_, snapshot) => {
+      if (snapshot) receive(snapshot);
+
+      const volume = input('Volume');
+      expect([volume.type, volume.min, volume.max]).toEqual(['range', '0', '100']);
+    });
+
+    it('starts at full volume on a first visit', () => {
+      expect(input('Volume').value).toBe('100');
+      expect(audio.volumes).toEqual([1]);
+    });
+
+    it('sets the audio’s volume as the Host moves the slider, without pausing anything', () => {
+      receive({ ...LOADED, phase: 'round' });
+      const volume = input('Volume');
+      const sent = socket.sent.length;
+
+      volume.value = '40';
+      volume.dispatchEvent(new Event('input'));
+
+      expect(audio.volumes.at(-1)).toBe(0.4);
+      expect(socket.sent).toHaveLength(sent);
+    });
+
+    it('keeps the volume after a reload', () => {
+      const volume = input('Volume');
+      volume.value = '25';
+      volume.dispatchEvent(new Event('input'));
+
+      open();
+
+      expect(input('Volume').value).toBe('25');
+      expect(audio.volumes).toEqual([0.25]);
     });
   });
 

@@ -374,6 +374,8 @@ function refusalMessage(reason: Refusal): string {
   switch (reason) {
     case 'noPlayers':
       return 'Wait for at least one Player to join before the first Round.';
+    case 'noPlayersOnline':
+      return 'Wait for at least one Player to come back online before the first Round.';
     case 'noTracksLeft':
       return 'Every track of the Playlist has played or been skipped.';
     case 'setup':
