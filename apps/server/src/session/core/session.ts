@@ -226,6 +226,11 @@ export type Effect =
    * Controller connected under one has no Player until it joins again.
    */
   | { type: 'revokePlayerTokens' }
+  /**
+   * Forget the Player Controllers holding `token`, and tell them their Player was removed: each
+   * stays connected with no Player, free to join again.
+   */
+  | { type: 'revokePlayerToken'; token: PlayerToken }
   /** Report back with `disconnectGraceEnded` for `token` once `delayMs` has passed. */
   | { type: 'scheduleDisconnectGrace'; token: PlayerToken; delayMs: number };
 
@@ -327,6 +332,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
       return endRound(state, now);
+    case 'voidRound':
+      return voidRound(state);
     case 'endSession':
       return endSession(state, now);
     case 'showResults':
@@ -337,6 +344,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return overruleGuess(state, command.round, command.nickname, command.field);
     case 'joinSession':
       return join(state, command.nickname, command.token);
+    case 'removePlayer':
+      return removePlayer(state, command.nickname, now);
     case 'playerConnected':
       return setOnline(state, command.token, true, now);
     case 'playerDisconnected':
@@ -359,14 +368,16 @@ export function decide(state: SessionState, command: SessionCommand, now: number
 }
 
 /**
- * Starts the first Round from Joining, or the next one from a Reveal: its track, the next in the
- * shuffled Playlist, plays from the clamped start position with fresh, unlocked fields.
+ * Starts the first Round from Joining, or the next one from a Reveal or a voided Round: its track,
+ * the next in the shuffled Playlist, plays from the clamped start position with fresh, unlocked
+ * fields. A voided Round doesn't count, so the next one takes its number.
  */
 function startRound(state: SessionState): Decision {
-  if (state.phase !== 'joining' && state.phase !== 'reveal') return { state, effects: [] };
+  if (!isBetweenRounds(state)) return { state, effects: [] };
   if (state.players.length === 0) return refuse(state, 'noPlayers');
   if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
-  const number = (state.round?.number ?? 0) + 1;
+  const lastNumber = state.round?.number ?? 0;
+  const number = state.phase === 'voided' ? lastNumber : lastNumber + 1;
   const track = state.tracks[state.nextTrackIndex];
   const { random, seed } = draw(state.seed);
   const startMs = roundStartMs(state.settings, track.durationMs, random);
@@ -419,8 +430,16 @@ export function tracksLeft({ tracks, nextTrackIndex }: SessionState): number {
  * in Setup, while a Round plays, or once every track has played or been skipped.
  */
 export function nextTrack(state: SessionState): Track | null {
-  if (state.phase !== 'joining' && state.phase !== 'reveal') return null;
+  if (!isBetweenRounds(state)) return null;
   return state.tracks.at(state.nextTrackIndex) ?? null;
+}
+
+/**
+ * Whether the Session waits for the Host's next Round: in Joining, before the first one, at a
+ * Reveal, or after a voided Round.
+ */
+export function isBetweenRounds({ phase }: SessionState): boolean {
+  return phase === 'joining' || phase === 'reveal' || phase === 'voided';
 }
 
 /**
@@ -471,22 +490,36 @@ function endRound(state: SessionState, now: number): Decision {
 }
 
 /**
- * Ends the Session early, once Round 1 has started: no Round is left to play, so the Reveal offers
- * only *Final results*. A Round still playing is revealed first, as if the Host ended it, so the
- * Host gets one last look, and one last chance to overrule.
+ * Voids the Round playing, once the Host confirmed: the music stops and it scores nothing. No
+ * Reveal follows, so no display shows its track or Guesses but the Host Console, and the Session
+ * waits between Rounds for the next one.
+ */
+function voidRound(state: SessionState): Decision {
+  if (state.phase !== 'round') return { state, effects: [] };
+  return { state: { ...state, phase: 'voided' }, effects: [{ type: 'pauseAudio' }, BROADCAST] };
+}
+
+/**
+ * Ends the Session early, once Round 1 has started: no Round is left to play, so the Reveal, or the
+ * voided Round, offers only *Final results*. A Round still playing is revealed first, as if the
+ * Host ended it, so the Host gets one last look, and one last chance to overrule.
  */
 function endSession(state: SessionState, now: number): Decision {
-  if (state.phase !== 'round' && state.phase !== 'reveal') return { state, effects: [] };
+  if (state.phase !== 'round' && state.phase !== 'reveal' && state.phase !== 'voided') {
+    return { state, effects: [] };
+  }
   const ended = { ...state, nextTrackIndex: state.tracks.length };
   return state.phase === 'round' ? endRound(ended, now) : { state: ended, effects: [BROADCAST] };
 }
 
 /**
  * Shows the Results from a Reveal once no Round is left to play: every path to the end goes
- * through a Reveal, so the Host always sees the last Round before the final Standings.
+ * through a Reveal, so the Host always sees the last Round before the final Standings. A voided
+ * last Round has no Reveal, so the Results come from it instead.
  */
 function showResults(state: SessionState): Decision {
-  if (state.phase !== 'reveal' || tracksLeft(state) > 0) return { state, effects: [] };
+  if (state.phase !== 'reveal' && state.phase !== 'voided') return { state, effects: [] };
+  if (tracksLeft(state) > 0) return { state, effects: [] };
   return { state: { ...state, phase: 'results' }, effects: [BROADCAST] };
 }
 
@@ -599,11 +632,35 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     token,
     nickname,
     normalizedNickname,
-    // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
-    color: PLAYER_COLORS[state.players.length],
+    // A slot is free, so a color is: a removed Player frees theirs.
+    color: PLAYER_COLORS.find((color) => state.players.every((other) => other.color !== color))!,
     offlineSince: null,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
+}
+
+/**
+ * Removes the Player with `nickname`, once the Host confirmed, in any phase: a duplicate or a
+ * prank. Their token is revoked, and their slot, color and Nickname are free again, so joining
+ * again makes them a new Player with no points. During a Round their Guesses and Drafts go, and the
+ * Round ends if everyone else it waits for has finished. A revealed Round keeps them, so an
+ * overrule rescores it with the speed bonuses as they were won; no display lists them any more.
+ */
+function removePlayer(state: SessionState, nickname: string, now: number): Decision {
+  const removed = state.players.find((player) => player.nickname === nickname);
+  if (!removed) return { state, effects: [] };
+  const { token } = removed;
+  const players = state.players.filter((player) => player !== removed);
+  const { round } = state;
+  const playing = state.phase === 'round' && round && {
+    ...round,
+    playerTokens: round.playerTokens.filter((other) => other !== token),
+    guesses: round.guesses.filter((made) => made.token !== token),
+    drafts: round.drafts.filter((made) => made.token !== token),
+  };
+  const decision = endIfEveryoneFinished({ ...state, players, round: playing || round }, now);
+  const revoke: Effect = { type: 'revokePlayerToken', token };
+  return { ...decision, effects: [revoke, ...decision.effects] };
 }
 
 /**

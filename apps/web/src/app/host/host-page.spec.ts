@@ -508,6 +508,118 @@ describe('the Host Console', () => {
       expect(socket.sent).toContainEqual({ type: 'endRound' });
     });
 
+    describe('voiding a Round', () => {
+      const VOIDED: HostSnapshot = { ...PLAYING, phase: 'voided' };
+      const dialog = () => page().querySelector('[role="alertdialog"]');
+
+      it('voids the Round once the Host confirms', () => {
+        receive(PLAYING);
+
+        click('Void Round');
+        expect(dialog()?.textContent).toContain('The music stops and the Round scores nothing.');
+        expect(socket.sent).not.toContainEqual({ type: 'voidRound' });
+
+        click('Yes, void it');
+
+        expect(socket.sent).toContainEqual({ type: 'voidRound' });
+        expect(dialog()).toBeNull();
+      });
+
+      it.each<[string, () => void]>([
+        ['Cancel', () => click('Cancel')],
+        [
+          'Esc',
+          () => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+          },
+        ],
+      ])('keeps the Round going when the Host cancels with %s', (_, cancel) => {
+        receive(PLAYING);
+        click('Void Round');
+
+        cancel();
+
+        expect(dialog()).toBeNull();
+        expect(socket.sent).not.toContainEqual({ type: 'voidRound' });
+      });
+
+      it('says the Round scored nothing, and waits for the next one', () => {
+        receive(VOIDED);
+
+        expect(text()).toContain('Round 1 voided');
+        expect(text()).toContain('No points this Round.');
+        expect(page().querySelector('[data-guesses]')).toBeNull();
+        expect(() => button('Void Round')).toThrow();
+        click('⋯');
+        expect(() => button('End Session')).not.toThrow();
+        click('Start Round');
+        expect(socket.sent).toContainEqual({ type: 'startRound' });
+      });
+
+      it('reports the track playing for the Round that takes the voided Round’s number', async () => {
+        receive(STARTING);
+        audio.startPlaying(1);
+        await flush();
+        receive(VOIDED);
+
+        receive(STARTING);
+        audio.startPlaying(1);
+        await flush();
+
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
+          { type: 'trackPlaying', round: 1 },
+          { type: 'trackPlaying', round: 1 },
+        ]);
+      });
+
+      it('offers Final results after voiding the last Round, then plays the winner sound', async () => {
+        receive({ ...VOIDED, tracksLeft: 0 });
+        expect(() => button('Start Round')).toThrow();
+
+        click('Final results');
+        await flush();
+        receive({ ...VOIDED, phase: 'results', tracksLeft: 0, standings: [] });
+
+        expect(socket.sent).toContainEqual({ type: 'showResults' });
+        expect(winnerSound.plays).toBe(1);
+      });
+    });
+
+    describe('removing a Player', () => {
+      const dialog = () => page().querySelector('[role="alertdialog"]');
+      const TWO_IN: HostSnapshot = {
+        ...JOINED,
+        players: [...JOINED.players, { nickname: 'Bob', online: false, points: 0 }],
+      };
+
+      it.each<[string, HostSnapshot]>([
+        ['in Joining', TWO_IN],
+        ['while a Round plays', { ...PLAYING, players: TWO_IN.players }],
+      ])('removes a Player %s once the Host confirms', (_, snapshot) => {
+        receive(snapshot);
+
+        click('Remove Bob');
+        expect(dialog()?.textContent).toContain('Remove Bob?');
+        expect(socket.sent).not.toContainEqual({ type: 'removePlayer', nickname: 'Bob' });
+
+        click('Yes, remove');
+
+        expect(socket.sent).toContainEqual({ type: 'removePlayer', nickname: 'Bob' });
+        expect(dialog()).toBeNull();
+      });
+
+      it('keeps the Player when the Host cancels', () => {
+        receive(TWO_IN);
+        click('Remove Bob');
+
+        click('Cancel');
+
+        expect(dialog()).toBeNull();
+        expect(socket.sent.some(({ type }) => type === 'removePlayer')).toBe(false);
+      });
+    });
+
     describe('Guesses', () => {
       const GUESSED: HostSnapshot = {
         ...PLAYING,

@@ -13,6 +13,7 @@ import {
   type LaptopDisplay,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
+  PLAYER_REMOVED_EVENT,
   type PlayerToken,
   SNAPSHOT_EVENT,
   type SnapshotFor,
@@ -57,6 +58,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       broadcast: () => this.broadcast(),
       pushToPlayer: ({ token }) => this.pushToPlayer(token),
       revokePlayerTokens: () => this.revokePlayerTokens(),
+      revokePlayerToken: ({ token }) => this.revokePlayerToken(token),
       listPlaylists: () =>
         this.reportBack(
           this.music.listPlaylists().then(
@@ -317,6 +319,18 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private revokePlayerTokens(): void {
     for (const socket of this.playSockets.keys()) this.playSockets.set(socket, undefined);
     this.tokenSockets.clear();
+  }
+
+  /**
+   * Lets go of the Player Controllers holding `token` and tells each its Player was removed: they
+   * stay connected with no Player, free to join again, and their disconnect then reports nothing.
+   */
+  private revokePlayerToken(token: PlayerToken): void {
+    for (const socket of this.tokenSockets.get(token) ?? []) {
+      this.playSockets.set(socket, undefined);
+      socket.emit(PLAYER_REMOVED_EVENT);
+    }
+    this.tokenSockets.delete(token);
   }
 
   /** Sends the Player behind `token` their snapshot, on every Controller holding it open. */

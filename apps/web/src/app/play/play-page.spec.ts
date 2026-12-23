@@ -1,4 +1,4 @@
-import { type PlayerSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
+import { PLAYER_REMOVED_EVENT, type PlayerSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
@@ -460,6 +460,14 @@ describe('the Player Controller', () => {
       expect(words(page().querySelector('[data-your-score]'))).toBe('Rank 3 · 0 points in all');
     });
 
+    it('says a voided Round was skipped and scored nothing, with no fields to guess in', () => {
+      receive({ ...ROUND, phase: 'voided', yourGuesses: { title: null, artist: null } });
+
+      expect(words(page().querySelector('[data-voided]'))).toBe('Skipped, no points');
+      expect(page().querySelector('[data-guess-field]')).toBeNull();
+      expect(page().querySelector('[data-countdown]')).toBeNull();
+    });
+
     it('shows no score before the Reveal', () => {
       receive(ROUND);
 
@@ -513,6 +521,38 @@ describe('the Player Controller', () => {
 
       expect(text()).toContain('This Session has ended.');
       expect(page().querySelector('input[name="nickname"]')).toBeNull();
+    });
+  });
+
+  describe('when the Host removes the Player', () => {
+    const JOINED: PlayerSnapshot = { ...JOINING, you: { nickname: 'Alice', token: 'tok-1' } };
+
+    function removed() {
+      receive(JOINED);
+      socket.emit(PLAYER_REMOVED_EVENT, undefined);
+      receive(JOINING);
+    }
+
+    it('says so, forgets the token and offers no Nickname field yet', () => {
+      removed();
+
+      expect(alert()).toBe('Removed by the Host');
+      expect(localStorage.getItem(PLAYER_TOKEN_KEY)).toBeNull();
+      expect(page().querySelector('input[name="nickname"]')).toBeNull();
+    });
+
+    it('goes back to the join screen on the Player’s tap', () => {
+      removed();
+
+      (
+        [...page().querySelectorAll('button')].find((button) =>
+          button.textContent?.includes('Back to the join screen'),
+        ) as HTMLButtonElement
+      ).click();
+      fixture.detectChanges();
+
+      expect(alert()).toBeUndefined();
+      expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
     });
   });
 });
