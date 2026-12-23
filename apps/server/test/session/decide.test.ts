@@ -405,6 +405,7 @@ describe('decide', () => {
           normalizedNickname: 'alice',
           color: '#FF2E93',
           online: true,
+          offlineSince: null,
         },
       ]);
       expect(effects).toEqual([{ type: 'broadcast' }]);
@@ -834,19 +835,29 @@ describe('decide', () => {
     });
 
     describe('ending once everyone has finished', () => {
-      /** Plays `commands` into the first Round, one at 5 s, 5.1 s, 5.2 s… */
-      const after = (before: SessionState, ...commands: SessionCommand[]) =>
-        commands.reduce(
-          (state, command, index) => decide(state, command, 5_000 + index * 100).state,
-          before,
+      /** Plays each `[now, command]` into the Round in order. */
+      const play = (before: SessionState, ...timed: [number, SessionCommand][]) =>
+        timed.reduce((state, [now, command]) => decide(state, command, now).state, before);
+      const disconnect = (token: string): SessionCommand => ({ type: 'playerDisconnected', token });
+      const reconnect = (token: string): SessionCommand => ({ type: 'playerConnected', token });
+      const graceEnded = (token: string): SessionCommand => ({
+        type: 'disconnectGraceEnded',
+        token,
+      });
+      /** Alice (tok-1) has sent or passed both fields by 5.1 s; Bob (tok-2) has not. */
+      const aliceFinished = () =>
+        play(
+          playing(),
+          [5_000, passGuess('tok-1', 'title')],
+          [5_100, passGuess('tok-1', 'artist')],
         );
 
       it('ends the Round and pauses the music as soon as the last Player finishes both fields', () => {
-        const almost = after(
+        const almost = play(
           playing(),
-          sendGuess('tok-1', 'title', 'Track t1'),
-          passGuess('tok-1', 'artist'),
-          passGuess('tok-2', 'title'),
+          [5_000, sendGuess('tok-1', 'title', 'Track t1')],
+          [5_100, passGuess('tok-1', 'artist')],
+          [5_200, passGuess('tok-2', 'title')],
         );
         expect(almost.phase).toBe('round');
 
@@ -857,79 +868,106 @@ describe('decide', () => {
         expect(state.round?.guesses.at(-1)).toMatchObject({ token: 'tok-2', receivedAt: 6_000 });
       });
 
-      it('does not wait for an offline Player', () => {
-        const almost = after(
-          playing(),
-          { type: 'playerDisconnected', token: 'tok-2' },
-          passGuess('tok-1', 'title'),
-        );
-        expect(almost.phase).toBe('round');
+      it('keeps the Round playing while a connected Player still has a field open', () => {
+        const state = play(aliceFinished(), [5_200, passGuess('tok-2', 'title')]);
 
-        expect(decide(almost, passGuess('tok-1', 'artist'), 6_000).state.phase).toBe('reveal');
+        expect(state.phase).toBe('round');
       });
 
       it('does not wait for a Player who joined during the Round', () => {
-        const almost = after(
-          playing(),
-          join('Carol', 'tok-3'),
-          passGuess('tok-1', 'title'),
-          passGuess('tok-1', 'artist'),
-          passGuess('tok-2', 'title'),
+        const almost = play(
+          aliceFinished(),
+          [5_200, join('Carol', 'tok-3')],
+          [5_300, passGuess('tok-2', 'title')],
         );
-        expect(almost.phase).toBe('round');
 
         expect(decide(almost, passGuess('tok-2', 'artist'), 6_000).state.phase).toBe('reveal');
       });
 
-      it('ends the Round when the last Player still guessing goes offline', () => {
-        const almost = after(playing(), passGuess('tok-1', 'title'), passGuess('tok-1', 'artist'));
-        expect(almost.phase).toBe('round');
-
-        const { state, effects } = decide(
-          almost,
-          { type: 'playerDisconnected', token: 'tok-2' },
-          6_000,
+      it('still waits for a Player who went offline less than 10 s ago, and no longer after', () => {
+        const almost = play(
+          playing(),
+          [5_000, disconnect('tok-2')],
+          [5_100, passGuess('tok-1', 'title')],
         );
 
-        expect(state.phase).toBe('reveal');
-        expect(state.players.find(({ token }) => token === 'tok-2')?.online).toBe(false);
-        expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+        expect(decide(almost, passGuess('tok-1', 'artist'), 14_999).state.phase).toBe('round');
+        expect(decide(almost, passGuess('tok-1', 'artist'), 15_000).state.phase).toBe('reveal');
+      });
+
+      it('gives the last Player still guessing 10 s to come back when they go offline, then ends the Round', () => {
+        const { state: offline, effects } = decide(aliceFinished(), disconnect('tok-2'), 6_000);
+
+        expect(offline.phase).toBe('round');
+        expect(offline.players.find(({ token }) => token === 'tok-2')?.online).toBe(false);
+        expect(effects).toEqual([
+          { type: 'scheduleDisconnectGrace', token: 'tok-2', delayMs: 10_000 },
+          { type: 'broadcast' },
+        ]);
+
+        const ended = decide(offline, graceEnded('tok-2'), 16_000);
+
+        expect(ended.state.phase).toBe('reveal');
+        expect(ended.effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+      });
+
+      it('keeps waiting for a Player who comes back within their grace period', () => {
+        const back = play(
+          aliceFinished(),
+          [6_000, disconnect('tok-2')],
+          [8_000, reconnect('tok-2')],
+        );
+
+        const { state, effects } = decide(back, graceEnded('tok-2'), 16_000);
+
+        expect(state).toBe(back);
+        expect(effects).toEqual([]);
+      });
+
+      it('counts the grace period from a Player’s latest disconnect', () => {
+        const dropped = play(
+          aliceFinished(),
+          [6_000, disconnect('tok-2')],
+          [7_000, reconnect('tok-2')],
+          [12_000, disconnect('tok-2')],
+        );
+
+        expect(decide(dropped, graceEnded('tok-2'), 16_000).state.phase).toBe('round');
+        expect(decide(dropped, graceEnded('tok-2'), 22_000).state.phase).toBe('reveal');
+      });
+
+      it('ignores a grace period that ends outside a Round', () => {
+        const offline = decide(aliceFinished(), disconnect('tok-2'), 6_000).state;
+        const revealed = decide(offline, { type: 'endRound' }, 7_000).state;
+
+        const { state, effects } = decide(revealed, graceEnded('tok-2'), 16_000);
+
+        expect(state).toBe(revealed);
+        expect(effects).toEqual([]);
       });
 
       it('keeps the Round playing while no Player taking part is connected: no one has finished', () => {
-        const state = after(
-          playing(),
-          { type: 'playerDisconnected', token: 'tok-1' },
-          { type: 'playerDisconnected', token: 'tok-2' },
+        const state = play(
+          aliceFinished(),
+          [6_000, disconnect('tok-1')],
+          [6_000, disconnect('tok-2')],
+          [16_000, graceEnded('tok-1')],
+          [16_000, graceEnded('tok-2')],
         );
 
         expect(state.phase).toBe('round');
       });
 
       it('ends the Round when a Player who finished reconnects and no one else connected is still guessing', () => {
-        const nobodyOnline = after(
-          playing(),
-          passGuess('tok-1', 'title'),
-          passGuess('tok-1', 'artist'),
-          { type: 'playerDisconnected', token: 'tok-1' },
-          { type: 'playerDisconnected', token: 'tok-2' },
-        );
-        expect(nobodyOnline.phase).toBe('round');
-
-        const { state } = decide(nobodyOnline, { type: 'playerConnected', token: 'tok-1' }, 6_000);
-
-        expect(state.phase).toBe('reveal');
-      });
-
-      it('keeps the Round playing while a connected Player still has a field open', () => {
-        const state = after(
-          playing(),
-          passGuess('tok-1', 'title'),
-          passGuess('tok-1', 'artist'),
-          passGuess('tok-2', 'title'),
+        const nobodyOnline = play(
+          aliceFinished(),
+          [6_000, disconnect('tok-1')],
+          [6_000, disconnect('tok-2')],
+          [16_000, graceEnded('tok-1')],
+          [16_000, graceEnded('tok-2')],
         );
 
-        expect(state.phase).toBe('round');
+        expect(decide(nobodyOnline, reconnect('tok-1'), 17_000).state.phase).toBe('reveal');
       });
     });
 

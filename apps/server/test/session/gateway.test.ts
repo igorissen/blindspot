@@ -948,6 +948,22 @@ describe('the Session gateway', () => {
           artist: null,
         });
       });
+
+      it('reveals the track 10 s after the last Player still guessing goes offline', async () => {
+        const { host, board, alice, bob } = await bothPlaying();
+        await guess(alice, { type: 'passGuess', field: 'title' });
+        await guess(alice, { type: 'passGuess', field: 'artist' });
+        bob.socket.disconnect();
+        await host.snapshotWhere((s) => s.players.some((p) => p.nickname === 'Bob' && !p.online));
+
+        server.clock.advance(9_999);
+        await send(host, { type: 'listPlaylists' }); // a round trip, so an early Reveal would have arrived
+        expect(board.snapshots.at(-1)?.phase).toBe('round');
+        server.clock.advance(1);
+
+        await board.snapshotWhere(revealed);
+        expect(server.music.pauses).toBe(1);
+      });
     });
 
     it('refuses the first Round while no Player has joined', async () => {
