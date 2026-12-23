@@ -6,6 +6,7 @@ import { clockOffsetOf, injectCountdown } from '../session/countdown';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
+import { pointsWon } from '../session/score-labels';
 import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
 import { OnBeat } from './on-beat';
@@ -24,7 +25,8 @@ const ROOMY_PLAYER_COUNT = 6;
  * and each joined Player's avatar in their neon color. A Round shows a central
  * countdown above a card per Player marking which field they sent or passed
  * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
- * then a row per Player with their Guesses, which it never shows before.
+ * then a row per Player with their Guesses, which it never shows before, and the points each won,
+ * beside the standings.
  * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
  * reduced motion.
  */
@@ -143,35 +145,59 @@ const ROOMY_PLAYER_COUNT = 6;
               <p class="track-artists">{{ track.artists.join(', ') }}</p>
             </figcaption>
           </figure>
-          @if (snapshot()?.revealedGuesses; as everyone) {
-            <ul data-revealed-guesses class="guesses" aria-label="Guesses">
-              @for (player of everyone; track player.nickname) {
-                <li class="guess-row">
-                  <span
-                    aria-hidden="true"
-                    data-player-avatar
-                    class="avatar"
-                    [style.--avatar-color]="player.color"
-                    >{{ initial(player.nickname) }}</span
-                  >
-                  <span class="nickname">{{ player.nickname }}</span>
-                  @for (field of guessFields; track field) {
+          <div class="scores">
+            @if (snapshot()?.revealedGuesses; as everyone) {
+              <ul data-revealed-guesses class="guesses" aria-label="Guesses">
+                @for (player of everyone; track player.nickname) {
+                  <li class="guess-row">
                     <span
-                      class="guess"
-                      [attr.data-field]="field"
-                      [class.no-text]="player.guesses[field]?.status !== 'sent'"
+                      aria-hidden="true"
+                      data-player-avatar
+                      class="avatar"
+                      [style.--avatar-color]="player.color"
+                      >{{ initial(player.nickname) }}</span
                     >
-                      <span class="visually-hidden">{{ fieldNames[field] }}: </span
-                      >{{ label(player.guesses[field]) }}
-                      @if (player.judgements; as judged) {
-                        <bs-judgement-mark [judgement]="judged[field]" />
-                      }
-                    </span>
-                  }
-                </li>
-              }
-            </ul>
-          }
+                    <span class="nickname">{{ player.nickname }}</span>
+                    @for (field of guessFields; track field) {
+                      <span
+                        class="guess"
+                        [attr.data-field]="field"
+                        [class.no-text]="player.guesses[field]?.status !== 'sent'"
+                      >
+                        <span class="visually-hidden">{{ fieldNames[field] }}: </span
+                        >{{ label(player.guesses[field]) }}
+                        @if (player.judgements; as judged) {
+                          <bs-judgement-mark [judgement]="judged[field]" />
+                        }
+                      </span>
+                    }
+                    @if (player.score; as score) {
+                      <span data-points class="points" [class.none]="score.points === 0">{{
+                        pointsWon(score.points)
+                      }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+            @if (snapshot()?.standings; as standings) {
+              <ol data-standings class="standings" aria-label="Standings">
+                @for (standing of standings; track standing.nickname) {
+                  <li class="standing">
+                    <span class="rank">{{ standing.rank }}</span>
+                    <span
+                      aria-hidden="true"
+                      class="avatar"
+                      [style.--avatar-color]="standing.color"
+                      >{{ initial(standing.nickname) }}</span
+                    >
+                    <span class="nickname">{{ standing.nickname }}</span>
+                    <span class="total">{{ standing.points }}</span>
+                  </li>
+                }
+              </ol>
+            }
+          </div>
         </div>
       } @else {
         <div class="idle">
@@ -542,11 +568,21 @@ const ROOMY_PLAYER_COUNT = 6;
       list-style: none;
     }
 
+    /* The Guesses on the left, the standings on the right. */
+    .scores {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) calc(440 * var(--px));
+      gap: calc(70 * var(--px));
+      align-items: start;
+    }
+
     .guess-row {
       --avatar-size: calc(56 * var(--px));
       --nickname-size: calc(30 * var(--px));
       display: grid;
-      grid-template-columns: var(--avatar-size) calc(220 * var(--px)) minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns:
+        var(--avatar-size) calc(220 * var(--px)) minmax(0, 1fr) minmax(0, 1fr)
+        calc(70 * var(--px));
       align-items: center;
       gap: calc(20 * var(--px));
       font-size: calc(30 * var(--px));
@@ -574,6 +610,50 @@ const ROOMY_PLAYER_COUNT = 6;
     /* On the TV a right mark glows. */
     .judgement[data-judgement='right'] {
       text-shadow: 0 0 calc(12 * var(--px)) var(--right-color);
+    }
+
+    .points {
+      font-family: var(--display);
+      font-weight: 900;
+      text-align: right;
+      color: var(--right-color);
+    }
+
+    .points.none {
+      opacity: 0.55;
+    }
+
+    .standings {
+      display: flex;
+      flex-direction: column;
+      gap: calc(14 * var(--px));
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .standing {
+      --avatar-size: calc(48 * var(--px));
+      --nickname-size: calc(26 * var(--px));
+      display: grid;
+      grid-template-columns: calc(40 * var(--px)) var(--avatar-size) minmax(0, 1fr) auto;
+      align-items: center;
+      gap: calc(16 * var(--px));
+      font-size: calc(30 * var(--px));
+      font-weight: 800;
+    }
+
+    .standing .nickname {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: left;
+    }
+
+    .standing .rank,
+    .standing .total {
+      font-family: var(--display);
+      font-weight: 900;
     }
 
     /* A passed or empty field: no text to read, so it steps back. */
@@ -677,6 +757,7 @@ export default class BoardPage {
   protected readonly label = guessLabel;
   /** The letter on a Player's avatar. */
   protected readonly initial = initialOf;
+  protected readonly pointsWon = pointsWon;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   protected readonly clockOffset = clockOffsetOf(this.snapshot);
   /** The snapshot while Players can join, and `undefined` in every other phase. */

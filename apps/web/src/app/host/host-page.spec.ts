@@ -327,8 +327,8 @@ describe('the Host Console', () => {
         ...LOADED,
         phase: 'joining',
         players: [
-          { nickname: 'Alice', online: true },
-          { nickname: 'Bob', online: false },
+          { nickname: 'Alice', online: true, points: 0 },
+          { nickname: 'Bob', online: false, points: 0 },
         ],
       });
 
@@ -342,6 +342,23 @@ describe('the Host Console', () => {
       );
     });
 
+    it('shows each Player’s points in the Session', () => {
+      receive({
+        ...LOADED,
+        phase: 'joining',
+        players: [
+          { nickname: 'Alice', online: true, points: 5 },
+          { nickname: 'Bob', online: false, points: 0 },
+        ],
+      });
+
+      expect(
+        [...page().querySelectorAll('[data-players] [data-points]')].map((points) =>
+          points.textContent?.trim(),
+        ),
+      ).toEqual(['5 points', '0 points']);
+    });
+
     it('shows no Players section when nobody joined', () => {
       receive({ ...LOADED, phase: 'joining', players: [] });
 
@@ -353,7 +370,7 @@ describe('the Host Console', () => {
     const JOINED: HostSnapshot = {
       ...LOADED,
       phase: 'joining',
-      players: [{ nickname: 'Alice', online: true }],
+      players: [{ nickname: 'Alice', online: true, points: 0 }],
     };
     const TRACK = {
       title: 'Midnight Arcade',
@@ -471,8 +488,8 @@ describe('the Host Console', () => {
       const GUESSED: HostSnapshot = {
         ...PLAYING,
         players: [
-          { nickname: 'Alice', online: true },
-          { nickname: 'Bob', online: true },
+          { nickname: 'Alice', online: true, points: 0 },
+          { nickname: 'Bob', online: true, points: 0 },
         ],
         round: {
           ...PLAYING.round!,
@@ -484,8 +501,14 @@ describe('the Host Console', () => {
                 artist: { status: 'passed' },
               },
               judgements: null,
+              score: null,
             },
-            { nickname: 'Bob', guesses: { title: null, artist: null }, judgements: null },
+            {
+              nickname: 'Bob',
+              guesses: { title: null, artist: null },
+              judgements: null,
+              score: null,
+            },
           ],
         },
       };
@@ -512,15 +535,23 @@ describe('the Host Console', () => {
           round: {
             ...GUESSED.round!,
             guesses: [
-              { ...alice, judgements: { title: 'right', artist: 'passed' } },
-              { ...bob, judgements: { title: 'passed', artist: 'passed' } },
+              {
+                ...alice,
+                judgements: { title: 'right', artist: 'passed' },
+                score: { points: 3, bonuses: { title: 2, artist: 0 }, grade: 'great' },
+              },
+              {
+                ...bob,
+                judgements: { title: 'passed', artist: 'passed' },
+                score: { points: 0, bonuses: { title: 0, artist: 0 }, grade: 'missed' },
+              },
             ],
           },
         });
 
         expect(rows()).toEqual([
-          ['Alice', 'Midnight ✓', 'Passed –'],
-          ['Bob', '— –', '— –'],
+          ['Alice', 'Midnight ✓', 'Passed –', '+3'],
+          ['Bob', '— –', '— –', '+0'],
         ]);
         expect(
           [...page().querySelectorAll('[data-guesses] [data-judgement]')].map((mark) =>

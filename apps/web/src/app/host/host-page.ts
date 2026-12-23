@@ -17,6 +17,7 @@ import { injectCountdown } from '../session/countdown';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
+import { pointsLabel, pointsWon } from '../session/score-labels';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
@@ -26,7 +27,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session, and the Round settings can change at any time.
  * From Joining it starts the first Round, and it always shows the current track
- * and each Player's Guess text as it arrives.
+ * and each Player's Guess text as it arrives, then every Player's points at the Reveal.
  */
 @Component({
   selector: 'bs-host-page',
@@ -52,6 +53,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                     >●</span
                   >
                   {{ player.nickname }}
+                  <span data-points>{{ pointsLabel(player.points) }}</span>
                 </li>
               }
             </ul>
@@ -224,6 +226,9 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                 @for (field of guessFields; track field) {
                   <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
                 }
+                @if (snapshot.phase === 'reveal') {
+                  <th scope="col">Points</th>
+                }
               </tr>
             </thead>
             <tbody>
@@ -237,6 +242,9 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                         <bs-judgement-mark [judgement]="judged[field]" />
                       }
                     </td>
+                  }
+                  @if (player.score; as score) {
+                    <td data-points>{{ pointsWon(score.points) }}</td>
                   }
                 </tr>
               }
@@ -337,6 +345,8 @@ export default class HostPage {
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly label = guessLabel;
+  protected readonly pointsLabel = pointsLabel;
+  protected readonly pointsWon = pointsWon;
   /** Every Player's Guesses in the current Round, in join order. */
   protected readonly guesses = computed(() => this.snapshot()?.round?.guesses ?? []);
   protected readonly maxPlaylistLinkLength = MAX_PLAYLIST_LINK_LENGTH;

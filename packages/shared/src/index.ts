@@ -145,12 +145,35 @@ export type Judgement = 'right' | 'wrong' | 'passed';
 /** A Player's Judgements in a Round, one per field. */
 export type PlayerJudgements = Record<GuessField, Judgement>;
 
+/**
+ * A Player's display-only grade for a Round, by the points they scored in it (#43): Perfect for 4
+ * or more, Great for 3, Good for 1–2, Missed for 0.
+ */
+export type Grade = 'perfect' | 'great' | 'good' | 'missed';
+
+/** The speed bonus for the first and second right Guess of each field; an auto-submitted Guess earns none. */
+export const SPEED_BONUSES = [2, 1] as const;
+
+/**
+ * What a Player scored in a Round at its Reveal (#43): 1 point per right field, plus the speed
+ * bonus each field earned them.
+ */
+export interface RoundScore {
+  /** Every point of the Round, speed bonuses included. */
+  points: number;
+  /** The speed bonus each field earned: 2, 1 or 0. */
+  bonuses: Record<GuessField, number>;
+  grade: Grade;
+}
+
 /** One Player's Guesses in a Round, by Nickname. */
 export interface NamedGuesses {
   nickname: string;
   guesses: PlayerGuesses;
   /** How each field is judged: `null` until the Reveal, which alone judges them. */
   judgements: PlayerJudgements | null;
+  /** What the Player scored in the Round: `null` until the Reveal, which alone scores it. */
+  score: RoundScore | null;
 }
 
 /** One Player's Guesses as the Board reveals them, beside their neon avatar. */
@@ -218,10 +241,12 @@ export type PlaylistPick =
 export type SignIn =
   { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
 
-/** A Player as the Host Console sees them: their Nickname and whether they are online. */
+/** A Player as the Host Console sees them: their Nickname, whether they are online, and their score. */
 export interface PlayerSummary {
   nickname: string;
   online: boolean;
+  /** Every point the Player has scored in the Session (#43). */
+  points: number;
 }
 
 /** A Player as the Board sees them: their Nickname and neon color. */
@@ -229,6 +254,18 @@ export interface BoardPlayerSummary {
   nickname: string;
   color: PlayerColor;
 }
+
+/**
+ * Where a Player stands in the Session (#43): their points so far and their rank, 1 for the most.
+ * Players with as many points share a rank, and the next rank skips past them.
+ */
+export interface Standing {
+  points: number;
+  rank: number;
+}
+
+/** One Player's line in the standings the Board shows, beside their neon avatar. */
+export interface BoardStanding extends BoardPlayerSummary, Standing {}
 
 /**
  * A Round's countdown: the Round ends at `roundEndsAt` on the server's clock, which
@@ -279,6 +316,8 @@ export interface BoardSnapshot extends SnapshotBase {
   reveal: TrackDetails | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
   revealedGuesses: BoardNamedGuesses[] | null;
+  /** Every Player's standing in the Session, most points first, at the Reveal; `null` until then. */
+  standings: BoardStanding[] | null;
 }
 
 /** The Player a Player Controller belongs to, as only that Controller sees them. */
@@ -303,6 +342,8 @@ export interface PlayerSnapshot extends SnapshotBase {
   yourDrafts: PlayerDrafts | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
   revealedGuesses: NamedGuesses[] | null;
+  /** This Player's own points and rank in the Session at the Reveal; `null` until then. */
+  yourStanding: Standing | null;
 }
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */

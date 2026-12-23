@@ -19,6 +19,7 @@ import {
   type RacingPlayer,
   type SignIn,
   type SnapshotFor,
+  type Standing,
 } from '@blindspot/shared';
 import { judge } from './judge.js';
 import type { PickedPlaylist, Player, Round, RoundGuess, SessionState } from './session.js';
@@ -57,6 +58,13 @@ const PROJECTIONS: {
       ...judgedGuesses(round, player),
       color: player.color,
     })),
+    standings:
+      standings(state)?.map(({ player: { nickname, color }, points, rank }) => ({
+        nickname,
+        color,
+        points,
+        rank,
+      })) ?? null,
   }),
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
@@ -67,6 +75,7 @@ const PROJECTIONS: {
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
     yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
     revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(round, player)),
+    yourStanding: playerToken ? ownStanding(state, playerToken) : null,
   }),
 };
 
@@ -98,9 +107,33 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
   return { status: 'loaded', id, name, loadedCount: tracks.length, skippedCount };
 }
 
-/** The Player list the Host Console sees: Nicknames and online dots, never tokens. */
+/** The Player list the Host Console sees: Nicknames, online dots and points, never tokens. */
 function playerSummaries(players: Player[]): PlayerSummary[] {
-  return players.map(({ nickname, offlineSince }) => ({ nickname, online: offlineSince === null }));
+  return players.map(({ nickname, offlineSince, points }) => ({
+    nickname,
+    online: offlineSince === null,
+    points,
+  }));
+}
+
+/**
+ * Every Player's standing in the Session at the Reveal, most points first and in join order
+ * between equals, who share a rank; `null` before it.
+ */
+function standings({ phase, players }: SessionState): (Standing & { player: Player })[] | null {
+  if (phase !== 'reveal') return null;
+  const sorted = [...players].sort((a, b) => b.points - a.points);
+  return sorted.map((player) => ({
+    player,
+    points: player.points,
+    rank: 1 + sorted.filter((other) => other.points > player.points).length,
+  }));
+}
+
+/** The Player's own points and rank at the Reveal, or `null` before it or for an unknown token. */
+function ownStanding(state: SessionState, token: PlayerToken): Standing | null {
+  const own = standings(state)?.find(({ player }) => player.token === token);
+  return own ? { points: own.points, rank: own.rank } : null;
 }
 
 /** The Player list the Board sees: Nicknames and neon colors, never tokens. */
@@ -132,16 +165,16 @@ function takingPart(round: Round, players: Player[]): Player[] {
 
 /** A Player's Guesses in `round`, not judged yet: only the Reveal judges them (#42). */
 function namedGuesses(round: Round, { token, nickname }: Player): NamedGuesses {
-  return { nickname, guesses: guessesOf(round, token), judgements: null };
+  return { nickname, guesses: guessesOf(round, token), judgements: null, score: null };
 }
 
-/** A Player's Guesses in `round` as the Reveal shows them, each judged against its track. */
+/** A Player's Guesses in `round` as the Reveal shows them, each judged against its track, and their score. */
 function judgedGuesses(round: Round, player: Player): NamedGuesses {
   const named = namedGuesses(round, player);
   const judgements: PlayerJudgements = byField((field) =>
     judge(field, named.guesses[field], round.track),
   );
-  return { ...named, judgements };
+  return { ...named, judgements, score: round.scores?.[player.token] ?? null };
 }
 
 /**

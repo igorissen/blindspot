@@ -23,6 +23,7 @@ const RACING: BoardSnapshot = {
     { nickname: 'bob', color: '#1FE5FF', marks: { title: null, artist: null } },
   ],
   reveal: null,
+  standings: null,
   revealedGuesses: null,
 };
 

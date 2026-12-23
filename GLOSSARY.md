@@ -69,3 +69,19 @@ _Avoid_: Submissions, progress, leaderboard
 **Reveal**:
 The end of a **Round**, when the track and every **Player**'s **Guesses** are shown and scored.
 _Avoid_: Result, solution
+
+**Points**:
+What a **Player** scores at each **Reveal**: 1 per field whose **Guess** is right, plus a **Speed Bonus**. They add up over the **Session**.
+_Avoid_: Score (for a single Round), XP
+
+**Speed Bonus**:
+The extra **Points** for the first two right **Guesses** of a field in a **Round**: +2 for the first, +1 for the second. An auto-submitted **Guess** never earns one, nor keeps another from it.
+_Avoid_: Time bonus, streak
+
+**Grade**:
+The display-only word a **Player**'s **Points** in one **Round** earn: Perfect for 4 or more, Great for 3, Good for 1–2, Missed for 0. It never changes the **Points**.
+_Avoid_: Rating, judgement, verdict
+
+**Standings**:
+Every **Player** ranked by their **Points** in the **Session** so far, most first. **Players** with as many **Points** share a rank.
+_Avoid_: Leaderboard, scoreboard, ranking
