@@ -1747,9 +1747,9 @@ describe('decide', () => {
 
     it('shows the Board the standings at the Reveal, most points first', () => {
       expect(snapshotFor(revealedAfter(ranked()), 'board', CONTEXT).standings).toEqual([
-        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 3, rank: 1 },
-        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 2, rank: 2 },
-        { nickname: 'Carol', color: PLAYER_COLORS[2], points: 0, rank: 3 },
+        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 3, rank: 1, isNew: false },
+        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 2, rank: 2, isNew: false },
+        { nickname: 'Carol', color: PLAYER_COLORS[2], points: 0, rank: 3, isNew: false },
       ]);
     });
 
@@ -2003,6 +2003,64 @@ describe('decide', () => {
       });
     });
 
+    describe('joining between Rounds', () => {
+      const carol: SessionCommand = { type: 'joinSession', nickname: 'Carol', token: 'tok-3' };
+      /** The Board's standings as [Nickname, points, New] triples. */
+      const standings = (state: SessionState) =>
+        snapshotFor(state, 'board', CONTEXT).standings?.map(({ nickname, points, isNew }) => [
+          nickname,
+          points,
+          isNew,
+        ]);
+
+      it.each([
+        ['during a Round', firstRoundPlaying],
+        ['at the Reveal', firstRevealed],
+      ])('lets a Player join %s', (_, at) => {
+        const { state, effects, refusal } = decide(at(), carol, 25_000);
+
+        expect(refusal).toBeUndefined();
+        expect(effects).toEqual([{ type: 'broadcast' }]);
+        expect(state.players.map(({ nickname }) => nickname)).toEqual(['Alice', 'Bob', 'Carol']);
+      });
+
+      it('shows a Player who joined during a Round on the Board from its Reveal, tagged New with 0 points', () => {
+        const joined = decide(firstRoundPlaying(), carol, 5_000).state;
+
+        expect(snapshotFor(joined, 'board', CONTEXT).race?.map(({ nickname }) => nickname)).toEqual(
+          ['Alice', 'Bob'],
+        );
+        expect(standings(decide(joined, { type: 'endRound' }, 20_000).state)).toEqual([
+          ['Alice', 0, false],
+          ['Bob', 0, false],
+          ['Carol', 0, true],
+        ]);
+      });
+
+      it('tags a Player who joined at the Reveal New on the Board straight away', () => {
+        expect(standings(decide(firstRevealed(), carol, 25_000).state)).toContainEqual([
+          'Carol',
+          0,
+          true,
+        ]);
+      });
+
+      it('drops the New tag once the Player has played a Round', () => {
+        const steps: [number, SessionCommand][] = [
+          [25_000, carol],
+          [30_000, { type: 'startRound' }],
+          [30_400, { type: 'trackPlaying', round: 2 }],
+          [40_000, { type: 'endRound' }],
+        ];
+        const revealed = steps.reduce(
+          (state, [now, command]) => decide(state, command, now).state,
+          firstRevealed(),
+        );
+
+        expect(standings(revealed)).toContainEqual(['Carol', 0, false]);
+      });
+    });
+
     it('carries the points across Rounds, and lets a Player who joined during one play the next', () => {
       const session = firstRoundPlaying();
       const [first, second] = session.tracks;
@@ -2032,9 +2090,9 @@ describe('decide', () => {
         'Carol',
       ]);
       expect(snapshotFor(revealed, 'board', CONTEXT).standings).toEqual([
-        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 5, rank: 1 },
-        { nickname: 'Carol', color: PLAYER_COLORS[2], points: 3, rank: 2 },
-        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 0, rank: 3 },
+        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 5, rank: 1, isNew: false },
+        { nickname: 'Carol', color: PLAYER_COLORS[2], points: 3, rank: 2, isNew: false },
+        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 0, rank: 3, isNew: false },
       ]);
     });
   });

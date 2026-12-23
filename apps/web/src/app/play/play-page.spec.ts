@@ -405,6 +405,19 @@ describe('the Player Controller', () => {
       ).toBe('Good · +2 points · Rank 2 · 7 points in all');
     });
 
+    it('tells a Player who joined during the Round they play from the next one, with no fields to guess in', () => {
+      receive(ROUND);
+
+      expect(page().querySelector('[data-joined-mid-round]')?.textContent?.trim()).toBe(
+        'You joined during this Round: you play from the next one.',
+      );
+      expect(page().querySelector('[data-guess-field]')).toBeNull();
+
+      receive({ ...ROUND, yourGuesses: { title: null, artist: null } });
+
+      expect(page().querySelector('[data-joined-mid-round]')).toBeNull();
+    });
+
     it('shows a Player who joined during the Round only their rank at the Reveal', () => {
       receive({
         ...ROUND,

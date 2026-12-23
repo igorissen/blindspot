@@ -69,11 +69,12 @@ const PROJECTIONS: {
       color: player.color,
     })),
     standings:
-      revealedStandings(state)?.map(({ player: { nickname, color }, points, rank }) => ({
+      revealedStandings(state)?.map(({ player: { token, nickname, color }, points, rank }) => ({
         nickname,
         color,
         points,
         rank,
+        isNew: !tookPart(state, token),
       })) ?? null,
   }),
   play: (state, { now }, playerToken) => ({
@@ -139,6 +140,11 @@ function revealedStandings({
 function ownStanding(state: SessionState, token: PlayerToken): Standing | null {
   const own = revealedStandings(state)?.find(({ player }) => player.token === token);
   return own ? { points: own.points, rank: own.rank } : null;
+}
+
+/** Whether the Player behind `token` has taken part in a revealed Round: each scored them, if only 0. */
+function tookPart({ roundScores }: SessionState, token: PlayerToken): boolean {
+  return roundScores.some(({ byPlayer }) => token in byPlayer);
 }
 
 /** The Player list the Board sees: Nicknames and neon colors, never tokens. */

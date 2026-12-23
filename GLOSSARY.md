@@ -33,7 +33,7 @@ The display on a **Player**'s own phone, used to join a **Session** and submit *
 _Avoid_: Client, remote, buzzer
 
 **Join URL**:
-The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. The **Board** shows it as a QR code and as text while **Players** can join.
+The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. It works at any time after the **Host** starts the **Session**, but the **Board** shows it as a QR code and as text only between **Rounds**: large before the first **Round**, small at each **Reveal**.
 _Avoid_: Invite link, lobby link
 
 ### Play

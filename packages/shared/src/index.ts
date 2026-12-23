@@ -260,7 +260,13 @@ export interface Standing {
 }
 
 /** One Player's line in the standings the Board shows, beside their neon avatar. */
-export interface BoardStanding extends BoardPlayerSummary, Standing {}
+export interface BoardStanding extends BoardPlayerSummary, Standing {
+  /**
+   * Whether the Player has taken part in no Round yet, having joined during the last one or since
+   * it: the Board tags their line "New".
+   */
+  isNew: boolean;
+}
 
 /**
  * A Round's countdown: the Round ends at `roundEndsAt` on the server's clock, which
@@ -311,7 +317,7 @@ export interface HostSnapshot extends SnapshotBase {
 }
 
 export interface BoardSnapshot extends SnapshotBase {
-  /** The Join URL, which the Board shows as a QR code in Joining. */
+  /** The Join URL, which the Board shows as a QR code between Rounds: in Joining and at the Reveal. */
   joinUrl: string;
   /** The Players who joined, in join order, each with their neon color. */
   players: BoardPlayerSummary[];

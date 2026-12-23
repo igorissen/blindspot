@@ -1,7 +1,6 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, signal } from '@angular/core';
+import { Component, computed } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
-import { toDataURL } from 'qrcode';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
@@ -9,12 +8,10 @@ import { phaseLabel } from '../session/phase-label';
 import { pointsWon } from '../session/score-labels';
 import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
+import { JoinCode } from './join-code';
 import { OnBeat } from './on-beat';
 import { raceCards } from './race-view';
 import { StageBackdrop } from './stage-backdrop';
-
-/** The QR code's pixel resolution: twice its largest on-screen size, so it stays sharp on a 4K TV. */
-const QR_RESOLUTION_PX = 600;
 
 /** More Players than this and the avatar grid switches to four smaller columns, so 12 fit. */
 const ROOMY_PLAYER_COUNT = 6;
@@ -22,17 +19,18 @@ const ROOMY_PLAYER_COUNT = 6;
 /**
  * The Board, the shared display on the TV, laid out as the "Stage" of the
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
- * and each joined Player's avatar in their neon color. A Round shows a central
+ * and each joined Player's avatar in their neon color; the Reveal keeps a small one, so a late
+ * Player can join between Rounds, and none shows during a Round. A Round shows a central
  * countdown above a card per Player marking which field they sent or passed
  * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
  * then a row per Player with their Guesses, which it never shows before, and the points each won,
- * beside the standings.
+ * beside the standings, where a Player who has played no Round yet is tagged "New".
  * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
  * reduced motion.
  */
 @Component({
   selector: 'bs-board-page',
-  imports: [JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
+  imports: [JoinCode, JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
   template: `
     <ng-template #title>
       <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
@@ -49,17 +47,7 @@ const ROOMY_PLAYER_COUNT = 6;
         <div class="joining">
           <div class="join">
             <ng-container [ngTemplateOutlet]="title" />
-            @if (qrCodeDataUrl(); as qrCode) {
-              <div data-join-qr class="qr-card" [bsOnBeat]="clockOffset()">
-                <img [src]="qrCode" alt="QR code to join the Session" />
-              </div>
-            }
-            <div>
-              <p class="scan">Scan to join</p>
-              <p class="or-open">
-                or open <span data-join-url>{{ withoutScheme(joining.joinUrl) }}</span>
-              </p>
-            </div>
+            <bs-join-code [joinUrl]="joining.joinUrl" [clockOffset]="clockOffset()" />
           </div>
 
           <div class="players-in">
@@ -134,17 +122,28 @@ const ROOMY_PLAYER_COUNT = 6;
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
         <div class="revealed">
-          <figure data-reveal class="reveal">
-            @if (track.coverUrl) {
-              <img class="cover" [src]="track.coverUrl" alt="" />
-            } @else {
-              <div class="cover no-cover" aria-hidden="true">♪</div>
+          <div class="reveal-head">
+            <figure data-reveal class="reveal">
+              @if (track.coverUrl) {
+                <img class="cover" [src]="track.coverUrl" alt="" />
+              } @else {
+                <div class="cover no-cover" aria-hidden="true">♪</div>
+              }
+              <figcaption>
+                <p class="track-title">{{ track.title }}</p>
+                <p class="track-artists">{{ track.artists.join(', ') }}</p>
+              </figcaption>
+            </figure>
+            <!-- A late Player can join between Rounds, so the Reveal keeps a small QR code (#46). -->
+            @if (snapshot()?.joinUrl; as joinUrl) {
+              <bs-join-code
+                class="join-small"
+                size="small"
+                [joinUrl]="joinUrl"
+                [clockOffset]="clockOffset()"
+              />
             }
-            <figcaption>
-              <p class="track-title">{{ track.title }}</p>
-              <p class="track-artists">{{ track.artists.join(', ') }}</p>
-            </figcaption>
-          </figure>
+          </div>
           <div class="scores">
             @if (snapshot()?.revealedGuesses; as everyone) {
               <ul data-revealed-guesses class="guesses" aria-label="Guesses">
@@ -191,7 +190,12 @@ const ROOMY_PLAYER_COUNT = 6;
                       [style.--avatar-color]="standing.color"
                       >{{ initial(standing.nickname) }}</span
                     >
-                    <span class="nickname">{{ standing.nickname }}</span>
+                    <span class="who">
+                      <span class="nickname">{{ standing.nickname }}</span>
+                      @if (standing.isNew) {
+                        <span data-new class="new-tag">New</span>
+                      }
+                    </span>
                     <span class="total">{{ standing.points }}</span>
                   </li>
                 }
@@ -266,37 +270,10 @@ const ROOMY_PLAYER_COUNT = 6;
       gap: calc(40 * var(--px));
     }
 
-    .qr-card {
-      align-self: flex-start;
-      padding: calc(26 * var(--px));
-      background: #fff;
-      border-radius: calc(28 * var(--px));
-      box-shadow:
-        0 0 0 calc(8 * var(--px)) var(--pink),
-        0 0 calc(60 * var(--px)) rgb(255 46 147 / 70%);
-    }
-
-    .qr-card img {
-      display: block;
-      width: calc(300 * var(--px));
-      height: calc(300 * var(--px));
-    }
-
-    .scan,
     .count {
       margin: 0;
       font-family: var(--display);
       font-weight: 800;
-    }
-
-    .scan {
-      font-size: calc(46 * var(--px));
-    }
-
-    .or-open {
-      margin: calc(8 * var(--px)) 0 0;
-      font-size: calc(30 * var(--px));
-      color: var(--muted);
     }
 
     .players-in {
@@ -508,10 +485,23 @@ const ROOMY_PLAYER_COUNT = 6;
     }
 
     .reveal {
+      flex: 1;
+      min-width: 0;
       flex-direction: row;
       justify-content: flex-start;
       gap: calc(80 * var(--px));
       height: auto;
+    }
+
+    /* The track on the left, the small join QR code on the right. */
+    .reveal-head {
+      display: flex;
+      align-items: flex-start;
+      gap: calc(60 * var(--px));
+    }
+
+    .join-small {
+      flex: none;
     }
 
     .cover {
@@ -643,11 +633,31 @@ const ROOMY_PLAYER_COUNT = 6;
       font-weight: 800;
     }
 
+    .standing .who {
+      display: flex;
+      align-items: center;
+      gap: calc(12 * var(--px));
+      min-width: 0;
+    }
+
     .standing .nickname {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       text-align: left;
+    }
+
+    /* A Player who has played no Round yet: they joined during the last one or since. */
+    .new-tag {
+      flex: none;
+      padding: calc(2 * var(--px)) calc(12 * var(--px));
+      border-radius: calc(20 * var(--px));
+      background: var(--cyan);
+      color: var(--stage);
+      font-size: calc(18 * var(--px));
+      font-weight: 900;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
     }
 
     .standing .rank,
@@ -682,10 +692,6 @@ const ROOMY_PLAYER_COUNT = 6;
         animation: beat-number 0.5s ease-out infinite;
       }
 
-      .qr-card {
-        animation: wobble 1s ease-in-out infinite;
-      }
-
       .avatar {
         animation: bob 1s ease-in-out infinite;
       }
@@ -716,16 +722,6 @@ const ROOMY_PLAYER_COUNT = 6;
       }
     }
 
-    @keyframes wobble {
-      0%,
-      100% {
-        transform: rotate(-4deg);
-      }
-      50% {
-        transform: rotate(-1deg);
-      }
-    }
-
     @keyframes pop {
       from {
         transform: scale(0) rotate(-20deg);
@@ -750,7 +746,6 @@ export default class BoardPage {
   protected readonly session = injectSession('board');
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
-  protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
   protected readonly roomyPlayerCount = ROOMY_PLAYER_COUNT;
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
@@ -760,12 +755,11 @@ export default class BoardPage {
   protected readonly pointsWon = pointsWon;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   protected readonly clockOffset = clockOffsetOf(this.snapshot);
-  /** The snapshot while Players can join, and `undefined` in every other phase. */
+  /** The snapshot in Joining, before the first Round, and `undefined` in every other phase. */
   protected readonly joining = computed(() => {
     const snapshot = this.snapshot();
     return snapshot?.phase === 'joining' ? snapshot : undefined;
   });
-  private readonly joinUrl = computed(() => this.joining()?.joinUrl);
   /** The seconds left in the Round, `null` outside one and until its track plays. */
   protected readonly countdown = injectCountdown(this.snapshot, this.clockOffset);
   /** Whether a Round is on: it shows the countdown, or that its track is starting. */
@@ -775,26 +769,9 @@ export default class BoardPage {
   /** Each Player's card in the submission race, while a Round is on. */
   protected readonly raceCards = computed(() => raceCards(this.snapshot()));
 
-  constructor() {
-    // Generate the QR code once per distinct join URL, not on every snapshot.
-    effect(() => {
-      const joinUrl = this.joinUrl();
-      if (!joinUrl) return;
-      toDataURL(joinUrl, { margin: 2, width: QR_RESOLUTION_PX }).then(
-        (url) => this.qrCodeDataUrl.set(url),
-        () => this.qrCodeDataUrl.set(undefined),
-      );
-    });
-  }
-
   /** "No Players yet", "1 Player in", "6 Players in". */
   protected playerCount(count: number): string {
     if (count === 0) return 'No Players yet';
     return count === 1 ? '1 Player in' : `${count} Players in`;
-  }
-
-  /** The join URL as a Player would type it: without `http://`. */
-  protected withoutScheme(url: string): string {
-    return url.replace(/^https?:\/\//, '');
   }
 }
