@@ -713,7 +713,7 @@ describe('the Session gateway', () => {
       };
       expect((await board.snapshotWhere(revealed)).reveal).toEqual(reveal);
       expect((await player.snapshotWhere(revealed)).reveal).toEqual(reveal);
-      expect(server.music.pauses).toBe(0);
+      expect(server.music.pauses).toBe(1);
     });
 
     it('reveals the track when the Host ends the Round early, and the timeout then changes nothing', async () => {
@@ -722,6 +722,7 @@ describe('the Session gateway', () => {
 
       expect(await send(host, { type: 'endRound' })).toEqual({ ok: true });
       await board.snapshotWhere(revealed);
+      expect(server.music.pauses).toBe(1);
       const count = board.snapshots.length;
       server.clock.advance(60_000);
 

@@ -688,11 +688,11 @@ describe('decide', () => {
     it.each<[string, SessionCommand]>([
       ['times out', { type: 'roundTimedOut', round: 1 }],
       ['is ended early by the Host', { type: 'endRound' }],
-    ])('moves to the Reveal when the Round %s, and keeps the music playing', (_, command) => {
+    ])('moves to the Reveal when the Round %s, and pauses the music', (_, command) => {
       const { state, effects } = decide(playing(), command, 33_400);
 
       expect(state.phase).toBe('reveal');
-      expect(effects).toEqual([{ type: 'broadcast' }]);
+      expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
     });
 
     it('ignores a timeout for another Round', () => {

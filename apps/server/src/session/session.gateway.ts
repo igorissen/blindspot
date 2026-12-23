@@ -89,6 +89,13 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             this.logger.error(`The music source failed to play track ${trackId}`, stackOf(error)),
           );
       },
+      pauseAudio: () => {
+        this.music
+          .pause()
+          .catch((error: unknown) =>
+            this.logger.error('The music source failed to pause', stackOf(error)),
+          );
+      },
       scheduleTimeout: ({ round, delayMs }) => {
         this.cancelTimeout?.();
         this.cancelTimeout = this.clock.schedule(delayMs, () => {

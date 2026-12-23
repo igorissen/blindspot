@@ -111,6 +111,8 @@ export type Effect =
   | { type: 'loadPlaylist'; reference: string }
   /** Play a track on the Host Console from `offsetMs` into it. */
   | { type: 'playTrack'; trackId: string; offsetMs: number }
+  /** Pause the music on the Host Console (ADR 0002). */
+  | { type: 'pauseAudio' }
   /** Report back with `roundTimedOut` for `round` once `delayMs` has passed. */
   | { type: 'scheduleTimeout'; round: number; delayMs: number };
 
@@ -246,10 +248,10 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
   };
 }
 
-/** Ends the Round and reveals its track: on timeout, or early when the Host asks. The music keeps playing. */
+/** Ends the Round and reveals its track: on timeout, or early when the Host asks. The music pauses (ADR 0002). */
 function endRound(state: SessionState): Decision {
   if (state.phase !== 'round') return { state, effects: [] };
-  return { state: { ...state, phase: 'reveal' }, effects: [BROADCAST] };
+  return { state: { ...state, phase: 'reveal' }, effects: [{ type: 'pauseAudio' }, BROADCAST] };
 }
 
 /** Loads the Playlist the Host picked by `reference`, a listed Playlist's id or a pasted link. Locked after Setup. */

@@ -8,6 +8,7 @@ function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
     listPlaylists: vi.fn(),
     loadPlaylist: vi.fn(),
     playTrack: vi.fn(),
+    pauseAudio: vi.fn(),
     scheduleTimeout: vi.fn(),
     ...overrides,
   };
