@@ -47,7 +47,7 @@ The tracks the **Host** picks for a **Session**, each played in one **Round**.
 _Avoid_: Music source, tracklist, library
 
 **Round**:
-One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. It ends when its time runs out or its track ends, when the **Host** ends it, or as soon as every connected Player taking part in it has submitted or passed both fields of their **Guess**: a Player who joined during it, or has been offline for 10 seconds or more, is not waited for. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, or void a Round, which then scores nothing.
+One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. It ends when its time runs out or its track ends, when the **Host** ends it, or as soon as every connected Player taking part in it has submitted or passed both fields of their **Guess**: a Player who joined during it, or has been offline for 10 seconds or more, is not waited for. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, but never the last one before the first Round, or void a Round, which then scores nothing.
 _Avoid_: Turn, question, song
 
 **Guess**:
@@ -67,7 +67,7 @@ What the **Board** shows of the **Guesses** while a **Round** plays: for each **
 _Avoid_: Submissions, progress, leaderboard
 
 **Reveal**:
-The end of a **Round**, when the track and every **Player**'s **Guesses** are shown and scored.
+The end of a **Round**, when the track and every **Player**'s **Guesses** are shown and scored. Not to be confused with the **Results**, which end the **Session**.
 _Avoid_: Result, solution
 
 **Points**:
@@ -83,9 +83,9 @@ The display-only word a **Player**'s **Points** in one **Round** earn: Perfect f
 _Avoid_: Rating, judgement, verdict
 
 **Standings**:
-Every **Player** ranked by their **Points** in the **Session** so far, most first. **Players** with as many **Points** share a rank, except at the **Results**.
+Every **Player** ranked by their **Points** in the **Session** so far, most first. **Players** with as many **Points** share a rank; at the **Results**, time breaks the tie first (see **Results**).
 _Avoid_: Leaderboard, scoreboard, ranking
 
 **Results**:
-The end of a **Session**, reached only from a **Reveal** with no **Round** left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the position. The **Board** shows the first three positions as a podium, and the **Host Console** plays the winner sound.
+The end of a **Session**, reached only from a **Reveal** with no **Round** left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the rank. The **Board** shows the first three ranks as a podium, the **Host Console** lists the final Standings and plays the winner sound, and each **Player Controller** shows the Player's final rank.
 _Avoid_: Final scores, game over, leaderboard
