@@ -4,17 +4,18 @@ import type { Track } from '../../music/music-source.js';
 /**
  * How a Guess for `field` is judged against `track` at the Reveal (#42), as plain strings (ADR
  * 0001): right when it matches the title, or any one credited artist, after Guess normalization.
+ * A title and a Guess of it are each compared both in full and stripped of brackets and suffixes.
  * No Guess counts as passed.
  */
 export function judge(field: GuessField, guess: Guess | null, track: Track): Judgement {
   if (!guess || guess.status === 'passed') return 'passed';
-  const answers = field === 'title' ? titleAnswers(track.title) : track.artists.map(normalize);
-  const text = normalize(guess.text);
-  return answers.some(
-    (answer) => answer !== '' && editDistance(text, answer) <= allowedEdits(answer),
-  )
-    ? 'right'
-    : 'wrong';
+  const [answers, texts] =
+    field === 'title'
+      ? [titleForms(track.title), titleForms(guess.text)]
+      : [track.artists.map(normalize), [normalize(guess.text)]];
+  const matches = (text: string, answer: string) =>
+    text !== '' && answer !== '' && editDistance(text, answer) <= allowedEdits(answer);
+  return answers.some((answer) => texts.some((text) => matches(text, answer))) ? 'right' : 'wrong';
 }
 
 /** The typos a Guess may make against `answer`, by its length: 0 up to 3 characters, 1 up to 8, 2 above. */
@@ -51,10 +52,10 @@ function editDistance(from: string, to: string): number {
 }
 
 /**
- * The normalized forms a Guess of the title may match: the full title, and the title without its
- * brackets, ` - …` suffix and "feat." credit, such as "(Remastered 2015)" or " - Live".
+ * The normalized forms of a title, or of a Guess of it: in full, and without its brackets, ` - …`
+ * suffix and "feat." credit, such as "(Remastered 2015)" or " - Live".
  */
-function titleAnswers(title: string): string[] {
+function titleForms(title: string): string[] {
   const stripped = title
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .replace(/\s-\s.*$/, '')

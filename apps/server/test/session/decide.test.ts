@@ -1443,6 +1443,14 @@ describe('decide', () => {
       ['Remastered 2015', 'Hey Jude (Remastered 2015)', 'wrong'],
       ['Intro', '(Intro)', 'right'],
       ['Hey', 'Hey-Ya', 'wrong'],
+      // The Guess's own brackets and ` - …` suffixes are stripped too
+      ['Hey Jude (Live)', 'Hey Jude', 'right'],
+      ['Hey Jude [Demo]', 'Hey Jude', 'right'],
+      ['Hey Jude - Remastered', 'Hey Jude', 'right'],
+      ['Stay feat. Justin Bieber', 'Stay', 'right'],
+      ['Hey Jude (Live)', 'Hey Jude (Remastered 2015)', 'right'],
+      ['(Live)', 'Hey Jude', 'wrong'],
+      ['Yesterday (Hey Jude)', 'Hey Jude', 'wrong'],
       // Typos: 0 edits up to 3 characters, 1 up to 8, 2 above, counted on the answer
       ['Ab', 'Abc', 'wrong'],
       ['Abd', 'Abc', 'wrong'],
