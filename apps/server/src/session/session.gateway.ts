@@ -6,6 +6,7 @@ import {
   DISPLAY_NAMES,
   type Display,
   type DisplayClosed,
+  type DraftCommand,
   type GuessCommand,
   isLaptopDisplay,
   LAPTOP_DISPLAYS,
@@ -214,7 +215,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       if (command.output.type === 'joinSession') {
         return this.handleJoin(socket, command.output.nickname);
       }
-      if (isGuessCommand(command.output)) {
+      if (isFieldCommand(command.output)) {
         return this.handleGuess(socket, command.output);
       }
       const refusal = this.dispatch(command.output);
@@ -250,7 +251,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * Drafts, sends or passes a Guess for the Player whose token `socket` holds: the core decides whether
    * the field is open, and the Player is named by the token, never by anything the phone sends.
    */
-  private handleGuess(socket: Socket, command: GuessCommand): CommandAck {
+  private handleGuess(socket: Socket, command: FieldCommand): CommandAck {
     const token = this.playSockets.get(socket);
     if (!token) return { ok: false, error: refusalMessage('notJoined') };
     const refusal = this.dispatch({ ...command, token });
@@ -310,15 +311,18 @@ interface ConnectedDisplay {
   display: Display;
 }
 
-const GUESS_COMMAND_TYPES: readonly Command['type'][] = [
-  'draftGuess',
-  'sendGuess',
-  'passGuess',
-] satisfies readonly GuessCommand['type'][];
+/** A Player Controller command on one Guess field, which the gateway names the Player of by token. */
+type FieldCommand = GuessCommand | DraftCommand;
 
-/** Whether `command` drafts, sends or passes a Guess, which the gateway names the Player of by token. */
-function isGuessCommand(command: Command): command is GuessCommand {
-  return GUESS_COMMAND_TYPES.includes(command.type);
+/** Every `FieldCommand` type: a command added to `FieldCommand` without its type here fails to compile. */
+const FIELD_COMMAND_TYPES: Readonly<Record<FieldCommand['type'], true>> = {
+  draftGuess: true,
+  sendGuess: true,
+  passGuess: true,
+};
+
+function isFieldCommand(command: Command): command is FieldCommand {
+  return command.type in FIELD_COMMAND_TYPES;
 }
 
 /** The message a refused command shows its display, worded for a person to read. */

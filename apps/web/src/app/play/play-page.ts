@@ -196,10 +196,7 @@ export default class PlayPage {
     void this.guess(field, { type: 'passGuess', field });
   }
 
-  private async guess(
-    field: GuessField,
-    command: Exclude<GuessCommand, { type: 'draftGuess' }>,
-  ): Promise<void> {
+  private async guess(field: GuessField, command: GuessCommand): Promise<void> {
     this.guessError.set(undefined);
     this.pending.update((pending) => ({ ...pending, [field]: true }));
     try {

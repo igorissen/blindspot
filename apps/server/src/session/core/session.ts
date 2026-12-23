@@ -2,6 +2,7 @@ import {
   type Command,
   DEFAULT_ROUND_SETTINGS,
   type Guess,
+  type DraftCommand,
   type GuessCommand,
   type GuessField,
   MAX_PLAYERS,
@@ -121,10 +122,11 @@ export type SessionCommand =
   | Exclude<Command, { type: PlayerCommand['type'] }>
   | { type: 'joinSession'; nickname: string; token: PlayerToken }
   | WithToken<GuessCommand>
+  | WithToken<DraftCommand>
   | AdapterCommand;
 
 /** The commands a Player Controller sends: the gateway adds the token its socket holds. */
-type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand;
+type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand | DraftCommand;
 
 type WithToken<C> = C & { token: PlayerToken };
 
@@ -397,9 +399,8 @@ function guess(
   made: Guess,
   now: number,
 ): Decision {
-  const refusal = guessRefusal(state, token, field, now);
-  if (refusal || !state.round) return refuse(state, refusal ?? 'guessingClosed');
-  const { round } = state;
+  const round = openRound(state, token, field, now);
+  if (typeof round === 'string') return refuse(state, round);
   const guesses = [
     ...round.guesses,
     { token, field, guess: made, receivedAt: now, autoSubmitted: false },
@@ -418,29 +419,31 @@ function draft(
   text: string,
   now: number,
 ): Decision {
-  const refusal = guessRefusal(state, token, field, now);
-  if (refusal || !state.round) return refuse(state, refusal ?? 'guessingClosed');
-  const { round } = state;
+  const round = openRound(state, token, field, now);
+  if (typeof round === 'string') return refuse(state, round);
   const others = round.drafts.filter((other) => other.token !== token || other.field !== field);
   const trimmed = text.trim();
   const drafts = trimmed ? [...others, { token, field, text: trimmed }] : others;
   return { state: { ...state, round: { ...round, drafts } }, effects: [] };
 }
 
-/** Why the Player behind `token` may not guess or draft `field` at `now`, or `undefined` when they may. */
-function guessRefusal(
+/**
+ * The current Round, when the Player behind `token` may guess or draft `field` in it at `now`;
+ * otherwise why they may not.
+ */
+function openRound(
   { phase, round, players }: SessionState,
   token: PlayerToken,
   field: GuessField,
   now: number,
-): GuessRefusal | undefined {
+): Round | GuessRefusal {
   if (phase !== 'round' || !round || round.endsAt === null || now >= round.endsAt) {
     return 'guessingClosed';
   }
   if (!isPlayer(players, token)) return 'notJoined';
   if (!round.playerTokens.includes(token)) return 'notInRound';
   if (isLocked(round, token, field)) return 'locked';
-  return undefined;
+  return round;
 }
 
 /** Whether the Player behind `token` already sent or passed `field` in `round`. */

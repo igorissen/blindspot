@@ -22,8 +22,11 @@ export type DisplayAuth = InferOutput<typeof DisplayAuthSchema>;
 /** The commands a display sends on the `command` event. */
 export type Command = InferOutput<typeof CommandSchema>;
 
-/** A Player Controller's draft, Send or Pass of one Guess field. */
-export type GuessCommand = Extract<Command, { type: 'draftGuess' | 'sendGuess' | 'passGuess' }>;
+/** A Player Controller's Send or Pass of one Guess field, which locks it. */
+export type GuessCommand = Extract<Command, { type: 'sendGuess' | 'passGuess' }>;
+
+/** A Player Controller's Draft of one Guess field: what the Player has typed in it so far. */
+export type DraftCommand = Extract<Command, { type: 'draftGuess' }>;
 
 /**
  * How each Round plays: its length, and where in the track it starts. The Host
