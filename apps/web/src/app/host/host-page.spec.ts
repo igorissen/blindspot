@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
+import { words } from '../session/words';
 import { HOST_AUDIO, type HostAudio } from './host-audio';
 import HostPage from './host-page';
 import { WINNER_SOUND, type WinnerSound } from './winner-sound';
@@ -638,6 +639,19 @@ describe('the Host Console', () => {
         expect(text()).toContain('Midnight Arcade');
       });
 
+      it('offers no Skip for the last track in Joining, so Round 1 can always start', () => {
+        receive({ ...JOINED, tracksLeft: 1, upNext: NEXT });
+
+        expect(upNext()?.textContent).toContain('Neon Rain');
+        expect(() => button('Skip')).toThrow();
+      });
+
+      it('offers Skip for the last track at a Reveal, which leaves only Final results', () => {
+        receive({ ...PLAYING, phase: 'reveal', tracksLeft: 1, upNext: NEXT });
+
+        expect(button('Skip').disabled).toBe(false);
+      });
+
       it('shows the following track once the server has skipped one', () => {
         receive({ ...JOINED, upNext: NEXT });
         receive({ ...JOINED, upNext: { ...NEXT, id: 'sp-after', title: 'After Hours' } });
@@ -659,6 +673,15 @@ describe('the Host Console', () => {
     describe('ending the Session', () => {
       /** The last Reveal: no Round is left to play. */
       const LAST_REVEAL: HostSnapshot = { ...PLAYING, phase: 'reveal', tracksLeft: 0 };
+      const RESULTS: HostSnapshot = {
+        ...LAST_REVEAL,
+        phase: 'results',
+        standings: [
+          { nickname: 'Bob', points: 7, rank: 1 },
+          { nickname: 'Alice', points: 7, rank: 2 },
+          { nickname: 'Carol', points: 2, rank: 3 },
+        ],
+      };
 
       it('offers Final results instead of Start Round once no Round is left to play', () => {
         receive(LAST_REVEAL);
@@ -667,14 +690,31 @@ describe('the Host Console', () => {
         expect(button('Final results').disabled).toBe(false);
       });
 
-      it('shows the Results on the Host’s click, and plays the winner sound once', async () => {
+      it('asks for the Results on the Host’s click, and plays the winner sound once they arrive', async () => {
         receive(LAST_REVEAL);
 
         click('Final results');
         expect(winnerSound.unlocks).toBe(1);
-        expect(socket.sent).toEqual(expect.arrayContaining([{ type: 'showResults' }]));
+        expect(socket.sent).toContainEqual({ type: 'showResults' });
         await flush();
+        expect(winnerSound.plays).toBe(0);
 
+        receive(RESULTS);
+        expect(winnerSound.plays).toBe(1);
+        receive(RESULTS);
+        expect(winnerSound.plays).toBe(1);
+      });
+
+      it('sends Final results once on a double click, and plays the winner sound once', async () => {
+        receive(LAST_REVEAL);
+
+        click('Final results');
+        expect(button('Final results').disabled).toBe(true);
+        click('Final results');
+        await flush();
+        receive(RESULTS);
+
+        expect(socket.sent.filter(({ type }) => type === 'showResults')).toHaveLength(1);
         expect(winnerSound.plays).toBe(1);
       });
 
@@ -687,6 +727,7 @@ describe('the Host Console', () => {
 
         expect(winnerSound.plays).toBe(0);
         expect(page().querySelector('[role="alert"]')?.textContent).toContain('Not now.');
+        expect(button('Final results').disabled).toBe(false);
       });
 
       it('offers no Final results at a Reveal with tracks left to play', () => {
@@ -758,23 +799,11 @@ describe('the Host Console', () => {
       });
 
       describe('at the Results', () => {
-        const RESULTS: HostSnapshot = {
-          ...LAST_REVEAL,
-          phase: 'results',
-          standings: [
-            { nickname: 'Bob', points: 7, rank: 1 },
-            { nickname: 'Alice', points: 7, rank: 2 },
-            { nickname: 'Carol', points: 2, rank: 3 },
-          ],
-        };
-
         it('shows the final Standings', () => {
           receive(RESULTS);
 
           expect(
-            [...page().querySelectorAll('[data-standings] li')].map((line) =>
-              line.textContent?.replace(/\s+/g, ' ').trim(),
-            ),
+            [...page().querySelectorAll('[data-standings] li')].map((line) => words(line)),
           ).toEqual(['1 Bob 7 points', '2 Alice 7 points', '3 Carol 2 points']);
           expect(() => button('Start Round')).toThrow();
           expect(() => button('Final results')).toThrow();
@@ -788,7 +817,7 @@ describe('the Host Console', () => {
           expect(socket.sent).toContainEqual({ type: 'newSession' });
         });
 
-        it('plays no winner sound itself: only the Final results click does', () => {
+        it('plays no winner sound when it opens at the Results, as on a reload', () => {
           receive(RESULTS);
 
           expect(winnerSound.plays).toBe(0);

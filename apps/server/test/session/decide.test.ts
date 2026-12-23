@@ -1977,6 +1977,15 @@ describe('decide', () => {
         expect(decide(skipped, { type: 'startRound' }, 30_000).refusal).toBe('noTracksLeft');
       });
 
+      it('keeps the last track in Joining, so Round 1 can always start', () => {
+        const one: LoadedPlaylist = { id: 'one', name: 'One', items: [playable('t1')] };
+        const joining = decide(loaded(one), { type: 'startSession' }, 1_000).state;
+
+        expect(
+          decide(joining, { type: 'skipTrack', trackId: joining.tracks[0].id }, 1_500),
+        ).toEqual({ state: joining, effects: [] });
+      });
+
       it('has no tracks left in Setup after a skip, and restores every track when the Session starts again', () => {
         const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
         const skipped = decide(
@@ -2214,7 +2223,7 @@ describe('decide', () => {
 
       it.each<[string, PlayedRound[], [string, number, number][]]>([
         [
-          'no Guess at all: everyone shares the first position',
+          'no Guess at all: everyone shares rank 1',
           [{ steps: [] }],
           [
             ['Alice', 0, 1],
@@ -2336,7 +2345,7 @@ describe('decide', () => {
           ],
         ],
         [
-          'Players still level share the position, and the next one skips past them',
+          'Players still level share the rank, and the next one skips past them',
           [
             {
               steps: [

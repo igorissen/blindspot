@@ -31,8 +31,8 @@ import { WINNER_SOUND } from './winner-sound';
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
  * Player's points at the Reveal. From the ⋯ menu, once the Host confirms, End Session reveals the
- * Round playing and leaves no Round to play; the last Reveal offers Final results, which play the
- * winner sound and show the final Standings, and from them a New Session starts again.
+ * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
+ * final Standings and play the winner sound as they arrive, and from them a New Session starts again.
  */
 @Component({
   selector: 'bs-host-page',
@@ -188,7 +188,7 @@ import { WINNER_SOUND } from './winner-sound';
             @if (snapshot.round; as round) {
               <section aria-labelledby="reveal">
                 <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
-                @if (snapshot.tracksLeft > 0) {
+                @if (!isLastReveal()) {
                   <ng-container [ngTemplateOutlet]="moreMenu" />
                 }
                 <ng-container
@@ -196,18 +196,20 @@ import { WINNER_SOUND } from './winner-sound';
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
                 <ng-container [ngTemplateOutlet]="guessesTable" />
-                <ng-container [ngTemplateOutlet]="upNext" />
-                @if (snapshot.tracksLeft > 0) {
+                @if (isLastReveal()) {
+                  <!-- Every path to the end goes through a Reveal and this click (#47). -->
+                  <button type="button" [disabled]="showingResults()" (click)="showResults()">
+                    Final results
+                  </button>
+                  @if (resultsError(); as error) {
+                    <p role="alert">{{ error }}</p>
+                  }
+                } @else {
+                  <ng-container [ngTemplateOutlet]="upNext" />
                   <ng-container
                     [ngTemplateOutlet]="startRoundButton"
                     [ngTemplateOutletContext]="{ $implicit: null }"
                   />
-                } @else {
-                  <!-- Every path to the end goes through a Reveal and this click (#47). -->
-                  <button type="button" (click)="showResults()">Final results</button>
-                  @if (resultsError(); as error) {
-                    <p role="alert">{{ error }}</p>
-                  }
                 }
               </section>
             }
@@ -310,7 +312,8 @@ import { WINNER_SOUND } from './winner-sound';
           </table>
         </ng-template>
 
-        <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed. -->
+        <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed:
+             never the last track in Joining, so Round 1 can always start. -->
         <ng-template #upNext>
           @if (snapshot.upNext; as next) {
             <section data-up-next aria-labelledby="up-next">
@@ -319,9 +322,14 @@ import { WINNER_SOUND } from './winner-sound';
                 [ngTemplateOutlet]="trackDetails"
                 [ngTemplateOutletContext]="{ $implicit: next }"
               />
-              <button type="button" (click)="session.send({ type: 'skipTrack', trackId: next.id })">
-                Skip
-              </button>
+              @if (snapshot.phase !== 'joining' || snapshot.tracksLeft > 1) {
+                <button
+                  type="button"
+                  (click)="session.send({ type: 'skipTrack', trackId: next.id })"
+                >
+                  Skip
+                </button>
+              }
             </section>
           }
         </ng-template>
@@ -424,6 +432,13 @@ export default class HostPage {
   protected readonly confirmingEnd = signal(false);
   /** Why the server refused *Final results*, shown beside the button. */
   protected readonly resultsError = signal<string | undefined>(undefined);
+  /** Whether a *Final results* click awaits the server: the button stays disabled meanwhile. */
+  protected readonly showingResults = signal(false);
+  /** Whether this is the last Reveal: no Round is left to play, so it offers only *Final results*. */
+  protected readonly isLastReveal = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'reveal' && snapshot.tracksLeft === 0;
+  });
   private readonly audio = inject(HOST_AUDIO);
   private readonly winnerSound = inject(WINNER_SOUND);
 
@@ -481,6 +496,15 @@ export default class HostPage {
         // Wait again on the next snapshot: skipping a track that never plays comes with #55.
         () => (reportedRound = number - 1),
       );
+    });
+
+    // Play the winner sound once, as the Session moves from the Reveal to the Results: not on the
+    // ack, so a second click, or a reload at the Results, never plays it again.
+    let lastPhase: HostSnapshot['phase'] | undefined;
+    effect(() => {
+      const phase = this.snapshot()?.phase;
+      if (lastPhase === 'reveal' && phase === 'results') this.winnerSound.play();
+      lastPhase = phase;
     });
 
     let askedForPlaylists = false;
@@ -589,15 +613,16 @@ export default class HostPage {
   }
 
   /**
-   * Shows the Results and plays the winner sound, the only sound effect (ADR 0001), once the
-   * server accepts: unlocked within the Host's click, so the browser lets it play.
+   * Asks for the Results. The winner sound, the only sound effect (ADR 0001), is unlocked within
+   * the Host's click, so the browser lets it play once the Results arrive.
    */
   protected async showResults(): Promise<void> {
     this.winnerSound.unlock();
     this.resultsError.set(undefined);
+    this.showingResults.set(true);
     const ack = await this.session.sendWithAck({ type: 'showResults' });
-    if (ack.ok) this.winnerSound.play();
-    else this.resultsError.set(ack.error);
+    this.showingResults.set(false);
+    if (!ack.ok) this.resultsError.set(ack.error);
   }
 }
 

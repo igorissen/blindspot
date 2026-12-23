@@ -92,7 +92,7 @@ export interface PlayerRoundScore extends RoundScore {
    * How long the Player took over their right Guesses in the Round, each from when it opened; an
    * auto-submitted one counts as the full Round length.
    */
-  rightGuessMs: number;
+  rightGuessTotalMs: number;
 }
 
 /** One Round: its track, and the timing it was started with. */
@@ -386,10 +386,12 @@ function startRound(state: SessionState): Decision {
 
 /**
  * Drops the track up next between Rounds without playing it, so it never becomes a Round. It names
- * the track it skips, so a second click that crossed the first skips nothing more.
+ * the track it skips, so a second click that crossed the first skips nothing more. In Joining the
+ * last track stays, so Round 1 can always start: every path to the end goes through a Reveal.
  */
 function skipTrack(state: SessionState, trackId: string): Decision {
   if (nextTrack(state)?.id !== trackId) return { state, effects: [] };
+  if (state.phase === 'joining' && tracksLeft(state) === 1) return { state, effects: [] };
   return { state: { ...state, nextTrackIndex: state.nextTrackIndex + 1 }, effects: [BROADCAST] };
 }
 
@@ -458,7 +460,7 @@ function endRound(state: SessionState, now: number): Decision {
 }
 
 /**
- * Ends the Session early, after the first Round: no Round is left to play, so the Reveal offers
+ * Ends the Session early, once Round 1 has started: no Round is left to play, so the Reveal offers
  * only *Final results*. A Round still playing is revealed first, as if the Host ended it, so the
  * Host gets one last look, and one last chance to overrule.
  */
