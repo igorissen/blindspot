@@ -7,6 +7,7 @@ import {
 } from '@blindspot/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  type Decision,
   decide,
   initialSession,
   type SessionCommand,
@@ -1797,6 +1798,122 @@ describe('decide', () => {
         ['Alice', 2],
         ['Bob', 3],
         ['Carol', 0],
+      ]);
+    });
+  });
+
+  describe('the next Round', () => {
+    /** Alice (tok-1) and Bob (tok-2) in a Session of `playlist`, its first Round playing from 3.4 s. */
+    function firstRoundPlaying(playlist: LoadedPlaylist = TEN): SessionState {
+      const commands: [number, SessionCommand][] = [
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+        [3_000, { type: 'startRound' }],
+        [3_400, { type: 'trackPlaying', round: 1 }],
+      ];
+      return commands.reduce(
+        (state, [now, command]) => decide(state, command, now).state,
+        loaded(playlist),
+      );
+    }
+
+    /** The first Round revealed at 20 s, after Alice sent her title and drafted her artist. */
+    function firstRevealed(playlist: LoadedPlaylist = TEN): SessionState {
+      const commands: [number, SessionCommand][] = [
+        [10_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Track t1' }],
+        [11_000, { type: 'draftGuess', token: 'tok-1', field: 'artist', text: 'Band' }],
+        [20_000, { type: 'endRound' }],
+      ];
+      return commands.reduce(
+        (state, [now, command]) => decide(state, command, now).state,
+        firstRoundPlaying(playlist),
+      );
+    }
+
+    it('plays the next shuffled track with fresh, unlocked fields when the Host starts a Round from the Reveal', () => {
+      const before = firstRevealed();
+      const { state, effects } = decide(before, { type: 'startRound' }, 30_000);
+
+      expect(state.phase).toBe('round');
+      expect(effects).toEqual([
+        { type: 'playTrack', trackId: before.tracks[1].id, offsetMs: 0 },
+        { type: 'broadcast' },
+      ]);
+      const playing = decide(state, { type: 'trackPlaying', round: 2 }, 30_400).state;
+      expect(snapshotFor(playing, 'play', CONTEXT, 'tok-1')).toMatchObject({
+        round: { number: 2, roundEndsAt: 60_400 },
+        yourGuesses: { title: null, artist: null },
+        yourDrafts: { title: '', artist: '' },
+      });
+      expect(
+        decide(playing, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'x' }, 31_000)
+          .refusal,
+      ).toBeUndefined();
+    });
+
+    it('refuses another Round once every track of the Playlist has played, and stays on the last Reveal', () => {
+      const one: LoadedPlaylist = { id: 'one', name: 'One', items: [playable('t1')] };
+      const before = firstRevealed(one);
+      const { state, effects, refusal } = decide(before, { type: 'startRound' }, 30_000);
+
+      expect(state).toBe(before);
+      expect(effects).toEqual([]);
+      expect(refusal).toBe('noTracksLeft');
+    });
+
+    it('tells the Host Console how many tracks are left to play', () => {
+      expect(snapshotFor(loaded(TEN), 'host', CONTEXT).tracksLeft).toBe(0);
+      expect(snapshotFor(firstRoundPlaying(), 'host', CONTEXT).tracksLeft).toBe(9);
+      expect(snapshotFor(firstRevealed(PARTY), 'host', CONTEXT).tracksLeft).toBe(2);
+    });
+
+    it('ends a Round when its track ends, as if its 30 s had run out', () => {
+      const short: LoadedPlaylist = {
+        id: 'short',
+        name: 'Short',
+        items: [{ kind: 'track', playable: true, track: { ...track('t1'), durationMs: 25_000 } }],
+      };
+      const playing = firstRoundPlaying(short);
+      expect(snapshotFor(playing, 'board', CONTEXT).round?.roundEndsAt).toBe(28_400);
+
+      const { state, effects } = decide(playing, { type: 'roundTimedOut', round: 1 }, 28_400);
+      expect(state.phase).toBe('reveal');
+      expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+    });
+
+    it('carries the points across Rounds, and lets a Player who joined during one play the next', () => {
+      const session = firstRoundPlaying();
+      const [first, second] = session.tracks;
+      const steps: [number, SessionCommand][] = [
+        [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: first.title }],
+        [6_000, { type: 'joinSession', nickname: 'Carol', token: 'tok-3' }],
+        [20_000, { type: 'endRound' }],
+        // The music stays paused through the Reveal: a late report for Round 1 starts nothing.
+        [21_000, { type: 'trackPlaying', round: 1 }],
+        [30_000, { type: 'startRound' }],
+        [30_400, { type: 'trackPlaying', round: 2 }],
+        [31_000, { type: 'sendGuess', token: 'tok-3', field: 'title', text: second.title }],
+        [32_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: second.title }],
+        [40_000, { type: 'endRound' }],
+      ];
+      const decisions: Decision[] = [];
+      const revealed = steps.reduce((state, [now, command]) => {
+        const decision = decide(state, command, now);
+        decisions.push(decision);
+        return decision.state;
+      }, session);
+
+      expect(decisions[3]).toEqual({ state: decisions[2].state, effects: [] });
+      expect(snapshotFor(revealed, 'host', CONTEXT).round?.guesses.map((g) => g.nickname)).toEqual([
+        'Alice',
+        'Bob',
+        'Carol',
+      ]);
+      expect(snapshotFor(revealed, 'board', CONTEXT).standings).toEqual([
+        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 5, rank: 1 },
+        { nickname: 'Carol', color: PLAYER_COLORS[2], points: 3, rank: 2 },
+        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 0, rank: 3 },
       ]);
     });
   });

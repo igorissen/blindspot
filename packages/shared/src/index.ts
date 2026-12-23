@@ -293,6 +293,11 @@ export interface HostSnapshot extends SnapshotBase {
    * which the Host Console always shows; `null` before the first Round.
    */
   round: (RoundTimer & { track: TrackDetails; guesses: NamedGuesses[] }) | null;
+  /**
+   * How many tracks of the Session have no Round yet, so *Start Round* is unavailable once it is 0;
+   * 0 in Setup, before the Playlist is shuffled.
+   */
+  tracksLeft: number;
 }
 
 export interface BoardSnapshot extends SnapshotBase {

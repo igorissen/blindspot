@@ -26,8 +26,9 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session, and the Round settings can change at any time.
- * From Joining it starts the first Round, and it always shows the current track
- * and each Player's Guess text as it arrives, then every Player's points at the Reveal.
+ * From Joining it starts the first Round, and from each Reveal the next one until every track has
+ * played. It always shows the current track and each Player's Guess text as it arrives, then every
+ * Player's points at the Reveal.
  */
 @Component({
   selector: 'bs-host-page',
@@ -163,20 +164,12 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   </div>
                 }
               </div>
-              @if (snapshot.players.length === 0) {
-                <p id="start-round-hint">Waiting for a Player to join.</p>
-              }
-              <button
-                type="button"
-                [disabled]="snapshot.players.length === 0"
-                [attr.aria-describedby]="snapshot.players.length === 0 ? 'start-round-hint' : null"
-                (click)="startRound()"
-              >
-                Start Round
-              </button>
-              @if (startRoundError(); as error) {
-                <p role="alert">{{ error }}</p>
-              }
+              <ng-container
+                [ngTemplateOutlet]="startRoundButton"
+                [ngTemplateOutletContext]="{
+                  $implicit: snapshot.players.length === 0 ? 'Waiting for a Player to join.' : null,
+                }"
+              />
             </section>
           }
           @case ('round') {
@@ -210,6 +203,13 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
                 <ng-container [ngTemplateOutlet]="guessesTable" />
+                <ng-container
+                  [ngTemplateOutlet]="startRoundButton"
+                  [ngTemplateOutletContext]="{
+                    $implicit:
+                      snapshot.tracksLeft === 0 ? 'Every track of the Playlist has played.' : null,
+                  }"
+                />
               </section>
             }
           }
@@ -250,6 +250,24 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
               }
             </tbody>
           </table>
+        </ng-template>
+
+        <!-- Start Round, unavailable while blocked says why; a refusal shows beside it. -->
+        <ng-template #startRoundButton let-blocked>
+          @if (blocked) {
+            <p id="start-round-hint">{{ blocked }}</p>
+          }
+          <button
+            type="button"
+            [disabled]="blocked !== null"
+            [attr.aria-describedby]="blocked === null ? null : 'start-round-hint'"
+            (click)="startRound()"
+          >
+            Start Round
+          </button>
+          @if (startRoundError(); as error) {
+            <p role="alert">{{ error }}</p>
+          }
         </ng-template>
 
         <ng-template #trackDetails let-track>

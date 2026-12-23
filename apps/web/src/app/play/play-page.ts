@@ -200,7 +200,11 @@ export default class PlayPage {
   });
   /** The fields whose Send or Pass awaits the server's answer, so a double tap sends once. */
   protected readonly pending = signal(perField(false));
-  protected readonly guessError = signal<string | undefined>(undefined);
+  /** Why the server refused the Player's last Send or Pass, cleared when the next Round starts. */
+  protected readonly guessError = linkedSignal<number | undefined, string | undefined>({
+    source: () => this.snapshot()?.round?.number,
+    computation: () => undefined,
+  });
 
   /** The Player's Guesses while they can guess: in a Round, once its track plays (PRD #29). */
   protected readonly guessing = computed((): PlayerGuesses | undefined => {

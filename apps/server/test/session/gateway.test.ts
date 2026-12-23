@@ -89,6 +89,7 @@ describe('the Session gateway', () => {
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
         players: [],
         round: null,
+        tracksLeft: 0,
       },
     ]);
   });
@@ -340,6 +341,7 @@ describe('the Session gateway', () => {
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
         players: [],
         round: null,
+        tracksLeft: 2,
       },
       {
         phase: 'joining',

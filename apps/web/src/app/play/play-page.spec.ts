@@ -316,6 +316,17 @@ describe('the Player Controller', () => {
         expect(input('title')?.value).toBe('');
       });
 
+      it('starts the next Round without the last Round’s refused Guess', async () => {
+        receive(GUESSING);
+        socket.nextAck({ ok: false, error: 'Guessing is closed.' });
+        fieldButton('title', 'Pass')?.click();
+        await flush();
+
+        receive({ ...GUESSING, round: { number: 2, roundEndsAt: 61_000 } });
+
+        expect(alert()).toBeUndefined();
+      });
+
       it('restores the Drafts the server kept when the Controller reconnects mid-Round', () => {
         receive({ ...GUESSING, yourDrafts: { title: 'Midnight', artist: '' } });
 
