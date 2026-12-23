@@ -159,6 +159,12 @@ describe('the Board', () => {
       serverNow: 1_000,
       round: { number: 1, roundEndsAt: 31_000 },
     };
+    /** The first Round's Reveal. */
+    const REVEALED: BoardSnapshot = {
+      ...ROUND,
+      phase: 'reveal',
+      reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+    };
     const countdown = () => page().querySelector('[data-countdown]')?.textContent?.trim();
 
     afterEach(() => vi.useRealTimers());
@@ -250,9 +256,7 @@ describe('the Board', () => {
 
     it('shows a small QR code of the join URL at the Reveal, so a late Player can join between Rounds', async () => {
       emit(SNAPSHOT_EVENT, {
-        ...ROUND,
-        phase: 'reveal',
-        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        ...REVEALED,
       });
 
       await vi.waitFor(() => {
@@ -264,9 +268,7 @@ describe('the Board', () => {
 
     it('tags a Player who has played no Round yet New in the standings', () => {
       emit(SNAPSHOT_EVENT, {
-        ...ROUND,
-        phase: 'reveal',
-        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        ...REVEALED,
         standings: [
           { nickname: 'Alice', color: '#FF2E93', points: 3, rank: 1, isNew: false },
           { nickname: 'Cleo', color: '#FFD23F', points: 0, rank: 2, isNew: true },
@@ -286,9 +288,7 @@ describe('the Board', () => {
 
     it('lists every Player’s Guesses at the Reveal, each marked right, wrong or passed, in their neon color, Title in pink and Artist in cyan', () => {
       emit(SNAPSHOT_EVENT, {
-        ...ROUND,
-        phase: 'reveal',
-        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        ...REVEALED,
         revealedGuesses: [
           {
             nickname: 'Alice',

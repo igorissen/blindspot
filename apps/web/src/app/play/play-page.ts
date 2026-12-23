@@ -68,7 +68,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             <span data-countdown>{{ countdown() }}</span> s left
           </p>
         }
-        @if (snapshot.you && snapshot.phase === 'round' && !snapshot.yourGuesses) {
+        @if (joinedMidRound()) {
           <p data-joined-mid-round>You joined during this Round: you play from the next one.</p>
         }
         @if (guessing(); as guesses) {
@@ -210,6 +210,14 @@ export default class PlayPage {
     computation: () => undefined,
   });
 
+  /**
+   * Whether the Player joined during the Round playing, so takes no part in it: the server sends
+   * them no Guesses of their own until their first Round.
+   */
+  protected readonly joinedMidRound = computed(() => {
+    const snapshot = this.snapshot();
+    return !!snapshot?.you && snapshot.phase === 'round' && !snapshot.yourGuesses;
+  });
   /** The Player's Guesses while they can guess: in a Round, once its track plays (PRD #29). */
   protected readonly guessing = computed((): PlayerGuesses | undefined => {
     const snapshot = this.snapshot();

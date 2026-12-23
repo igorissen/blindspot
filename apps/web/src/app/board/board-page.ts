@@ -755,7 +755,7 @@ export default class BoardPage {
   protected readonly pointsWon = pointsWon;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   protected readonly clockOffset = clockOffsetOf(this.snapshot);
-  /** The snapshot in Joining, the lobby before the first Round, and `undefined` in every other phase. */
+  /** The snapshot in Joining, before the first Round, and `undefined` in every other phase. */
   protected readonly joining = computed(() => {
     const snapshot = this.snapshot();
     return snapshot?.phase === 'joining' ? snapshot : undefined;

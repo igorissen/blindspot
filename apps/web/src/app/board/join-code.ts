@@ -7,7 +7,7 @@ const QR_RESOLUTION_PX = 600;
 
 /**
  * The Join URL as the Board shows it between Rounds: a QR code above "Scan to join" and the
- * address to type. Large in the lobby, and small at the Reveal so a late Player can still join.
+ * address to type. Large in Joining, and small at the Reveal so a late Player can still join.
  */
 @Component({
   selector: 'bs-join-code',
