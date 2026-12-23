@@ -185,7 +185,13 @@ function takingPart(round: Round, players: Player[]): Player[] {
 
 /** A Player's Guesses in `round`, not judged yet: only the Reveal judges them (#42). */
 function namedGuesses(round: Round, { token, nickname }: Player): NamedGuesses {
-  return { nickname, guesses: guessesOf(round, token), judgements: null, score: null };
+  return {
+    nickname,
+    guesses: guessesOf(round, token),
+    judgements: null,
+    score: null,
+    hostCalls: byField(() => false),
+  };
 }
 
 /**
@@ -199,6 +205,9 @@ function judgedGuesses({ roundScores }: SessionState, round: Round, player: Play
     judgements: round.judgements?.[player.token] ?? null,
     // What breaks ties in the Results stays on the server.
     score: score ? { points: score.points, grade: score.grade } : null,
+    hostCalls: byField((field) =>
+      round.hostCalls.some((call) => call.token === player.token && call.field === field),
+    ),
   };
 }
 

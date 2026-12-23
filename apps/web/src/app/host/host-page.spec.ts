@@ -526,12 +526,14 @@ describe('the Host Console', () => {
               },
               judgements: null,
               score: null,
+              hostCalls: { title: false, artist: false },
             },
             {
               nickname: 'Bob',
               guesses: { title: null, artist: null },
               judgements: null,
               score: null,
+              hostCalls: { title: false, artist: false },
             },
           ],
         },
@@ -582,6 +584,72 @@ describe('the Host Console', () => {
             mark.getAttribute('aria-label'),
           ),
         ).toEqual(['Right', 'Passed', 'Passed', 'Passed']);
+      });
+
+      describe('overruling a Guess at the Reveal', () => {
+        const [alice, bob] = GUESSED.round!.guesses;
+        const REVEALED: HostSnapshot = {
+          ...GUESSED,
+          phase: 'reveal',
+          round: {
+            ...GUESSED.round!,
+            guesses: [
+              {
+                ...alice,
+                judgements: { title: 'wrong', artist: 'passed' },
+                score: { points: 0, grade: 'missed' },
+              },
+              {
+                ...bob,
+                guesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
+                judgements: { title: 'right', artist: 'passed' },
+                score: { points: 3, grade: 'great' },
+                hostCalls: { title: true, artist: false },
+              },
+            ],
+          },
+        };
+        const overrules = () => [
+          ...page().querySelectorAll<HTMLButtonElement>('[data-guesses] button[data-overrule]'),
+        ];
+
+        it('offers to flip each right or wrong Guess, never a passed one', () => {
+          receive(REVEALED);
+
+          expect(overrules().map((overrule) => overrule.getAttribute('aria-label'))).toEqual([
+            'Overrule Alice’s Title: mark it right',
+            'Overrule Bob’s Title: mark it wrong',
+          ]);
+        });
+
+        it('flips the Guess the Host taps, naming its Round', () => {
+          receive(REVEALED);
+
+          overrules()[0].click();
+
+          expect(socket.sent).toContainEqual({
+            type: 'overruleGuess',
+            round: 1,
+            nickname: 'Alice',
+            field: 'title',
+          });
+        });
+
+        it('tags an overruled Guess “Host call”', () => {
+          receive(REVEALED);
+
+          expect(
+            [...page().querySelectorAll('[data-guesses] [data-host-call]')].map((tag) =>
+              tag.closest('tr')?.querySelector('th')?.textContent?.trim(),
+            ),
+          ).toEqual(['Bob']);
+        });
+
+        it('offers no flip while the Round plays', () => {
+          receive(GUESSED);
+
+          expect(overrules()).toEqual([]);
+        });
       });
     });
 

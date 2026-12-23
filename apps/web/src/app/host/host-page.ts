@@ -4,7 +4,9 @@ import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
   GUESS_FIELDS,
+  type GuessField,
   type HostSnapshot,
+  type Judgement,
   MAX_PLAYLIST_LINK_LENGTH,
   type PlaylistPick,
   RANDOM_START_FRACTION,
@@ -14,6 +16,7 @@ import {
   type StartPosition,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
+import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
@@ -36,7 +39,7 @@ import { WINNER_SOUND } from './winner-sound';
  */
 @Component({
   selector: 'bs-host-page',
-  imports: [JudgementMark, NgTemplateOutlet],
+  imports: [HostCallTag, JudgementMark, NgTemplateOutlet],
   host: { '(document:keydown.escape)': 'closeMenus()' },
   template: `
     <h1>Host Console</h1>
@@ -297,9 +300,26 @@ import { WINNER_SOUND } from './winner-sound';
                   <th scope="row">{{ player.nickname }}</th>
                   @for (field of guessFields; track field) {
                     <td [attr.data-field]="field">
-                      {{ label(player.guesses[field]) }}
-                      @if (player.judgements; as judged) {
-                        <bs-judgement-mark [judgement]="judged[field]" />
+                      @let judgement = player.judgements?.[field];
+                      @if (snapshot.phase === 'reveal' && judgement && judgement !== 'passed') {
+                        <!-- Tapping a right or wrong Guess flips it: the server rescores the Round. -->
+                        <button
+                          type="button"
+                          data-overrule
+                          [attr.aria-label]="overruleLabel(player.nickname, field, judgement)"
+                          (click)="overrule(player.nickname, field)"
+                        >
+                          {{ label(player.guesses[field]) }}
+                          <bs-judgement-mark [judgement]="judgement" />
+                        </button>
+                      } @else {
+                        {{ label(player.guesses[field]) }}
+                        @if (judgement) {
+                          <bs-judgement-mark [judgement]="judgement" />
+                        }
+                      }
+                      @if (player.hostCalls[field]) {
+                        <bs-host-call />
                       }
                     </td>
                   }
@@ -414,6 +434,17 @@ import { WINNER_SOUND } from './winner-sound';
   styles: `
     [data-guesses] [data-field] {
       border-bottom: 3px solid var(--field-color);
+    }
+
+    /* A right or wrong Guess on the Reveal is a button: tapping it flips the Judgement. */
+    [data-overrule] {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 1px dashed currentColor;
+      border-radius: 4px;
+      padding: 0 0.3em;
+      cursor: pointer;
     }
   `,
 })
@@ -604,6 +635,21 @@ export default class HostPage {
   protected askToEndSession(): void {
     this.menuOpen.set(false);
     this.confirmingEnd.set(true);
+  }
+
+  /**
+   * Flips the Judgement of one Guess on the current Reveal: the server rescores the Round. It names
+   * the Round, so a tap that crossed the next Round's start flips nothing there.
+   */
+  protected overrule(nickname: string, field: GuessField): void {
+    const round = this.snapshot()?.round;
+    if (round) this.session.send({ type: 'overruleGuess', round: round.number, nickname, field });
+  }
+
+  /** What tapping a Guess does, read out: "Overrule Alice’s Title: mark it wrong". */
+  protected overruleLabel(nickname: string, field: GuessField, judgement: Judgement): string {
+    const flipped = judgement === 'right' ? 'wrong' : 'right';
+    return `Overrule ${nickname}’s ${GUESS_FIELD_NAMES[field]}: mark it ${flipped}`;
   }
 
   /** Ends the Session once the Host confirmed: the server reveals the Round playing first. */

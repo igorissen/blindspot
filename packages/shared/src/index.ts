@@ -169,6 +169,11 @@ export interface NamedGuesses {
   judgements: PlayerJudgements | null;
   /** What the Player scored in the Round: `null` until the Reveal, which alone scores it. */
   score: RoundScore | null;
+  /**
+   * Which fields the Host overruled at the Reveal, flipping their Judgement: every display tags
+   * those Guesses "Host call". All `false` until then.
+   */
+  hostCalls: Record<GuessField, boolean>;
 }
 
 /** One Player's Guesses as the Board reveals them, beside their neon avatar. */

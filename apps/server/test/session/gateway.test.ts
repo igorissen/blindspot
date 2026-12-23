@@ -819,12 +819,14 @@ describe('the Session gateway', () => {
             },
             judgements: null,
             score: null,
+            hostCalls: { title: false, artist: false },
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: null },
             judgements: null,
             score: null,
+            hostCalls: { title: false, artist: false },
           },
         ]);
       });
@@ -924,12 +926,14 @@ describe('the Session gateway', () => {
             guesses: { title: { status: 'sent', text: 'Secret Song' }, artist: null },
             judgements: { title: 'right', artist: 'passed' },
             score: { points: 3, grade: 'great' },
+            hostCalls: { title: false, artist: false },
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: { status: 'passed' } },
             judgements: { title: 'passed', artist: 'passed' },
             score: { points: 0, grade: 'missed' },
+            hostCalls: { title: false, artist: false },
           },
         ];
         for (const phone of [alice, bob]) {

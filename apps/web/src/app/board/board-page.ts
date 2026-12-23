@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
+import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
@@ -33,7 +34,15 @@ const ROOMY_PLAYER_COUNT = 6;
  */
 @Component({
   selector: 'bs-board-page',
-  imports: [BoardResults, JoinCode, JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
+  imports: [
+    BoardResults,
+    HostCallTag,
+    JoinCode,
+    JudgementMark,
+    NgTemplateOutlet,
+    OnBeat,
+    StageBackdrop,
+  ],
   template: `
     <ng-template #title>
       <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
@@ -170,6 +179,9 @@ const ROOMY_PLAYER_COUNT = 6;
                         >{{ label(player.guesses[field]) }}
                         @if (player.judgements; as judged) {
                           <bs-judgement-mark [judgement]="judged[field]" />
+                        }
+                        @if (player.hostCalls[field]) {
+                          <bs-host-call />
                         }
                       </span>
                     }

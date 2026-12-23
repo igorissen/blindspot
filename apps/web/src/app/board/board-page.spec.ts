@@ -299,6 +299,30 @@ describe('the Board', () => {
       ]);
     });
 
+    it('tags each Guess the Host overruled “Host call”', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...REVEALED,
+        revealedGuesses: [
+          {
+            nickname: 'Alice',
+            color: '#FF2E93',
+            guesses: { title: { status: 'sent', text: 'Midnite' }, artist: { status: 'passed' } },
+            judgements: { title: 'right', artist: 'passed' },
+            score: { points: 3, grade: 'great' },
+            hostCalls: { title: true, artist: false },
+          },
+        ],
+        standings: [{ nickname: 'Alice', color: '#FF2E93', points: 3, rank: 1, isNew: false }],
+      });
+
+      expect(
+        [...page().querySelectorAll('[data-revealed-guesses] [data-host-call]')].map((tag) => [
+          tag.closest('.guess')?.getAttribute('data-field'),
+          tag.textContent?.trim(),
+        ]),
+      ).toEqual([['title', 'Host call']]);
+    });
+
     it('lists every Player’s Guesses at the Reveal, each marked right, wrong or passed, in their neon color, Title in pink and Artist in cyan', () => {
       emit(SNAPSHOT_EVENT, {
         ...REVEALED,
@@ -309,6 +333,7 @@ describe('the Board', () => {
             guesses: { title: { status: 'sent', text: 'Midnight' }, artist: { status: 'passed' } },
             judgements: { title: 'wrong', artist: 'passed' },
             score: { points: 0, grade: 'missed' },
+            hostCalls: { title: false, artist: false },
           },
           {
             nickname: 'Bob Marley',
@@ -316,6 +341,7 @@ describe('the Board', () => {
             guesses: { title: null, artist: { status: 'sent', text: 'Luna' } },
             judgements: { title: 'passed', artist: 'right' },
             score: { points: 3, grade: 'great' },
+            hostCalls: { title: false, artist: false },
           },
         ],
         standings: [
