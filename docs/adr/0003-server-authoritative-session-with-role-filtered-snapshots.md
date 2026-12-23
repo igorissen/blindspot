@@ -2,7 +2,7 @@
 
 The server owns the whole **Session**:
 
-- Its rules are a pure function, `decide(state, command, now) → { state, effects[] }`. The phases run **Setup** → **Joining** → **Round** → **Reveal** → … → **Results**.
+- Its rules are a pure function, `decide(state, command, now) → { state, effects[] }`. The phases run **Setup** → **Joining** → **Round** → **Reveal** → … → **Results**. A **Round** the **Host** voids ends in a `voided` phase instead of its **Reveal**, between Rounds like a Reveal but with nothing shown or scored (#49).
 - Clients send commands over Socket.IO. After every change, the server pushes a full snapshot of the Session, filtered for each role, to every display the change can show on. A **Draft** shows only in its own **Player**'s snapshot, so it is pushed only to that Player's Controllers.
 - The **Board** and **Player Controller** snapshots never include the track before its **Reveal**. Before the **Reveal**, each **Player**'s snapshot includes only their own **Guess** text; the Reveal shows every Player's Guesses.
 

@@ -11,7 +11,7 @@ The person who creates, configures and runs a **Session**. The Host is not a **P
 _Avoid_: Admin, game master, DJ
 
 **Player**:
-A person who joins a **Session** from a **Player Controller** and submits **Guesses**.
+A person who joins a **Session** from a **Player Controller** and submits **Guesses**. The **Host** may remove one at any time: their slot, neon color and **Nickname** are free again, and joining again makes them a new Player with no **Points**.
 _Avoid_: User, participant, contestant
 
 **Nickname**:

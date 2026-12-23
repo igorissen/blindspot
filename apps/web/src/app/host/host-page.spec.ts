@@ -544,6 +544,16 @@ describe('the Host Console', () => {
         expect(socket.sent).not.toContainEqual({ type: 'voidRound' });
       });
 
+      it('drops a confirm left open when the Round ends, so the next Round asks again', () => {
+        receive(PLAYING);
+        click('Void Round');
+
+        receive({ ...PLAYING, phase: 'reveal' });
+        receive({ ...PLAYING, round: { ...PLAYING.round!, number: 2 } });
+
+        expect(dialog()).toBeNull();
+      });
+
       it('says the Round scored nothing, and waits for the next one', () => {
         receive(VOIDED);
 
@@ -606,6 +616,15 @@ describe('the Host Console', () => {
         click('Yes, remove');
 
         expect(socket.sent).toContainEqual({ type: 'removePlayer', nickname: 'Bob' });
+        expect(dialog()).toBeNull();
+      });
+
+      it('drops the confirm once the Player is gone', () => {
+        receive(TWO_IN);
+        click('Remove Bob');
+
+        receive(JOINED);
+
         expect(dialog()).toBeNull();
       });
 

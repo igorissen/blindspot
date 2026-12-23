@@ -409,7 +409,8 @@ function startRound(state: SessionState): Decision {
 /**
  * Drops the track up next between Rounds without playing it, so it never becomes a Round. It names
  * the track it skips, so a second click that crossed the first skips nothing more. In Joining the
- * last track stays, so Round 1 can always start: every path to the end goes through a Reveal.
+ * last track stays, so Round 1 can always start: every path to the end goes through a Reveal, or a
+ * voided Round, and the Host's *Final results* click.
  */
 function skipTrack(state: SessionState, trackId: string): Decision {
   if (nextTrack(state)?.id !== trackId) return { state, effects: [] };
@@ -513,9 +514,9 @@ function endSession(state: SessionState, now: number): Decision {
 }
 
 /**
- * Shows the Results from a Reveal once no Round is left to play: every path to the end goes
- * through a Reveal, so the Host always sees the last Round before the final Standings. A voided
- * last Round has no Reveal, so the Results come from it instead.
+ * Shows the Results once no Round is left to play, from a Reveal or a voided Round: every path to
+ * the end goes through the Host's *Final results* click, so the Host always sees the last Round
+ * before the final Standings.
  */
 function showResults(state: SessionState): Decision {
   if (state.phase !== 'reveal' && state.phase !== 'voided') return { state, effects: [] };
@@ -651,17 +652,21 @@ function removePlayer(state: SessionState, nickname: string, now: number): Decis
   if (!removed) return { state, effects: [] };
   const { token } = removed;
   const players = state.players.filter((player) => player !== removed);
-  const { round } = state;
-  const playing = state.phase === 'round' &&
-    round && {
-      ...round,
-      playerTokens: round.playerTokens.filter((other) => other !== token),
-      guesses: round.guesses.filter((made) => made.token !== token),
-      drafts: round.drafts.filter((made) => made.token !== token),
-    };
-  const decision = endIfEveryoneFinished({ ...state, players, round: playing || round }, now);
+  const round =
+    state.phase === 'round' && state.round ? withoutPlayer(state.round, token) : state.round;
+  const decision = endIfEveryoneFinished({ ...state, players, round }, now);
   const revoke: Effect = { type: 'revokePlayerToken', token };
   return { ...decision, effects: [revoke, ...decision.effects] };
+}
+
+/** `round` with the Player behind `token` no longer taking part: their Guesses and Drafts go too. */
+function withoutPlayer(round: Round, token: PlayerToken): Round {
+  return {
+    ...round,
+    playerTokens: round.playerTokens.filter((other) => other !== token),
+    guesses: round.guesses.filter((made) => made.token !== token),
+    drafts: round.drafts.filter((made) => made.token !== token),
+  };
 }
 
 /**

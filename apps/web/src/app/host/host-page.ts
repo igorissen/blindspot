@@ -519,10 +519,25 @@ export default class HostPage {
   protected readonly resultsError = signal<string | undefined>(undefined);
   /** Whether a *Final results* click awaits the server: the button stays disabled meanwhile. */
   protected readonly showingResults = signal(false);
-  /** Whether the Host is asked to confirm *Void Round*: Esc or Cancel keeps the Round going. */
-  protected readonly confirmingVoid = signal(false);
-  /** The Nickname of the Player the Host is asked to confirm removing, if any. */
-  protected readonly confirmingRemoval = signal<string | undefined>(undefined);
+  /**
+   * Whether the Host is asked to confirm *Void Round*: Esc or Cancel keeps the Round going. A confirm
+   * still open when the Round ends goes with it, so the next Round asks again.
+   */
+  protected readonly confirmingVoid = linkedSignal({
+    source: () => `${this.snapshot()?.phase} ${this.snapshot()?.round?.number}`,
+    computation: () => false,
+  });
+  /**
+   * The Nickname of the Player the Host is asked to confirm removing, if any: it goes once that
+   * Player is no longer listed.
+   */
+  protected readonly confirmingRemoval = linkedSignal<string[], string | undefined>({
+    source: () => this.snapshot()?.players.map(({ nickname }) => nickname) ?? [],
+    computation: (nicknames, previous) =>
+      previous?.value !== undefined && nicknames.includes(previous.value)
+        ? previous.value
+        : undefined,
+  });
   /**
    * Whether no Round is left to play at a Reveal or after a voided Round, so it offers only
    * *Final results*.
