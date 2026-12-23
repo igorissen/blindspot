@@ -35,6 +35,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     joinUrl: 'http://192.168.1.5:8888/play',
     players: [],
     round: null,
+    race: null,
     reveal: null,
     revealedGuesses: null,
   },

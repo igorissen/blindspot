@@ -17,6 +17,7 @@ const SETUP: BoardSnapshot = {
   joinUrl: 'http://192.168.1.5:8888/play',
   players: [],
   round: null,
+  race: null,
   reveal: null,
   revealedGuesses: null,
 };
@@ -174,6 +175,47 @@ describe('the Board', () => {
 
       expect(countdown()).toBe('5');
       expect(page().querySelector('[data-join-qr]')).toBeNull();
+    });
+
+    it('shows a card per Player marking each field sent or passed, with the time it took', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        race: [
+          {
+            nickname: 'Alice',
+            color: '#FF2E93',
+            marks: {
+              title: { status: 'sent', elapsedMs: 4_200 },
+              artist: { status: 'passed', elapsedMs: 9_000 },
+            },
+          },
+          { nickname: 'Bob Marley', color: '#1FE5FF', marks: { title: null, artist: null } },
+        ],
+      });
+
+      const cards = [...page().querySelectorAll('[data-race] li')];
+      expect(
+        cards.map((card) => [
+          card.querySelector('.nickname')?.textContent?.trim(),
+          ...[...card.querySelectorAll('[data-mark]')].map((mark) => [
+            mark.getAttribute('data-field'),
+            mark.getAttribute('data-mark'),
+            mark.getAttribute('aria-label'),
+            mark.textContent?.replace(/\s+/g, ' ').trim(),
+          ]),
+        ]),
+      ).toEqual([
+        [
+          'Alice',
+          ['title', 'sent', 'Title sent in 4.2 s', 'Title 4.2 s'],
+          ['artist', 'passed', 'Artist passed in 9.0 s', 'Artist 9.0 s'],
+        ],
+        [
+          'Bob Marley',
+          ['title', 'open', 'Title not sent yet', 'Title'],
+          ['artist', 'open', 'Artist not sent yet', 'Artist'],
+        ],
+      ]);
     });
 
     it('says to get ready while the track starts, before the countdown', () => {

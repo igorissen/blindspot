@@ -126,6 +126,20 @@ export interface BoardNamedGuesses extends NamedGuesses {
   color: PlayerColor;
 }
 
+/**
+ * What the Board shows of one Guess before the Reveal: that it was sent or passed, and how long
+ * after the Round opened, when its track started playing. Never its text (ADR 0003).
+ */
+export interface RaceMark {
+  status: Guess['status'];
+  elapsedMs: number;
+}
+
+/** One Player's card in the Board's submission race: a mark per field, `null` while it is open. */
+export interface RacingPlayer extends BoardPlayerSummary {
+  marks: Record<GuessField, RaceMark | null>;
+}
+
 /** The server's acknowledgement of a command. */
 export type CommandAck = { ok: true } | { ok: false; error: string };
 
@@ -224,6 +238,11 @@ export interface BoardSnapshot extends SnapshotBase {
   players: BoardPlayerSummary[];
   /** The current Round's countdown, without its track; `null` before the first Round. */
   round: RoundTimer | null;
+  /**
+   * While a Round is on, which field each Player taking part has sent or passed and when, in join
+   * order, without any Guess text; `null` in every other phase.
+   */
+  race: RacingPlayer[] | null;
   /** The track, once the Round is revealed; `null` until then. */
   reveal: TrackDetails | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */

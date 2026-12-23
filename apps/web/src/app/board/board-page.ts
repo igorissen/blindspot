@@ -6,7 +6,9 @@ import { clockOffsetOf, injectCountdown } from '../session/countdown';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
+import { initialOf } from './initial';
 import { OnBeat } from './on-beat';
+import { raceCards } from './race-view';
 import { StageBackdrop } from './stage-backdrop';
 
 /** The QR code's pixel resolution: twice its largest on-screen size, so it stays sharp on a 4K TV. */
@@ -19,7 +21,8 @@ const ROOMY_PLAYER_COUNT = 6;
  * The Board, the shared display on the TV, laid out as the "Stage" of the
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
  * and each joined Player's avatar in their neon color. A Round shows a central
- * countdown, and its Reveal the track's cover, title and every credited artist,
+ * countdown above a card per Player marking which field they sent or passed
+ * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
  * then a row per Player with their Guesses, which it never shows before.
  * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
  * reduced motion.
@@ -83,7 +86,7 @@ const ROOMY_PLAYER_COUNT = 6;
         </div>
       } @else if (inRound()) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
-        <div class="round">
+        <div class="round" [class.crowded]="raceCards().length > roomyPlayerCount">
           @if (countdown() !== null) {
             <p class="countdown" aria-live="off">
               <span data-countdown [bsOnBeat]="clockOffset()">{{ countdown() }}</span>
@@ -92,6 +95,38 @@ const ROOMY_PLAYER_COUNT = 6;
           } @else {
             <p class="hint">Get ready…</p>
           }
+          <ul data-race class="race" aria-label="Race">
+            @for (card of raceCards(); track card.nickname) {
+              <li class="race-card">
+                <span class="racer">
+                  <span
+                    aria-hidden="true"
+                    data-player-avatar
+                    class="avatar"
+                    [style.--avatar-color]="card.color"
+                    >{{ initial(card.nickname) }}</span
+                  >
+                  <span class="nickname">{{ card.nickname }}</span>
+                </span>
+                <span class="marks">
+                  @for (mark of card.marks; track mark.field) {
+                    <span
+                      role="img"
+                      class="mark"
+                      [attr.data-field]="mark.field"
+                      [attr.data-mark]="mark.status"
+                      [attr.aria-label]="mark.label"
+                    >
+                      {{ fieldNames[mark.field] }}
+                      @if (mark.time) {
+                        <span class="mark-time">{{ mark.time }}</span>
+                      }
+                    </span>
+                  }
+                </span>
+              </li>
+            }
+          </ul>
         </div>
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
@@ -344,8 +379,91 @@ const ROOMY_PLAYER_COUNT = 6;
       display: inline-block;
     }
 
+    /* The Round keeps clear of the dance floor along the bottom of the Stage. */
+    .round {
+      box-sizing: border-box;
+      padding-bottom: calc(200 * var(--px));
+    }
+
     .round .hint {
       margin: 0;
+    }
+
+    /* 7 to 12 Players: two rows of cards, so the countdown shrinks to make room. */
+    .round.crowded {
+      gap: calc(28 * var(--px));
+    }
+
+    .round.crowded .countdown {
+      font-size: calc(220 * var(--px));
+    }
+
+    /* Up to 12 Players: rows of six cards below the countdown. */
+    .race {
+      display: grid;
+      grid-template-columns: repeat(6, calc(270 * var(--px)));
+      justify-content: center;
+      gap: calc(22 * var(--px));
+      margin: calc(20 * var(--px)) 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .race-card {
+      --avatar-size: calc(48 * var(--px));
+      --nickname-size: calc(28 * var(--px));
+      display: flex;
+      flex-direction: column;
+      gap: calc(12 * var(--px));
+      min-width: 0;
+      padding: calc(18 * var(--px)) calc(14 * var(--px));
+      border-radius: calc(22 * var(--px));
+      background: rgb(255 255 255 / 6%);
+    }
+
+    .racer {
+      display: flex;
+      align-items: center;
+      gap: calc(12 * var(--px));
+      min-width: 0;
+    }
+
+    .race-card .avatar {
+      flex: none;
+      box-shadow: 0 0 calc(18 * var(--px)) var(--avatar-color);
+    }
+
+    .marks {
+      display: flex;
+      flex-direction: column;
+      gap: calc(8 * var(--px));
+    }
+
+    /* Submission marks: outlined while open, filled once sent, dashed once passed. */
+    .mark {
+      display: flex;
+      justify-content: space-between;
+      gap: calc(10 * var(--px));
+      padding: calc(6 * var(--px)) calc(16 * var(--px));
+      border: calc(3 * var(--px)) solid var(--field-color);
+      border-radius: calc(24 * var(--px));
+      color: var(--field-color);
+      font-size: calc(22 * var(--px));
+      font-weight: 800;
+    }
+
+    .mark[data-mark='sent'] {
+      background: var(--field-color);
+      color: var(--stage);
+    }
+
+    .mark[data-mark='passed'] {
+      border-style: dashed;
+      opacity: 0.7;
+    }
+
+    .mark-time {
+      font-variant-numeric: tabular-nums;
     }
 
     .revealed {
@@ -548,6 +666,8 @@ export default class BoardPage {
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly label = guessLabel;
+  /** The letter on a Player's avatar. */
+  protected readonly initial = initialOf;
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   protected readonly clockOffset = clockOffsetOf(this.snapshot);
   /** The snapshot while Players can join, and `undefined` in every other phase. */
@@ -562,6 +682,8 @@ export default class BoardPage {
   protected readonly inRound = computed(() => this.snapshot()?.phase === 'round');
   /** The revealed track: the server sends it only at the Reveal. */
   protected readonly reveal = computed(() => this.snapshot()?.reveal ?? undefined);
+  /** Each Player's card in the submission race, while a Round is on. */
+  protected readonly raceCards = computed(() => raceCards(this.snapshot()));
 
   constructor() {
     // Generate the QR code once per distinct join URL, not on every snapshot.
@@ -584,10 +706,5 @@ export default class BoardPage {
   /** The join URL as a Player would type it: without `http://`. */
   protected withoutScheme(url: string): string {
     return url.replace(/^https?:\/\//, '');
-  }
-
-  /** The letter on a Player's avatar: the first character of their Nickname, as on the canvas. */
-  protected initial(nickname: string): string {
-    return [...nickname][0].toUpperCase();
   }
 }

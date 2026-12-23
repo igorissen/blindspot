@@ -585,6 +585,7 @@ describe('decide', () => {
             { nickname: 'Bob', color: '#1FE5FF' },
           ],
           round: null,
+          race: null,
           reveal: null,
           revealedGuesses: null,
         });
@@ -911,6 +912,38 @@ describe('decide', () => {
 
         expect(board.revealedGuesses).toBeNull();
         expect(JSON.stringify(board)).not.toMatch(/Alice title|Bob artist/);
+      });
+
+      it('shows the Board the race: which field each Player sent or passed, and how long after the Round opened', () => {
+        // The track started playing at 3.4 s; the Guesses arrived at 5.0, 5.001 and 5.002 s.
+        expect(snapshotFor(guessed(), 'board', CONTEXT).race).toEqual([
+          {
+            nickname: 'Alice',
+            color: PLAYER_COLORS[0],
+            marks: {
+              title: { status: 'sent', elapsedMs: 1_600 },
+              artist: { status: 'passed', elapsedMs: 1_601 },
+            },
+          },
+          {
+            nickname: 'Bob',
+            color: PLAYER_COLORS[1],
+            marks: { title: null, artist: { status: 'sent', elapsedMs: 1_602 } },
+          },
+        ]);
+      });
+
+      it('lists every Player in the race with open fields before the track plays', () => {
+        expect(snapshotFor(starting(), 'board', CONTEXT).race).toEqual([
+          { nickname: 'Alice', color: PLAYER_COLORS[0], marks: { title: null, artist: null } },
+          { nickname: 'Bob', color: PLAYER_COLORS[1], marks: { title: null, artist: null } },
+        ]);
+      });
+
+      it('shows the Board no race outside a Round', () => {
+        expect(snapshotFor(ready(), 'board', CONTEXT).race).toBeNull();
+        const revealed = decide(guessed(), { type: 'endRound' }, 10_000).state;
+        expect(snapshotFor(revealed, 'board', CONTEXT).race).toBeNull();
       });
 
       it('shows a Player who has not joined no Guesses', () => {
