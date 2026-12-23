@@ -136,9 +136,7 @@ export interface RaceMark {
 }
 
 /** One Player's card in the Board's submission race: a mark per field, `null` while it is open. */
-export interface RacingPlayer {
-  nickname: string;
-  color: PlayerColor;
+export interface RacingPlayer extends BoardPlayerSummary {
   marks: Record<GuessField, RaceMark | null>;
 }
 

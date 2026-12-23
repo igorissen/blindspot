@@ -1,23 +1,24 @@
-import type {
-  BoardNamedGuesses,
-  BoardPlayerSummary,
-  GuessField,
-  HostSnapshot,
-  NamedGuesses,
-  PlayerGuesses,
-  RoundTimer,
-  TrackDetails,
-  Display,
-  OwnPlayer,
-  PlayerSummary,
-  PlayerToken,
-  PlaylistPick,
-  RaceMark,
-  RacingPlayer,
-  SignIn,
-  SnapshotFor,
+import {
+  GUESS_FIELDS,
+  type BoardNamedGuesses,
+  type BoardPlayerSummary,
+  type GuessField,
+  type HostSnapshot,
+  type NamedGuesses,
+  type PlayerGuesses,
+  type RoundTimer,
+  type TrackDetails,
+  type Display,
+  type OwnPlayer,
+  type PlayerSummary,
+  type PlayerToken,
+  type PlaylistPick,
+  type RaceMark,
+  type RacingPlayer,
+  type SignIn,
+  type SnapshotFor,
 } from '@blindspot/shared';
-import type { PickedPlaylist, Player, Round, SessionState } from './session.js';
+import type { PickedPlaylist, Player, Round, RoundGuess, SessionState } from './session.js';
 
 /**
  * The full snapshot each display may see (ADR 0003). Each role gets its own
@@ -146,7 +147,7 @@ function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
   return takingPart(round, players).map(({ token, nickname, color }) => ({
     nickname,
     color,
-    marks: { title: raceMark(round, token, 'title'), artist: raceMark(round, token, 'artist') },
+    marks: byField((field) => raceMark(round, token, field)),
   }));
 }
 
@@ -155,7 +156,7 @@ function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
  * only accepted once the timer runs, so the Round opened `lengthMs` before it ends.
  */
 function raceMark(round: Round, token: PlayerToken, field: GuessField): RaceMark | null {
-  const made = round.guesses.find((entry) => entry.token === token && entry.field === field);
+  const made = guessMade(round, token, field);
   if (!made || round.endsAt === null) return null;
   const openedAt = round.endsAt - round.lengthMs;
   return { status: made.guess.status, elapsedMs: made.receivedAt - openedAt };
@@ -171,9 +172,20 @@ function ownGuesses({ round }: SessionState, token: PlayerToken): PlayerGuesses 
 
 /** The Guesses the Player behind `token` made in `round`, one per field. */
 function guessesOf(round: Round, token: PlayerToken): PlayerGuesses {
-  const made = (field: GuessField) =>
-    round.guesses.find((entry) => entry.token === token && entry.field === field)?.guess ?? null;
-  return { title: made('title'), artist: made('artist') };
+  return byField((field) => guessMade(round, token, field)?.guess ?? null);
+}
+
+/** The Guess the Player behind `token` made for `field` in `round`, or `undefined` while it is open. */
+function guessMade(round: Round, token: PlayerToken, field: GuessField): RoundGuess | undefined {
+  return round.guesses.find((entry) => entry.token === token && entry.field === field);
+}
+
+/** `value(field)` for every Guess field, so a field added to `GUESS_FIELDS` is covered too. */
+function byField<T>(value: (field: GuessField) => T): Record<GuessField, T> {
+  return Object.fromEntries(GUESS_FIELDS.map((field) => [field, value(field)])) as Record<
+    GuessField,
+    T
+  >;
 }
 
 /** A Round's countdown, without anything that identifies its track. */

@@ -32,7 +32,6 @@ describe('raceCards', () => {
       {
         nickname: 'Alice',
         color: '#FF2E93',
-        initial: 'A',
         marks: [
           { field: 'title', status: 'sent', time: '4.2 s', label: 'Title sent in 4.2 s' },
           { field: 'artist', status: 'passed', time: '12.7 s', label: 'Artist passed in 12.7 s' },
@@ -41,7 +40,6 @@ describe('raceCards', () => {
       {
         nickname: 'bob',
         color: '#1FE5FF',
-        initial: 'B',
         marks: [
           { field: 'title', status: 'open', time: null, label: 'Title not sent yet' },
           { field: 'artist', status: 'open', time: null, label: 'Artist not sent yet' },

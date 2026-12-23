@@ -104,7 +104,7 @@ const ROOMY_PLAYER_COUNT = 6;
                     data-player-avatar
                     class="avatar"
                     [style.--avatar-color]="card.color"
-                    >{{ card.initial }}</span
+                    >{{ initial(card.nickname) }}</span
                   >
                   <span class="nickname">{{ card.nickname }}</span>
                 </span>

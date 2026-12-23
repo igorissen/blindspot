@@ -6,13 +6,11 @@ import {
   type RaceMark,
 } from '@blindspot/shared';
 import { GUESS_FIELD_NAMES } from '../session/guess-fields';
-import { initialOf } from './initial';
 
 /** One Player's card in the submission race the Board shows during a Round. */
 export interface RaceCard {
   nickname: string;
   color: PlayerColor;
-  initial: string;
   /** One mark per Guess field, in `GUESS_FIELDS` order. */
   marks: RaceMarkView[];
 }
@@ -32,7 +30,6 @@ export function raceCards(snapshot: BoardSnapshot | undefined): RaceCard[] {
   return (snapshot?.race ?? []).map(({ nickname, color, marks }) => ({
     nickname,
     color,
-    initial: initialOf(nickname),
     marks: GUESS_FIELDS.map((field) => markView(field, marks[field])),
   }));
 }
