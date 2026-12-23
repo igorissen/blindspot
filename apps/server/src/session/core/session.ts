@@ -35,9 +35,10 @@ export interface Player {
   normalizedNickname: string;
   /** The Player's neon color on the Board: the first color in the palette no other Player holds. */
   color: PlayerColor;
-  /** Whether a Player Controller currently holds the token open. */
-  online: boolean;
-  /** When the Player last went offline, `null` while online: a Round waits for them a little longer. */
+  /**
+   * When the Player went offline, or `null` while a Player Controller holds the token open. A Round
+   * still waits for them a little after they go offline.
+   */
   offlineSince: number | null;
 }
 
@@ -400,7 +401,6 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     normalizedNickname,
     // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
     color: PLAYER_COLORS[state.players.length],
-    online: true,
     offlineSince: null,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
@@ -443,13 +443,13 @@ function endIfEveryoneFinished(state: SessionState, now: number): Decision {
 function everyoneFinished({ phase, round, players }: SessionState, now: number): boolean {
   if (phase !== 'round' || !round) return false;
   const waitedFor = players.filter(
-    ({ token, online, offlineSince }) =>
+    ({ token, offlineSince }) =>
       round.playerTokens.includes(token) &&
-      (online || (offlineSince !== null && now - offlineSince < DISCONNECT_GRACE_MS)),
+      (offlineSince === null || now - offlineSince < DISCONNECT_GRACE_MS),
   );
   // With no one connected, no one has finished: a dropped network must not end the Round.
   return (
-    waitedFor.some(({ online }) => online) &&
+    waitedFor.some(({ offlineSince }) => offlineSince === null) &&
     waitedFor.every(({ token }) => GUESS_FIELDS.every((field) => isLocked(round, token, field)))
   );
 }
@@ -524,7 +524,7 @@ function setOnline(
   if (!isPlayer(state.players, token)) return { state, effects: [] };
   const offlineSince = online ? null : now;
   const players = state.players.map((player) =>
-    player.token === token ? { ...player, online, offlineSince } : player,
+    player.token === token ? { ...player, offlineSince } : player,
   );
   const decision = endIfEveryoneFinished({ ...state, players }, now);
   if (online) return decision;

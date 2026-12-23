@@ -405,7 +405,6 @@ describe('decide', () => {
           nickname: 'Alice',
           normalizedNickname: 'alice',
           color: '#FF2E93',
-          online: true,
           offlineSince: null,
         },
       ]);
@@ -513,14 +512,18 @@ describe('decide', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
 
       const offline = decide(withAlice, { type: 'playerDisconnected', token: 'tok-1' }, 3_000);
-      expect(offline.state.players[0].online).toBe(false);
+      expect(snapshotFor(offline.state, 'host', CONTEXT).players).toEqual([
+        { nickname: 'Alice', online: false },
+      ]);
       expect(offline.effects).toEqual([
         { type: 'scheduleDisconnectGrace', token: 'tok-1', delayMs: 10_000 },
         { type: 'broadcast' },
       ]);
 
       const online = decide(offline.state, { type: 'playerConnected', token: 'tok-1' }, 4_000);
-      expect(online.state.players[0].online).toBe(true);
+      expect(snapshotFor(online.state, 'host', CONTEXT).players).toEqual([
+        { nickname: 'Alice', online: true },
+      ]);
     });
 
     it('ignores a connection report for an unknown token', () => {
@@ -909,7 +912,10 @@ describe('decide', () => {
         const { state: offline, effects } = decide(aliceFinished(), disconnect('tok-2'), 6_000);
 
         expect(offline.phase).toBe('round');
-        expect(offline.players.find(({ token }) => token === 'tok-2')?.online).toBe(false);
+        expect(snapshotFor(offline, 'host', CONTEXT).players).toContainEqual({
+          nickname: 'Bob',
+          online: false,
+        });
         expect(effects).toEqual([
           { type: 'scheduleDisconnectGrace', token: 'tok-2', delayMs: 10_000 },
           { type: 'broadcast' },
