@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
+import { startSession } from '../support/session.js';
 
 /** The track playing, as only the Host Console shows it: its title and first credited artist. */
 async function currentTrack(host: Page): Promise<{ title: string; artist: string }> {
@@ -41,9 +42,7 @@ test('A full Session: two Rounds, End Session, Final results on a podium, then a
   const board = await context.newPage();
   await board.goto('/board');
   await host.goto('/host');
-  await host.getByRole('button', { name: /Neon Nights/ }).click();
-  await expect(host.locator('[data-playlist-status]')).toHaveText('7 tracks loaded, 3 skipped');
-  await host.getByRole('button', { name: 'Start Session' }).click();
+  await startSession(host);
   await expect(board.locator('[data-phase]')).toHaveText('Joining');
 
   // One iPhone in WebKit and two Pixels in Chromium.

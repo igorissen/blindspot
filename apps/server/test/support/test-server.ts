@@ -40,6 +40,11 @@ export interface TestDisplay<D extends Display> {
   socket: Socket;
   /** Every snapshot received so far, oldest first. */
   snapshots: SnapshotFor[D][];
+  /**
+   * The name of every other event received so far, oldest first: the server sends one on connect
+   * before the first snapshot, so it is here once `connect` resolves.
+   */
+  events: string[];
   /** Resolves with the next snapshot this display receives. */
   nextSnapshot(): Promise<SnapshotFor[D]>;
   /** Resolves with the first snapshot, received so far or later, that `matches`. */
@@ -116,6 +121,10 @@ export async function startTestServer({
 
 function recordSnapshots<D extends Display>(socket: Socket): TestDisplay<D> {
   const snapshots: SnapshotFor[D][] = [];
+  const events: string[] = [];
+  socket.onAny((event: string) => {
+    if (event !== SNAPSHOT_EVENT) events.push(event);
+  });
   let waiting: ((snapshot: SnapshotFor[D]) => void)[] = [];
   socket.on(SNAPSHOT_EVENT, (snapshot: SnapshotFor[D]) => {
     snapshots.push(snapshot);
@@ -127,6 +136,7 @@ function recordSnapshots<D extends Display>(socket: Socket): TestDisplay<D> {
   return {
     socket,
     snapshots,
+    events,
     nextSnapshot,
     async snapshotWhere(matches) {
       for (let checked = 0; ; checked++) {

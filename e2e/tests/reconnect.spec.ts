@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
+import { startSession } from '../support/session.js';
 
 /** The Player Controller's section for one Guess field. */
 const field = (phone: Page, name: 'title' | 'artist') =>
@@ -20,9 +21,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
   const board = await context.newPage();
   await board.goto('/board');
   await host.goto('/host');
-  await host.getByRole('button', { name: /Neon Nights/ }).click();
-  await expect(host.locator('[data-playlist-status]')).toHaveText('7 tracks loaded, 3 skipped');
-  await host.getByRole('button', { name: 'Start Session' }).click();
+  await startSession(host);
 
   // Alice on an iPhone in WebKit, Bob on a Pixel in Chromium.
   const alice = await openPhone('iphone', '/play');

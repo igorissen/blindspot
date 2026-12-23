@@ -9,9 +9,7 @@ import {
   PLAYER_COLORS,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
-  type PlayerSnapshot,
   type RoundSettings,
-  SNAPSHOT_EVENT,
   type SignIn,
 } from '@blindspot/shared';
 import { networkInterfaces } from 'node:os';
@@ -608,17 +606,10 @@ describe('the Session gateway', () => {
 
     it('tells a Controller with a stale token its Session ended, and gives it no Player: the Session restarted', async () => {
       await startJoining();
-      const phone = io(server.baseUrl, {
-        auth: { display: 'play', playerToken: 'stale-token-from-an-old-session' },
-        transports: ['websocket'],
-        forceNew: true,
-      });
-      const rejected = new Promise((resolve) => phone.on(PLAYER_TOKEN_REJECTED_EVENT, resolve));
-      const snapshot = new Promise<PlayerSnapshot>((resolve) => phone.on(SNAPSHOT_EVENT, resolve));
+      const phone = await server.connect('play', 'stale-token-from-an-old-session');
 
-      await rejected;
-      expect((await snapshot).you).toBeNull();
-      phone.disconnect();
+      expect(phone.events).toEqual([PLAYER_TOKEN_REJECTED_EVENT]);
+      expect(phone.snapshots[0].you).toBeNull();
     });
 
     it('refuses a joinSession command from the Host Console', async () => {
@@ -706,20 +697,9 @@ describe('the Session gateway', () => {
       await host.snapshotWhere((s) => s.players.length === 1 && !s.players[0].online);
       await send(host, { type: 'removePlayer', nickname: 'Alice' });
 
-      const back = io(server.baseUrl, {
-        auth: { display: 'play', playerToken: token },
-        transports: ['websocket'],
-        forceNew: true,
-      });
-      const removed = new Promise((resolve) => back.on(PLAYER_REMOVED_EVENT, resolve));
-      let rejected = false;
-      back.on(PLAYER_TOKEN_REJECTED_EVENT, () => (rejected = true));
+      const back = await server.connect('play', token);
 
-      await removed;
-      // A round trip on the socket, so a rejection sent on connect would have arrived.
-      await back.emitWithAck(COMMAND_EVENT, { type: 'passGuess', field: 'title' });
-      expect(rejected).toBe(false);
-      back.disconnect();
+      expect(back.events).toEqual([PLAYER_REMOVED_EVENT]);
     });
 
     it('refuses removePlayer from a Player Controller', async () => {
