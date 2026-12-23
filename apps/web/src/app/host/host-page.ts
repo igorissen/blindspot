@@ -27,7 +27,8 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session, and the Round settings can change at any time.
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
- * played. It always shows the current track and each Player's Guess text as it arrives, then every
+ * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
+ * always shows the current track and each Player's Guess text as it arrives, then every
  * Player's points at the Reveal.
  */
 @Component({
@@ -164,6 +165,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   </div>
                 }
               </div>
+              <ng-container [ngTemplateOutlet]="upNext" />
               <ng-container
                 [ngTemplateOutlet]="startRoundButton"
                 [ngTemplateOutletContext]="{
@@ -203,11 +205,14 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
                 <ng-container [ngTemplateOutlet]="guessesTable" />
+                <ng-container [ngTemplateOutlet]="upNext" />
                 <ng-container
                   [ngTemplateOutlet]="startRoundButton"
                   [ngTemplateOutletContext]="{
                     $implicit:
-                      snapshot.tracksLeft === 0 ? 'Every track of the Playlist has played.' : null,
+                      snapshot.tracksLeft === 0
+                        ? 'Every track of the Playlist has played or been skipped.'
+                        : null,
                   }"
                 />
               </section>
@@ -250,6 +255,22 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
               }
             </tbody>
           </table>
+        </ng-template>
+
+        <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed. -->
+        <ng-template #upNext>
+          @if (snapshot.upNext; as next) {
+            <section data-up-next aria-labelledby="up-next">
+              <h3 id="up-next">Up next</h3>
+              <ng-container
+                [ngTemplateOutlet]="trackDetails"
+                [ngTemplateOutletContext]="{ $implicit: next }"
+              />
+              <button type="button" (click)="session.send({ type: 'skipTrack', trackId: next.id })">
+                Skip
+              </button>
+            </section>
+          }
         </ng-template>
 
         <!-- Start Round, unavailable while blocked says why; a refusal shows beside it. -->

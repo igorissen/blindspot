@@ -90,6 +90,7 @@ describe('the Session gateway', () => {
         players: [],
         round: null,
         tracksLeft: 0,
+        upNext: null,
       },
     ]);
   });
@@ -342,6 +343,8 @@ describe('the Session gateway', () => {
         players: [],
         round: null,
         tracksLeft: 2,
+        // The server shuffles with a random seed, so either playable track may be up next.
+        upNext: expect.objectContaining({ id: expect.stringMatching(/^p[14]$/) }),
       },
       {
         phase: 'joining',

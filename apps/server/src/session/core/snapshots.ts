@@ -8,6 +8,7 @@ import {
   type PlayerGuesses,
   type RoundTimer,
   type TrackDetails,
+  type UpNext,
   type Display,
   type OwnPlayer,
   type PlayerSummary,
@@ -26,8 +27,10 @@ import {
   type Round,
   type RoundGuess,
   type SessionState,
+  nextTrack,
   tracksLeft,
 } from './session.js';
+import type { Track } from '../../music/music-source.js';
 
 /**
  * The full snapshot each display may see (ADR 0003). Each role gets its own
@@ -51,6 +54,7 @@ const PROJECTIONS: {
     players: playerSummaries(state),
     round: state.round && hostRound(state, state.round),
     tracksLeft: tracksLeft(state),
+    upNext: upNext(state),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -265,6 +269,16 @@ function revealedGuesses<T>(
   return takingPart(round, players).map((player) => project(round, player));
 }
 
-function trackDetails({ track: { title, artists, coverUrl } }: Round): TrackDetails {
+function trackDetails({ track }: Round): TrackDetails {
+  return details(track);
+}
+
+/** The next Round's track, which only the Host Console sees, with the id a Skip names it by. */
+function upNext(state: SessionState): UpNext | null {
+  const track = nextTrack(state);
+  return track && { id: track.id, ...details(track) };
+}
+
+function details({ title, artists, coverUrl }: Track): TrackDetails {
   return { title, artists, coverUrl };
 }

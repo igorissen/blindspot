@@ -56,6 +56,8 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('backToSetup') }),
   v.object({ type: v.literal('setRoundSettings'), settings: RoundSettingsSchema }),
   v.object({ type: v.literal('startRound') }),
+  /** *Skip* the track up next between Rounds, named by its id so a repeated click skips no more. */
+  v.object({ type: v.literal('skipTrack'), trackId: v.pipe(v.string(), v.nonEmpty()) }),
   /** *End Round early*: the same as a timeout. */
   v.object({ type: v.literal('endRound') }),
   /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
@@ -103,6 +105,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   backToSetup: 'host',
   setRoundSettings: 'host',
   startRound: 'host',
+  skipTrack: 'host',
   trackPlaying: 'host',
   endRound: 'host',
   joinSession: 'play',

@@ -48,6 +48,7 @@ const LISTED: HostSnapshot = {
   players: [],
   round: null,
   tracksLeft: 0,
+  upNext: null,
 };
 
 const LOADED: HostSnapshot = {
@@ -591,11 +592,56 @@ describe('the Host Console', () => {
       expect(socket.sent).toContainEqual({ type: 'trackPlaying', round: 2 });
     });
 
+    describe('up next', () => {
+      const NEXT = {
+        id: 'sp-neon-rain',
+        title: 'Neon Rain',
+        artists: ['Static Bloom'],
+        coverUrl: 'https://covers.example/neon-rain.jpg',
+      };
+      const upNext = () => page().querySelector('[data-up-next]');
+
+      it('shows the next track in Joining and skips it on the Host’s click', () => {
+        receive({ ...JOINED, upNext: NEXT });
+
+        expect(upNext()?.textContent).toContain('Up next');
+        expect(upNext()?.textContent).toContain('Neon Rain');
+        expect(upNext()?.textContent).toContain('Static Bloom');
+        click('Skip');
+        expect(socket.sent).toContainEqual({ type: 'skipTrack', trackId: 'sp-neon-rain' });
+        expect(socket.sent).not.toContainEqual({ type: 'startRound' });
+      });
+
+      it('shows the next track at the Reveal, beside the revealed one', () => {
+        receive({ ...PLAYING, phase: 'reveal', upNext: NEXT });
+
+        expect(upNext()?.textContent).toContain('Neon Rain');
+        expect(text()).toContain('Midnight Arcade');
+      });
+
+      it('shows the following track once the server has skipped one', () => {
+        receive({ ...JOINED, upNext: NEXT });
+        receive({ ...JOINED, upNext: { ...NEXT, id: 'sp-after', title: 'After Hours' } });
+
+        expect(upNext()?.textContent).toContain('After Hours');
+        expect(upNext()?.textContent).not.toContain('Neon Rain');
+      });
+
+      it('shows no next track while a Round plays, nor once every track has played', () => {
+        receive(PLAYING);
+        expect(upNext()).toBeNull();
+
+        receive({ ...PLAYING, phase: 'reveal', tracksLeft: 0, upNext: null });
+        expect(upNext()).toBeNull();
+        expect(() => button('Skip')).toThrow();
+      });
+    });
+
     it('can’t start another Round once every track has played', () => {
       receive({ ...PLAYING, phase: 'reveal', tracksLeft: 0 });
 
       expect(button('Start Round').disabled).toBe(true);
-      expect(text()).toContain('Every track of the Playlist has played.');
+      expect(text()).toContain('Every track of the Playlist has played or been skipped.');
     });
   });
 

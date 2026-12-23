@@ -280,6 +280,11 @@ export interface TrackDetails {
   coverUrl: string | null;
 }
 
+/** The track the next Round plays, as the Host Console shows it between Rounds, by the id a Skip names. */
+export interface UpNext extends TrackDetails {
+  id: string;
+}
+
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
@@ -298,6 +303,11 @@ export interface HostSnapshot extends SnapshotBase {
    * 0 in Setup, before the Playlist is shuffled.
    */
   tracksLeft: number;
+  /**
+   * The track the next Round plays, between Rounds (Joining and the Reveal), so the Host can skip
+   * it; `null` in Setup, while a Round plays, or once every track has played or been skipped.
+   */
+  upNext: UpNext | null;
 }
 
 export interface BoardSnapshot extends SnapshotBase {

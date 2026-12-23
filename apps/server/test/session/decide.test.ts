@@ -1882,6 +1882,127 @@ describe('decide', () => {
       expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
     });
 
+    describe('up next', () => {
+      const upNext = (state: SessionState) => snapshotFor(state, 'host', CONTEXT).upNext;
+
+      it('shows the Host Console the next track between Rounds, and none while one plays', () => {
+        const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+        const revealed = firstRevealed();
+        const [first, second] = revealed.tracks;
+
+        expect(upNext(joining)).toEqual({
+          id: first.id,
+          title: first.title,
+          artists: first.artists,
+          coverUrl: first.coverUrl,
+        });
+        expect(upNext(firstRoundPlaying())).toBeNull();
+        expect(upNext(revealed)).toMatchObject({ id: second.id, title: second.title });
+      });
+
+      it('shows no next track in Setup, nor once every track has played', () => {
+        const one: LoadedPlaylist = { id: 'one', name: 'One', items: [playable('t1')] };
+        expect(upNext(loaded(TEN))).toBeNull();
+        expect(upNext(firstRevealed(one))).toBeNull();
+      });
+
+      it('skips the next track at the Reveal: it never becomes a Round, and the one after it is up next', () => {
+        const revealed = firstRevealed();
+        const [, second, third, fourth] = revealed.tracks;
+
+        const skipped = decide(revealed, { type: 'skipTrack', trackId: second.id }, 25_000);
+        expect(skipped.effects).toEqual([{ type: 'broadcast' }]);
+        expect(skipped.state.phase).toBe('reveal');
+        expect(upNext(skipped.state)?.id).toBe(third.id);
+        expect(snapshotFor(skipped.state, 'host', CONTEXT).tracksLeft).toBe(8);
+
+        const { state, effects } = decide(skipped.state, { type: 'startRound' }, 30_000);
+        expect(effects).toContainEqual({ type: 'playTrack', trackId: third.id, offsetMs: 0 });
+        expect(snapshotFor(state, 'host', CONTEXT).round).toMatchObject({
+          number: 2,
+          track: { title: third.title },
+        });
+        const revealedAgain = decide(state, { type: 'endRound' }, 40_000).state;
+        expect(upNext(revealedAgain)?.id).toBe(fourth.id);
+      });
+
+      it('skips the next track in Joining, so the first Round plays the one after it', () => {
+        const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+        const [first, second] = joining.tracks;
+        const skipped = decide(joining, { type: 'skipTrack', trackId: first.id }, 1_500).state;
+        const joined = decide(
+          skipped,
+          { type: 'joinSession', nickname: 'Alice', token: 'tok-1' },
+          2_000,
+        ).state;
+
+        const { state, effects } = decide(joined, { type: 'startRound' }, 3_000);
+        expect(effects).toContainEqual({ type: 'playTrack', trackId: second.id, offsetMs: 0 });
+        expect(state.round?.number).toBe(1);
+      });
+
+      it('ignores a skip while a Round plays, or of a track no longer up next', () => {
+        const playing = firstRoundPlaying();
+        const revealed = firstRevealed();
+        const [first, second] = revealed.tracks;
+        const once = decide(revealed, { type: 'skipTrack', trackId: second.id }, 25_000).state;
+
+        for (const [state, trackId] of [
+          [playing, playing.tracks[1].id],
+          [revealed, first.id],
+          [once, second.id],
+        ] as const) {
+          expect(decide(state, { type: 'skipTrack', trackId }, 26_000)).toEqual({
+            state,
+            effects: [],
+          });
+        }
+      });
+
+      it('leaves no Round to start once the last track is skipped', () => {
+        const two: LoadedPlaylist = {
+          id: 'two',
+          name: 'Two',
+          items: [playable('t1'), playable('t2')],
+        };
+        const revealed = firstRevealed(two);
+        const skipped = decide(
+          revealed,
+          { type: 'skipTrack', trackId: revealed.tracks[1].id },
+          25_000,
+        ).state;
+
+        expect(upNext(skipped)).toBeNull();
+        expect(snapshotFor(skipped, 'host', CONTEXT).tracksLeft).toBe(0);
+        expect(decide(skipped, { type: 'startRound' }, 30_000).refusal).toBe('noTracksLeft');
+      });
+
+      it('restores every track when the Host goes back to Setup and starts the Session again', () => {
+        const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+        const skipped = decide(
+          joining,
+          { type: 'skipTrack', trackId: joining.tracks[0].id },
+          1_500,
+        ).state;
+        const restarted = [{ type: 'backToSetup' }, { type: 'startSession' }].reduce(
+          (state, command) => decide(state, command as SessionCommand, 2_000).state,
+          skipped,
+        );
+
+        expect(snapshotFor(restarted, 'host', CONTEXT).tracksLeft).toBe(10);
+        expect(upNext(restarted)?.id).toBe(restarted.tracks[0].id);
+      });
+
+      it('never shows the Board or a Player Controller the next track', () => {
+        const revealed = firstRevealed();
+        const nextId = revealed.tracks[1].id;
+        expect(JSON.stringify(snapshotFor(revealed, 'board', CONTEXT))).not.toContain(nextId);
+        expect(JSON.stringify(snapshotFor(revealed, 'play', CONTEXT, 'tok-1'))).not.toContain(
+          nextId,
+        );
+      });
+    });
+
     it('carries the points across Rounds, and lets a Player who joined during one play the next', () => {
       const session = firstRoundPlaying();
       const [first, second] = session.tracks;
