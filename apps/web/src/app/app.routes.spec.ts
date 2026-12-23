@@ -29,6 +29,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     players: [],
     round: null,
     tracksLeft: 10,
+    upNext: null,
   },
   board: {
     phase: 'joining',

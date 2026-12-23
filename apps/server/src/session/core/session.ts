@@ -59,6 +59,11 @@ export interface SessionState {
   playlist: PickedPlaylist | null;
   /** The Session's tracks, snapshotted and shuffled from the Playlist at *Start Session*; empty in Setup. */
   tracks: Track[];
+  /**
+   * Where the next Round's track is in `tracks`: every track before it has played in a Round or
+   * been skipped, so the Session holds at most one Round per track.
+   */
+  nextTrackIndex: number;
   /** Read when each Round starts, so a change applies from the next Round. */
   settings: RoundSettings;
   /** Feeds the shuffle, so the core needs no randomness of its own. */
@@ -174,7 +179,7 @@ export type GuessRefusal = 'guessingClosed' | 'notJoined' | 'notInRound' | 'lock
 
 /**
  * Why a command was refused, for the gateway to word into a message: a join, a Guess, a first Round
- * with no Player, or a Round once every track has played.
+ * with no Player, or a Round once every track has played or been skipped.
  */
 export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft';
 
@@ -213,6 +218,7 @@ export function initialSession(seed: number): SessionState {
     playlists: null,
     playlist: null,
     tracks: [],
+    nextTrackIndex: 0,
     settings: DEFAULT_ROUND_SETTINGS,
     seed,
     players: [],
@@ -246,7 +252,10 @@ export function decide(state: SessionState, command: SessionCommand, now: number
         return { state, effects: [] };
       }
       const { items: tracks, seed } = shuffle(playlist.tracks, state.seed);
-      return { state: { ...state, phase: 'joining', tracks, seed }, effects: [BROADCAST] };
+      return {
+        state: { ...state, phase: 'joining', tracks, nextTrackIndex: 0, seed },
+        effects: [BROADCAST],
+      };
     }
     case 'pickPlaylist':
       return pickPlaylist(state, command.playlistId);
@@ -276,12 +285,17 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       // Joining is the only phase before the first Round, so it is the only way back.
       // Joined Players stay; only new joins are refused while in Setup.
       if (state.phase !== 'joining') return { state, effects: [] };
-      return { state: { ...state, phase: 'setup', tracks: [] }, effects: [BROADCAST] };
+      return {
+        state: { ...state, phase: 'setup', tracks: [], nextTrackIndex: 0 },
+        effects: [BROADCAST],
+      };
     case 'setRoundSettings':
       // Allowed in every phase: the settings apply from the next Round.
       return { state: { ...state, settings: command.settings }, effects: [BROADCAST] };
     case 'startRound':
       return startRound(state);
+    case 'skipTrack':
+      return skipTrack(state, command.trackId);
     case 'trackPlaying':
       return startTimer(state, command.round, now);
     case 'roundTimedOut':
@@ -320,7 +334,7 @@ function startRound(state: SessionState): Decision {
   if (state.players.length === 0) return refuse(state, 'noPlayers');
   if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
   const number = (state.round?.number ?? 0) + 1;
-  const track = state.tracks[number - 1];
+  const track = state.tracks[state.nextTrackIndex];
   const { random, seed } = draw(state.seed);
   const startMs = roundStartMs(state.settings, track.durationMs, random);
   // A track shorter than the Round ends it early, the same as a timeout.
@@ -330,6 +344,7 @@ function startRound(state: SessionState): Decision {
       ...state,
       phase: 'round',
       seed,
+      nextTrackIndex: state.nextTrackIndex + 1,
       round: {
         number,
         track,
@@ -346,9 +361,30 @@ function startRound(state: SessionState): Decision {
   };
 }
 
-/** How many tracks of the Session have no Round yet: none in Setup, before the Playlist is shuffled. */
-export function tracksLeft({ tracks, round }: SessionState): number {
-  return tracks.length - (round?.number ?? 0);
+/**
+ * Drops the track up next between Rounds without playing it, so it never becomes a Round. It names
+ * the track it skips, so a second click that crossed the first skips nothing more.
+ */
+function skipTrack(state: SessionState, trackId: string): Decision {
+  if (nextTrack(state)?.id !== trackId) return { state, effects: [] };
+  return { state: { ...state, nextTrackIndex: state.nextTrackIndex + 1 }, effects: [BROADCAST] };
+}
+
+/**
+ * How many tracks of the Session have neither played nor been skipped: none in Setup, before the
+ * Playlist is shuffled.
+ */
+export function tracksLeft({ tracks, nextTrackIndex }: SessionState): number {
+  return tracks.length - nextTrackIndex;
+}
+
+/**
+ * The track the next Round plays, which the Host Console shows as "Up next" between Rounds; `null`
+ * in Setup, while a Round plays, or once every track has played or been skipped.
+ */
+export function nextTrack(state: SessionState): Track | null {
+  if (state.phase !== 'joining' && state.phase !== 'reveal') return null;
+  return state.tracks.at(state.nextTrackIndex) ?? null;
 }
 
 /**
