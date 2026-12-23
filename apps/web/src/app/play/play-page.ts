@@ -9,7 +9,7 @@ import {
   type PlayerGuesses,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
+import { GUESS_FIELD_NAMES, guessLabel, JUDGEMENT_MARKS, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
@@ -117,6 +117,15 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 @for (field of guessFields; track field) {
                   <span [attr.data-field]="field">
                     {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
+                    @if (player.judgements; as judged) {
+                      <span
+                        class="judgement"
+                        role="img"
+                        [attr.data-judgement]="judged[field]"
+                        [attr.aria-label]="marks[judged[field]].name"
+                        >{{ marks[judged[field]].symbol }}</span
+                      >
+                    }
                   </span>
                 }
               </li>
@@ -133,8 +142,16 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       padding-left: 8px;
     }
 
-    [data-revealed-guesses] span {
+    [data-revealed-guesses] [data-field] {
       border-bottom: 2px solid var(--field-color);
+    }
+
+    [data-judgement='right'] {
+      color: #2bffb0;
+    }
+
+    [data-judgement='wrong'] {
+      color: #ff4040;
     }
   `,
 })
@@ -150,6 +167,7 @@ export default class PlayPage {
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly maxGuessLength = MAX_GUESS_LENGTH;
   protected readonly label = guessLabel;
+  protected readonly marks = JUDGEMENT_MARKS;
   /**
    * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the
    * server kept, so a reload mid-Round restores them; a later snapshot never overwrites typing.

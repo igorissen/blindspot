@@ -3,7 +3,7 @@ import { Component, computed, effect, signal } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
 import { toDataURL } from 'qrcode';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
+import { GUESS_FIELD_NAMES, guessLabel, JUDGEMENT_MARKS } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
@@ -161,8 +161,17 @@ const ROOMY_PLAYER_COUNT = 6;
                       [class.no-text]="player.guesses[field]?.status !== 'sent'"
                     >
                       <span class="visually-hidden">{{ fieldNames[field] }}: </span
-                      >{{ label(player.guesses[field]) }}</span
-                    >
+                      >{{ label(player.guesses[field]) }}
+                      @if (player.judgements; as judged) {
+                        <span
+                          class="judgement"
+                          role="img"
+                          [attr.data-judgement]="judged[field]"
+                          [attr.aria-label]="marks[judged[field]].name"
+                          >{{ marks[judged[field]].symbol }}</span
+                        >
+                      }
+                    </span>
                   }
                 </li>
               }
@@ -567,6 +576,16 @@ const ROOMY_PLAYER_COUNT = 6;
       color: var(--field-color);
     }
 
+    /* Right glows mint and wrong red, whatever the field's color; a passed mark keeps it. */
+    .judgement[data-judgement='right'] {
+      color: #2bffb0;
+      text-shadow: 0 0 calc(12 * var(--px)) #2bffb0;
+    }
+
+    .judgement[data-judgement='wrong'] {
+      color: #ff4040;
+    }
+
     /* A passed or empty field: no text to read, so it steps back. */
     .guess.no-text {
       opacity: 0.55;
@@ -666,6 +685,7 @@ export default class BoardPage {
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly label = guessLabel;
+  protected readonly marks = JUDGEMENT_MARKS;
   /** The letter on a Player's avatar. */
   protected readonly initial = initialOf;
   /** The server's clock minus this browser's, so animations follow the server's beat. */

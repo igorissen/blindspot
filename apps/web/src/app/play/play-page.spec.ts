@@ -331,7 +331,7 @@ describe('the Player Controller', () => {
         expect(input('title')?.value).toBe('Midnight Ar');
       });
 
-      it('lists every Player’s Guesses at the Reveal', () => {
+      it('lists every Player’s Guesses at the Reveal, each marked right, wrong or passed', () => {
         receive({
           ...ROUND,
           phase: 'reveal',
@@ -341,10 +341,12 @@ describe('the Player Controller', () => {
             {
               nickname: 'Alice',
               guesses: { title: { status: 'sent', text: 'Midnight' }, artist: null },
+              judgements: { title: 'wrong', artist: 'passed' },
             },
             {
               nickname: 'Bob',
               guesses: { title: { status: 'passed' }, artist: { status: 'sent', text: 'Luna' } },
+              judgements: { title: 'passed', artist: 'right' },
             },
           ],
         });
@@ -352,7 +354,15 @@ describe('the Player Controller', () => {
         const rows = [...page().querySelectorAll('[data-revealed-guesses] li')].map((row) =>
           row.textContent?.replace(/\s+/g, ' ').trim(),
         );
-        expect(rows).toEqual(['Alice Title Midnight Artist —', 'Bob Title Passed Artist Luna']);
+        expect(rows).toEqual([
+          'Alice Title Midnight ✗ Artist — –',
+          'Bob Title Passed – Artist Luna ✓',
+        ]);
+        expect(
+          [...page().querySelectorAll('[data-revealed-guesses] [data-judgement]')].map((mark) =>
+            mark.getAttribute('aria-label'),
+          ),
+        ).toEqual(['Wrong', 'Passed', 'Passed', 'Right']);
         expect(field('title')).toBeNull();
       });
     });

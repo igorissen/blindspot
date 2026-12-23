@@ -121,10 +121,21 @@ export type PlayerGuesses = Record<GuessField, Guess | null>;
 /** What a Player has typed and not sent in each field of a Round: empty when nothing. */
 export type PlayerDrafts = Record<GuessField, string>;
 
+/**
+ * How a Guess is judged at the Reveal (#42): right or wrong against the track, or passed when the
+ * Player passed that field or made no Guess in it.
+ */
+export type Judgement = 'right' | 'wrong' | 'passed';
+
+/** A Player's Judgements in a Round, one per field. */
+export type PlayerJudgements = Record<GuessField, Judgement>;
+
 /** One Player's Guesses in a Round, by Nickname. */
 export interface NamedGuesses {
   nickname: string;
   guesses: PlayerGuesses;
+  /** How each field is judged: `null` until the Reveal, which alone judges them. */
+  judgements: PlayerJudgements | null;
 }
 
 /** One Player's Guesses as the Board reveals them, beside their neon avatar. */
