@@ -13,6 +13,7 @@ import {
   type LaptopDisplay,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
+  PLAYER_REMOVED_EVENT,
   type PlayerToken,
   SNAPSHOT_EVENT,
   type SnapshotFor,
@@ -57,6 +58,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       broadcast: () => this.broadcast(),
       pushToPlayer: ({ token }) => this.pushToPlayer(token),
       revokePlayerTokens: () => this.revokePlayerTokens(),
+      revokePlayerToken: ({ token }) => this.revokePlayerToken(token),
       listPlaylists: () =>
         this.reportBack(
           this.music.listPlaylists().then(
@@ -147,6 +149,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         // leaves the Controller free to join again.
         const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
         this.playSockets.set(socket, token);
+        // A Player removed while their Controller was offline is told now.
+        if (playerToken && this.store.wasRemoved(playerToken)) socket.emit(PLAYER_REMOVED_EVENT);
         // addTokenSocket broadcasts when the first socket for the token connects,
         // which already sends this socket its snapshot. Otherwise, send it directly.
         const broadcasted = token ? this.addTokenSocket(token, socket) : false;
@@ -317,6 +321,18 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private revokePlayerTokens(): void {
     for (const socket of this.playSockets.keys()) this.playSockets.set(socket, undefined);
     this.tokenSockets.clear();
+  }
+
+  /**
+   * Lets go of the Player Controllers holding `token` and tells each its Player was removed: they
+   * stay connected with no Player, free to join again, and their disconnect then reports nothing.
+   */
+  private revokePlayerToken(token: PlayerToken): void {
+    for (const socket of this.tokenSockets.get(token) ?? []) {
+      this.playSockets.set(socket, undefined);
+      socket.emit(PLAYER_REMOVED_EVENT);
+    }
+    this.tokenSockets.delete(token);
   }
 
   /** Sends the Player behind `token` their snapshot, on every Controller holding it open. */

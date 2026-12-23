@@ -60,6 +60,8 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('skipTrack'), trackId: v.pipe(v.string(), v.nonEmpty()) }),
   /** *End Round early*: the same as a timeout. */
   v.object({ type: v.literal('endRound') }),
+  /** *Void Round*, once the Host confirms: the music stops and the Round scores nothing. */
+  v.object({ type: v.literal('voidRound') }),
   /** *End Session* after the first Round: reveals the Round playing, and leaves no Round to play. */
   v.object({ type: v.literal('endSession') }),
   /** *Final results*, from a Reveal with no Round left to play: the Session's last screen. */
@@ -76,6 +78,14 @@ export const CommandSchema = v.variant('type', [
     round: v.pipe(v.number(), v.integer(), v.minValue(1)),
     nickname: v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
     field: v.picklist(GUESS_FIELDS),
+  }),
+  /**
+   * *Remove Player*, once the Host confirms, named by their Nickname: the Host Console sees no
+   * token, and no two Players share a Nickname.
+   */
+  v.object({
+    type: v.literal('removePlayer'),
+    nickname: v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
   }),
   /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
   v.object({
@@ -125,10 +135,12 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   skipTrack: 'host',
   trackPlaying: 'host',
   endRound: 'host',
+  voidRound: 'host',
   endSession: 'host',
   showResults: 'host',
   newSession: 'host',
   overruleGuess: 'host',
+  removePlayer: 'host',
   joinSession: 'play',
   draftGuess: 'play',
   sendGuess: 'play',

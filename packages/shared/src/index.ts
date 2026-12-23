@@ -13,8 +13,19 @@ export const DISPLAY_NAMES: Record<Display, string> = {
   play: 'Player Controller',
 };
 
-/** The states a Session moves through (ADR 0003). */
-export type Phase = 'setup' | 'joining' | 'round' | 'reveal' | 'results';
+/**
+ * The states a Session moves through (ADR 0003). A voided Round ends in `voided` instead of a
+ * Reveal: between Rounds like a Reveal, but with nothing shown or scored.
+ */
+export type Phase = 'setup' | 'joining' | 'round' | 'reveal' | 'voided' | 'results';
+
+/**
+ * Whether a Round has just ended and the Session waits for the Host: at its Reveal, or once it was
+ * voided. From there the Host starts the next Round, or shows the Results once none is left.
+ */
+export function isAfterRound(phase: Phase): boolean {
+  return phase === 'reveal' || phase === 'voided';
+}
 
 /** What a display sends in the Socket.IO handshake `auth` to say which display it is. */
 export type DisplayAuth = InferOutput<typeof DisplayAuthSchema>;
@@ -409,3 +420,8 @@ export interface DisplayClosed {
 export const COMMAND_EVENT = 'command';
 export const SNAPSHOT_EVENT = 'snapshot';
 export const DISPLAY_CLOSED_EVENT = 'displayClosed';
+/**
+ * Sent to each Player Controller of a Player the Host removed, just before its next snapshot,
+ * which has no Player: the phone says so, then offers the join screen.
+ */
+export const PLAYER_REMOVED_EVENT = 'playerRemoved';

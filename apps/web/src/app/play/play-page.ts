@@ -27,7 +27,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
  * track, the Player's own points, grade and rank, and every Player's Guesses and points. A Player
  * who joined during a Round is told they play from the next one. At the Results it shows the
- * Player's final rank.
+ * Player's final rank. A voided Round shows it was skipped and scored nothing. A Player the Host
+ * removes is told so, then offered the join screen again.
  */
 @Component({
   selector: 'bs-play-page',
@@ -37,7 +38,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     <p data-phase>{{ phase() }}</p>
 
     @if (snapshot(); as snapshot) {
-      @if (!snapshot.you && snapshot.phase === 'setup') {
+      @if (removed()) {
+        <p role="alert">Removed by the Host</p>
+        <button type="button" (click)="removed.set(false)">Back to the join screen</button>
+      } @else if (!snapshot.you && snapshot.phase === 'setup') {
         <p>The Session is not open yet. Ask the Host to start it.</p>
       } @else if (!snapshot.you && snapshot.phase === 'results') {
         <p>This Session has ended. Join the next one when the Host starts it.</p>
@@ -71,6 +75,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
           <p>
             <span data-countdown>{{ countdown() }}</span> s left
           </p>
+        }
+        <!-- Only a Player who took part in the voided Round has Guesses of their own in it. -->
+        @if (snapshot.phase === 'voided' && snapshot.yourGuesses) {
+          <p data-voided>Skipped, no points</p>
         }
         @if (joinedMidRound()) {
           <p data-joined-mid-round>You joined during this Round: you play from the next one.</p>
@@ -239,7 +247,18 @@ export default class PlayPage {
     return snapshot.yourGuesses ?? undefined;
   });
 
+  /**
+   * Whether the Host removed this Player: the phone says so until the Player taps back to the join
+   * screen, where joining again makes them a new Player.
+   */
+  protected readonly removed = signal(false);
+
   constructor() {
+    this.session.onPlayerRemoved(() => {
+      localStorage.removeItem(PLAYER_TOKEN_KEY);
+      this.removed.set(true);
+    });
+
     // Keep the token in localStorage as soon as the server issues one, so a
     // reload or a phone lock reconnects the Player instead of asking to join.
     effect(() => {

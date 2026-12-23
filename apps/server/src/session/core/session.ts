@@ -6,7 +6,7 @@ import {
   type GuessCommand,
   type GuessField,
   GUESS_FIELDS,
-  MAX_PLAYERS,
+  isAfterRound,
   NICKNAME_LIMITS,
   normalize,
   type Phase,
@@ -70,6 +70,11 @@ export interface SessionState {
   seed: number;
   /** The Players who joined, in join order. */
   players: Player[];
+  /**
+   * The tokens of the Players the Host removed from this Session, so a Player Controller that was
+   * offline then is told when it comes back with one.
+   */
+  removedTokens: PlayerToken[];
   /** The Round playing or last revealed, `null` before the first Round. */
   round: Round | null;
   /**
@@ -226,6 +231,11 @@ export type Effect =
    * Controller connected under one has no Player until it joins again.
    */
   | { type: 'revokePlayerTokens' }
+  /**
+   * Forget the Player Controllers holding `token`, and tell them their Player was removed: each
+   * stays connected with no Player, free to join again.
+   */
+  | { type: 'revokePlayerToken'; token: PlayerToken }
   /** Report back with `disconnectGraceEnded` for `token` once `delayMs` has passed. */
   | { type: 'scheduleDisconnectGrace'; token: PlayerToken; delayMs: number };
 
@@ -247,6 +257,7 @@ export function initialSession(seed: number): SessionState {
     settings: DEFAULT_ROUND_SETTINGS,
     seed,
     players: [],
+    removedTokens: [],
     round: null,
     roundScores: [],
   };
@@ -327,6 +338,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
       return endRound(state, now);
+    case 'voidRound':
+      return voidRound(state);
     case 'endSession':
       return endSession(state, now);
     case 'showResults':
@@ -337,6 +350,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return overruleGuess(state, command.round, command.nickname, command.field);
     case 'joinSession':
       return join(state, command.nickname, command.token);
+    case 'removePlayer':
+      return removePlayer(state, command.nickname, now);
     case 'playerConnected':
       return setOnline(state, command.token, true, now);
     case 'playerDisconnected':
@@ -359,14 +374,16 @@ export function decide(state: SessionState, command: SessionCommand, now: number
 }
 
 /**
- * Starts the first Round from Joining, or the next one from a Reveal: its track, the next in the
- * shuffled Playlist, plays from the clamped start position with fresh, unlocked fields.
+ * Starts the first Round from Joining, or the next one from a Reveal or a voided Round: its track,
+ * the next in the shuffled Playlist, plays from the clamped start position with fresh, unlocked
+ * fields. A voided Round doesn't count, so the next one takes its number.
  */
 function startRound(state: SessionState): Decision {
-  if (state.phase !== 'joining' && state.phase !== 'reveal') return { state, effects: [] };
+  if (!isBetweenRounds(state)) return { state, effects: [] };
   if (state.players.length === 0) return refuse(state, 'noPlayers');
   if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
-  const number = (state.round?.number ?? 0) + 1;
+  const lastNumber = state.round?.number ?? 0;
+  const number = state.phase === 'voided' ? lastNumber : lastNumber + 1;
   const track = state.tracks[state.nextTrackIndex];
   const { random, seed } = draw(state.seed);
   const startMs = roundStartMs(state.settings, track.durationMs, random);
@@ -398,7 +415,8 @@ function startRound(state: SessionState): Decision {
 /**
  * Drops the track up next between Rounds without playing it, so it never becomes a Round. It names
  * the track it skips, so a second click that crossed the first skips nothing more. In Joining the
- * last track stays, so Round 1 can always start: every path to the end goes through a Reveal.
+ * last track stays, so Round 1 can always start: every path to the end goes through a Reveal, or a
+ * voided Round, and the Host's *Final results* click.
  */
 function skipTrack(state: SessionState, trackId: string): Decision {
   if (nextTrack(state)?.id !== trackId) return { state, effects: [] };
@@ -419,8 +437,16 @@ export function tracksLeft({ tracks, nextTrackIndex }: SessionState): number {
  * in Setup, while a Round plays, or once every track has played or been skipped.
  */
 export function nextTrack(state: SessionState): Track | null {
-  if (state.phase !== 'joining' && state.phase !== 'reveal') return null;
+  if (!isBetweenRounds(state)) return null;
   return state.tracks.at(state.nextTrackIndex) ?? null;
+}
+
+/**
+ * Whether the Session waits for the Host's next Round: in Joining, before the first one, at a
+ * Reveal, or after a voided Round.
+ */
+export function isBetweenRounds({ phase }: SessionState): boolean {
+  return phase === 'joining' || isAfterRound(phase);
 }
 
 /**
@@ -471,22 +497,33 @@ function endRound(state: SessionState, now: number): Decision {
 }
 
 /**
- * Ends the Session early, once Round 1 has started: no Round is left to play, so the Reveal offers
- * only *Final results*. A Round still playing is revealed first, as if the Host ended it, so the
- * Host gets one last look, and one last chance to overrule.
+ * Voids the Round playing, once the Host confirmed: the music stops and it scores nothing. No
+ * Reveal follows, so no display shows its track or Guesses but the Host Console, and the Session
+ * waits between Rounds for the next one.
+ */
+function voidRound(state: SessionState): Decision {
+  if (state.phase !== 'round') return { state, effects: [] };
+  return { state: { ...state, phase: 'voided' }, effects: [{ type: 'pauseAudio' }, BROADCAST] };
+}
+
+/**
+ * Ends the Session early, once Round 1 has started: no Round is left to play, so the Reveal, or the
+ * voided Round, offers only *Final results*. A Round still playing is revealed first, as if the
+ * Host ended it, so the Host gets one last look, and one last chance to overrule.
  */
 function endSession(state: SessionState, now: number): Decision {
-  if (state.phase !== 'round' && state.phase !== 'reveal') return { state, effects: [] };
+  if (state.phase !== 'round' && !isAfterRound(state.phase)) return { state, effects: [] };
   const ended = { ...state, nextTrackIndex: state.tracks.length };
   return state.phase === 'round' ? endRound(ended, now) : { state: ended, effects: [BROADCAST] };
 }
 
 /**
- * Shows the Results from a Reveal once no Round is left to play: every path to the end goes
- * through a Reveal, so the Host always sees the last Round before the final Standings.
+ * Shows the Results once no Round is left to play, from a Reveal or a voided Round: every path to
+ * the end goes through the Host's *Final results* click, so the Host always sees the last Round
+ * before the final Standings.
  */
 function showResults(state: SessionState): Decision {
-  if (state.phase !== 'reveal' || tracksLeft(state) > 0) return { state, effects: [] };
+  if (!isAfterRound(state.phase) || tracksLeft(state) > 0) return { state, effects: [] };
   return { state: { ...state, phase: 'results' }, effects: [BROADCAST] };
 }
 
@@ -590,7 +627,9 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   if (nickname.length < NICKNAME_LIMITS.min || nickname.length > NICKNAME_LIMITS.max) {
     return refuse(state, 'invalid');
   }
-  if (state.players.length >= MAX_PLAYERS) return refuse(state, 'full');
+  // One neon color per slot, so with none free the Session is full; a removed Player frees theirs.
+  const color = PLAYER_COLORS.find((free) => state.players.every((other) => other.color !== free));
+  if (!color) return refuse(state, 'full');
   const normalizedNickname = normalize(nickname);
   if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
     return refuse(state, 'taken');
@@ -599,11 +638,40 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
     token,
     nickname,
     normalizedNickname,
-    // Colors go in join order, and nothing frees one yet: Remove Player (#49) will have to.
-    color: PLAYER_COLORS[state.players.length],
+    color,
     offlineSince: null,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
+}
+
+/**
+ * Removes the Player with `nickname`, once the Host confirmed, in any phase: a duplicate or a
+ * prank. Their token is revoked, and their slot, color and Nickname are free again, so joining
+ * again makes them a new Player with no Points. During a Round their Guesses and Drafts go, and the
+ * Round ends if everyone else it waits for has finished. A revealed Round keeps them, so an
+ * overrule rescores it with the Speed Bonuses as they were won; no display lists them any more.
+ */
+function removePlayer(state: SessionState, nickname: string, now: number): Decision {
+  const removed = state.players.find((player) => player.nickname === nickname);
+  if (!removed) return { state, effects: [] };
+  const { token } = removed;
+  const players = state.players.filter((player) => player !== removed);
+  const round =
+    state.phase === 'round' && state.round ? withoutPlayer(state.round, token) : state.round;
+  const removedTokens = [...state.removedTokens, token];
+  const decision = endIfEveryoneFinished({ ...state, players, removedTokens, round }, now);
+  const revoke: Effect = { type: 'revokePlayerToken', token };
+  return { ...decision, effects: [revoke, ...decision.effects] };
+}
+
+/** `round` with the Player behind `token` no longer taking part: their Guesses and Drafts go too. */
+function withoutPlayer(round: Round, token: PlayerToken): Round {
+  return {
+    ...round,
+    playerTokens: round.playerTokens.filter((other) => other !== token),
+    guesses: round.guesses.filter((made) => made.token !== token),
+    drafts: round.drafts.filter((made) => made.token !== token),
+  };
 }
 
 /**
@@ -703,6 +771,11 @@ function isLocked(round: Round, token: PlayerToken, field: GuessField): boolean 
 /** Whether the Host overruled the Guess the Player behind `token` made for `field` in `round`. */
 export function isHostCall(round: Round, token: PlayerToken, field: GuessField): boolean {
   return round.hostCalls.some((call) => call.token === token && call.field === field);
+}
+
+/** Whether `token` belonged to a Player the Host removed from this Session. */
+export function wasRemoved({ removedTokens }: SessionState, token: PlayerToken): boolean {
+  return removedTokens.includes(token);
 }
 
 /** Whether `token` belongs to a Player of the Session. */

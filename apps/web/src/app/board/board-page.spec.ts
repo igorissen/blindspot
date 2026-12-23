@@ -279,6 +279,25 @@ describe('the Board', () => {
       expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
     });
 
+    it('says a voided Round was skipped, with no track, and keeps a small QR code', async () => {
+      emit(SNAPSHOT_EVENT, { ...ROUND, phase: 'voided' });
+
+      expect([...page().querySelectorAll('[data-voided] p')].map(words)).toEqual([
+        'Round skipped',
+        'No points this Round',
+      ]);
+      expect(page().querySelector('[data-reveal]')).toBeNull();
+      expect(page().querySelector('[data-race]')).toBeNull();
+      expect(countdown()).toBeUndefined();
+      await vi.waitFor(
+        () => {
+          fixture.detectChanges();
+          expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
+        },
+        { timeout: QR_CODE_TIMEOUT_MS },
+      );
+    });
+
     it('tags a Player who has played no Round yet New in the standings', () => {
       emit(SNAPSHOT_EVENT, {
         ...REVEALED,

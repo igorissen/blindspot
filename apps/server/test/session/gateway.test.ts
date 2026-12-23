@@ -7,6 +7,7 @@ import {
   type DisplayClosed,
   type HostSnapshot,
   PLAYER_COLORS,
+  PLAYER_REMOVED_EVENT,
   type RoundSettings,
   type SignIn,
 } from '@blindspot/shared';
@@ -662,6 +663,56 @@ describe('the Session gateway', () => {
         (s) => s.players.length === 1 && !s.players[0].online,
       );
       expect(offline.players).toEqual([{ nickname: 'Alice', online: false, points: 0 }]);
+    });
+
+    it('tells every Controller of a removed Player, revokes their token and lets them join again', async () => {
+      const host = await startJoining();
+      const first = await server.connect('play');
+      await first.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      const token = (await first.snapshotWhere((s) => s.you !== null)).you!.token;
+      const second = await server.connect('play', token);
+      const removed = [first, second].map(
+        ({ socket }) => new Promise<unknown>((resolve) => socket.on(PLAYER_REMOVED_EVENT, resolve)),
+      );
+
+      expect(await send(host, { type: 'removePlayer', nickname: 'Alice' })).toEqual({ ok: true });
+
+      await Promise.all(removed);
+      expect((await host.snapshotWhere((s) => s.players.length === 0)).players).toEqual([]);
+      expect((await first.snapshotWhere((s) => s.you === null)).you).toBeNull();
+      expect((await server.connect('play', token)).snapshots[0].you).toBeNull();
+      expect(
+        await first.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' }),
+      ).toEqual({ ok: true });
+    });
+
+    it('tells a removed Player’s Controller so when it comes back with the old token', async () => {
+      const host = await startJoining();
+      const phone = await server.connect('play');
+      await phone.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      const token = (await phone.snapshotWhere((s) => s.you !== null)).you!.token;
+      phone.socket.disconnect();
+      await host.snapshotWhere((s) => s.players.length === 1 && !s.players[0].online);
+      await send(host, { type: 'removePlayer', nickname: 'Alice' });
+
+      const back = io(server.baseUrl, {
+        auth: { display: 'play', playerToken: token },
+        transports: ['websocket'],
+        forceNew: true,
+      });
+      const removed = new Promise((resolve) => back.on(PLAYER_REMOVED_EVENT, resolve));
+
+      await removed;
+      back.disconnect();
+    });
+
+    it('refuses removePlayer from a Player Controller', async () => {
+      await startJoining();
+      const player = await server.connect('play');
+
+      expect(
+        await player.socket.emitWithAck(COMMAND_EVENT, { type: 'removePlayer', nickname: 'Bob' }),
+      ).toEqual({ ok: false, error: 'Only the Host Console can send removePlayer.' });
     });
   });
 

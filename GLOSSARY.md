@@ -11,7 +11,7 @@ The person who creates, configures and runs a **Session**. The Host is not a **P
 _Avoid_: Admin, game master, DJ
 
 **Player**:
-A person who joins a **Session** from a **Player Controller** and submits **Guesses**.
+A person who joins a **Session** from a **Player Controller** and submits **Guesses**. The **Host** may remove one at any time: their slot, neon color and **Nickname** are free again, and joining again makes them a new Player with no **Points**.
 _Avoid_: User, participant, contestant
 
 **Nickname**:
@@ -33,7 +33,7 @@ The display on a **Player**'s own phone, used to join a **Session** and submit *
 _Avoid_: Client, remote, buzzer
 
 **Join URL**:
-The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. It works from when the **Host** starts the **Session** until its **Results**, but the **Board** shows it as a QR code and as text only between **Rounds**: large before the first **Round**, small at each **Reveal**.
+The address a **Player** opens on their phone to reach the **Player Controller**: the laptop's address on the local network. It works from when the **Host** starts the **Session** until its **Results**, but the **Board** shows it as a QR code and as text only between **Rounds**: large before the first **Round**, small at each **Reveal** and after a voided Round.
 _Avoid_: Invite link, lobby link
 
 ### Play
@@ -47,7 +47,7 @@ The tracks the **Host** picks for a **Session**, each played in one **Round**.
 _Avoid_: Music source, tracklist, library
 
 **Round**:
-One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. It ends when its time runs out or its track ends, when the **Host** ends it, or as soon as every connected Player taking part in it has submitted or passed both fields of their **Guess**: a Player who joined during it, or has been offline for 10 seconds or more, is not waited for. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, but never the last one before the first Round, or void a Round, which then scores nothing.
+One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. It ends when its time runs out or its track ends, when the **Host** ends it, or as soon as every connected Player taking part in it has submitted or passed both fields of their **Guess**: a Player who joined during it, or has been offline for 10 seconds or more, is not waited for. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, but never the last one before the first Round, or void a Round, which then scores nothing and has no **Reveal**: the **Board** shows only that it was skipped, and the next Round takes its number.
 _Avoid_: Turn, question, song
 
 **Guess**:
@@ -91,5 +91,5 @@ Every **Player** ranked by their **Points** in the **Session** so far, most firs
 _Avoid_: Leaderboard, scoreboard, ranking
 
 **Results**:
-The end of a **Session**, reached only from a **Reveal** with no **Round** left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the rank. The **Board** shows the first three ranks as a podium, the **Host Console** lists the final Standings and plays the winner sound, and each **Player Controller** shows the Player's final rank.
+The end of a **Session**, reached only from a **Reveal**, or a voided **Round**, with no Round left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the rank. The **Board** shows the first three ranks as a podium, the **Host Console** lists the final Standings and plays the winner sound, and each **Player Controller** shows the Player's final rank.
 _Avoid_: Final scores, game over, leaderboard

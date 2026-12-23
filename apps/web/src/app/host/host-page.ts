@@ -6,6 +6,7 @@ import {
   GUESS_FIELDS,
   type GuessField,
   type HostSnapshot,
+  isAfterRound,
   type Judgement,
   MAX_PLAYLIST_LINK_LENGTH,
   type PlaylistPick,
@@ -63,9 +64,29 @@ import { WINNER_SOUND } from './winner-sound';
                   >
                   {{ player.nickname }}
                   <span data-points>{{ pointsLabel(player.points) }}</span>
+                  <button type="button" (click)="askToRemove(player.nickname)">
+                    Remove {{ player.nickname }}
+                  </button>
                 </li>
               }
             </ul>
+            @if (confirmingRemoval(); as nickname) {
+              <div
+                role="alertdialog"
+                aria-labelledby="remove-player"
+                aria-describedby="remove-player-what"
+              >
+                <p id="remove-player">
+                  <strong>Remove {{ nickname }}?</strong>
+                </p>
+                <p id="remove-player-what">
+                  Their phone goes back to the join screen. Joining again makes them a new Player
+                  with no points.
+                </p>
+                <button type="button" (click)="removePlayer(nickname)">Yes, remove</button>
+                <button type="button" (click)="confirmingRemoval.set(undefined)">Cancel</button>
+              </div>
+            }
           </section>
         }
         @switch (snapshot.phase) {
@@ -183,6 +204,19 @@ import { WINNER_SOUND } from './winner-sound';
                 <button type="button" (click)="session.send({ type: 'endRound' })">
                   End Round early
                 </button>
+                <button type="button" (click)="confirmingVoid.set(true)">Void Round</button>
+                @if (confirmingVoid()) {
+                  <div
+                    role="alertdialog"
+                    aria-labelledby="void-round"
+                    aria-describedby="void-round-what"
+                  >
+                    <p id="void-round"><strong>Void this Round?</strong></p>
+                    <p id="void-round-what">The music stops and the Round scores nothing.</p>
+                    <button type="button" (click)="voidRound()">Yes, void it</button>
+                    <button type="button" (click)="confirmingVoid.set(false)">Cancel</button>
+                  </div>
+                }
                 <ng-container [ngTemplateOutlet]="guessesTable" />
               </section>
             }
@@ -191,7 +225,7 @@ import { WINNER_SOUND } from './winner-sound';
             @if (snapshot.round; as round) {
               <section aria-labelledby="reveal">
                 <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
-                @if (!isLastReveal()) {
+                @if (!onlyResultsLeft()) {
                   <ng-container [ngTemplateOutlet]="moreMenu" />
                 }
                 <ng-container
@@ -199,21 +233,23 @@ import { WINNER_SOUND } from './winner-sound';
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
                 <ng-container [ngTemplateOutlet]="guessesTable" />
-                @if (isLastReveal()) {
-                  <!-- Every path to the end goes through a Reveal and this click (#47). -->
-                  <button type="button" [disabled]="showingResults()" (click)="showResults()">
-                    Final results
-                  </button>
-                  @if (resultsError(); as error) {
-                    <p role="alert">{{ error }}</p>
-                  }
-                } @else {
-                  <ng-container [ngTemplateOutlet]="upNext" />
-                  <ng-container
-                    [ngTemplateOutlet]="startRoundButton"
-                    [ngTemplateOutletContext]="{ $implicit: null }"
-                  />
+                <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
+              </section>
+            }
+          }
+          @case ('voided') {
+            @if (snapshot.round; as round) {
+              <section aria-labelledby="voided">
+                <h2 id="voided">Round {{ round.number }} voided</h2>
+                @if (!onlyResultsLeft()) {
+                  <ng-container [ngTemplateOutlet]="moreMenu" />
                 }
+                <ng-container
+                  [ngTemplateOutlet]="trackDetails"
+                  [ngTemplateOutletContext]="{ $implicit: round.track }"
+                />
+                <p>No points this Round.</p>
+                <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
               </section>
             }
           }
@@ -235,6 +271,25 @@ import { WINNER_SOUND } from './winner-sound';
             </section>
           }
         }
+
+        <!-- Between Rounds once Round 1 has started: the next Round, or Final results once no
+             Round is left. Every path to the end goes through this click (#47). -->
+        <ng-template #nextRoundOrResults>
+          @if (onlyResultsLeft()) {
+            <button type="button" [disabled]="showingResults()" (click)="showResults()">
+              Final results
+            </button>
+            @if (resultsError(); as error) {
+              <p role="alert">{{ error }}</p>
+            }
+          } @else {
+            <ng-container [ngTemplateOutlet]="upNext" />
+            <ng-container
+              [ngTemplateOutlet]="startRoundButton"
+              [ngTemplateOutletContext]="{ $implicit: null }"
+            />
+          }
+        </ng-template>
 
         <!-- The ⋯ menu: Back to Setup before the first Round, End Session after it. -->
         <ng-template #moreMenu>
@@ -465,10 +520,32 @@ export default class HostPage {
   protected readonly resultsError = signal<string | undefined>(undefined);
   /** Whether a *Final results* click awaits the server: the button stays disabled meanwhile. */
   protected readonly showingResults = signal(false);
-  /** Whether this is the last Reveal: no Round is left to play, so it offers only *Final results*. */
-  protected readonly isLastReveal = computed(() => {
+  /**
+   * Whether the Host is asked to confirm *Void Round*: Esc or Cancel keeps the Round going. A confirm
+   * still open when the Round ends goes with it, so the next Round asks again.
+   */
+  protected readonly confirmingVoid = linkedSignal({
+    source: () => `${this.snapshot()?.phase} ${this.snapshot()?.round?.number}`,
+    computation: () => false,
+  });
+  /**
+   * The Nickname of the Player the Host is asked to confirm removing, if any: it goes once that
+   * Player is no longer listed.
+   */
+  protected readonly confirmingRemoval = linkedSignal<string[], string | undefined>({
+    source: () => this.snapshot()?.players.map(({ nickname }) => nickname) ?? [],
+    computation: (nicknames, previous) =>
+      previous?.value !== undefined && nicknames.includes(previous.value)
+        ? previous.value
+        : undefined,
+  });
+  /**
+   * Whether no Round is left to play at a Reveal or after a voided Round, so it offers only
+   * *Final results*.
+   */
+  protected readonly onlyResultsLeft = computed(() => {
     const snapshot = this.snapshot();
-    return snapshot?.phase === 'reveal' && snapshot.tracksLeft === 0;
+    return !!snapshot && isAfterRound(snapshot.phase) && snapshot.tracksLeft === 0;
   });
   private readonly audio = inject(HOST_AUDIO);
   private readonly winnerSound = inject(WINNER_SOUND);
@@ -515,26 +592,38 @@ export default class HostPage {
   constructor() {
     // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
     let reportedRound = 0;
+    // Which wait for a track is current: a voided Round's wait no longer is, since the Round after
+    // it takes its number and must report only its own track playing.
+    let currentWait = 0;
     effect(() => {
       const snapshot = this.snapshot();
       const round = snapshot?.round;
+      if (snapshot?.phase === 'voided' && round) {
+        reportedRound = round.number - 1;
+        currentWait++;
+      }
       if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
       if (round.number <= reportedRound) return;
       const { number } = round;
       reportedRound = number;
+      const wait = ++currentWait;
       this.audio.whenPlaying(number).then(
-        () => this.session.send({ type: 'trackPlaying', round: number }),
+        () => {
+          if (wait === currentWait) this.session.send({ type: 'trackPlaying', round: number });
+        },
         // Wait again on the next snapshot: skipping a track that never plays comes with #55.
-        () => (reportedRound = number - 1),
+        () => {
+          if (wait === currentWait) reportedRound = number - 1;
+        },
       );
     });
 
-    // Play the winner sound once, as the Session moves from the Reveal to the Results: not on the
-    // ack, so a second click, or a reload at the Results, never plays it again.
+    // Play the winner sound once, as the Session moves from the Reveal, or a voided last Round, to
+    // the Results: not on the ack, so a second click, or a reload at the Results, never plays it again.
     let lastPhase: HostSnapshot['phase'] | undefined;
     effect(() => {
       const phase = this.snapshot()?.phase;
-      if (lastPhase === 'reveal' && phase === 'results') this.winnerSound.play();
+      if (lastPhase && isAfterRound(lastPhase) && phase === 'results') this.winnerSound.play();
       lastPhase = phase;
     });
 
@@ -629,6 +718,25 @@ export default class HostPage {
   protected closeMenus(): void {
     this.menuOpen.set(false);
     this.confirmingEnd.set(false);
+    this.confirmingVoid.set(false);
+    this.confirmingRemoval.set(undefined);
+  }
+
+  /** Voids the Round once the Host confirmed: the music stops and it scores nothing. */
+  protected voidRound(): void {
+    this.confirmingVoid.set(false);
+    this.session.send({ type: 'voidRound' });
+  }
+
+  /** Asks the Host to confirm removing the Player with `nickname`, which can't be undone. */
+  protected askToRemove(nickname: string): void {
+    this.confirmingRemoval.set(nickname);
+  }
+
+  /** Removes the Player once the Host confirmed: their phone goes back to the join screen. */
+  protected removePlayer(nickname: string): void {
+    this.confirmingRemoval.set(undefined);
+    this.session.send({ type: 'removePlayer', nickname });
   }
 
   /** Asks the Host to confirm *End Session*, which can't be undone. */

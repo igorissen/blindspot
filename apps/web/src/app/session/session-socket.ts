@@ -9,6 +9,7 @@ import {
   type DisplayClosed,
   isLaptopDisplay,
   type LaptopDisplay,
+  PLAYER_REMOVED_EVENT,
   SNAPSHOT_EVENT,
   type SnapshotFor,
 } from '@blindspot/shared';
@@ -22,6 +23,7 @@ export const PLAYER_TOKEN_KEY = 'blindspot.playerToken';
 export interface SessionSocket {
   on(event: typeof SNAPSHOT_EVENT, listener: (snapshot: never) => void): void;
   on(event: typeof DISPLAY_CLOSED_EVENT, listener: (closed: DisplayClosed) => void): void;
+  on(event: typeof PLAYER_REMOVED_EVENT, listener: () => void): void;
   emit(event: typeof COMMAND_EVENT, command: Command): void;
   emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck>;
   disconnect(): void;
@@ -61,6 +63,8 @@ export interface SessionConnection<D extends Display> {
    * or `undefined` while it is open. A closed display does not reconnect on its own.
    */
   closedMessage: Signal<string | undefined>;
+  /** Calls `listener` each time the Host removes the Player this Player Controller belongs to. */
+  onPlayerRemoved(listener: () => void): void;
 }
 
 function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): string {
@@ -90,6 +94,7 @@ export function injectSession<D extends Display>(display: D): SessionConnection<
     send: (command) => socket.emit(COMMAND_EVENT, command),
     sendWithAck: (command) => socket.emitWithAck(COMMAND_EVENT, command),
     closedMessage: closed.asReadonly(),
+    onPlayerRemoved: (listener) => socket.on(PLAYER_REMOVED_EVENT, listener),
   };
 }
 

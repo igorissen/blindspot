@@ -5,6 +5,7 @@ const PHASE_LABELS: Record<Phase, string> = {
   joining: 'Joining',
   round: 'Round',
   reveal: 'Reveal',
+  voided: 'Round voided',
   results: 'Results',
 };
 

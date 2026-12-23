@@ -26,7 +26,8 @@ const ROOMY_PLAYER_COUNT = 6;
  * countdown above a card per Player marking which field they sent or passed
  * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
  * then a row per Player with their Guesses, which it never shows before, and the points each won,
- * beside the standings, where a Player who has played no Round yet is tagged "New". The Results
+ * beside the standings, where a Player who has played no Round yet is tagged "New". A voided Round
+ * shows only that it was skipped, beside a small QR code. The Results
  * stand the first three ranks on a podium, Players who share a rank on the same step,
  * and list everyone else below it.
  * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
@@ -217,6 +218,19 @@ const ROOMY_PLAYER_COUNT = 6;
               </ol>
             }
           </div>
+        </div>
+      } @else if (voided()) {
+        <p data-phase class="visually-hidden">{{ phase() }}</p>
+        <div class="idle">
+          <ng-container [ngTemplateOutlet]="title" />
+          <div data-voided class="voided">
+            <p class="phase">Round skipped</p>
+            <p class="hint">No points this Round</p>
+          </div>
+          <!-- Between Rounds, so a late Player can still join. -->
+          @if (snapshot()?.joinUrl; as joinUrl) {
+            <bs-join-code size="small" [joinUrl]="joinUrl" [clockOffset]="clockOffset()" />
+          }
         </div>
       } @else if (results(); as standings) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
@@ -651,6 +665,14 @@ const ROOMY_PLAYER_COUNT = 6;
       font-weight: 600;
     }
 
+    .voided {
+      text-align: center;
+    }
+
+    .voided .hint {
+      margin: calc(12 * var(--px)) 0 0;
+    }
+
     .phase {
       margin: 0;
       font-size: calc(46 * var(--px));
@@ -733,6 +755,8 @@ export default class BoardPage {
   protected readonly countdown = injectCountdown(this.snapshot, this.clockOffset);
   /** Whether a Round is on: it shows the countdown, or that its track is starting. */
   protected readonly inRound = computed(() => this.snapshot()?.phase === 'round');
+  /** Whether the Host voided the last Round: it shows no track, and scored nothing. */
+  protected readonly voided = computed(() => this.snapshot()?.phase === 'voided');
   /** The revealed track: the server sends it only at the Reveal. */
   protected readonly reveal = computed(() => this.snapshot()?.reveal ?? undefined);
   /** Each Player's card in the submission race, while a Round is on. */

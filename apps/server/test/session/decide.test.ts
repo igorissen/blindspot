@@ -12,6 +12,7 @@ import {
   initialSession,
   type SessionCommand,
   type SessionState,
+  wasRemoved,
 } from '../../src/session/core/session.js';
 import { type SnapshotContext, snapshotFor } from '../../src/session/core/snapshots.js';
 import type { LoadedPlaylist, PlaylistItem, Track } from '../../src/music/music-source.js';
@@ -2741,6 +2742,307 @@ describe('decide', () => {
       const state = before();
 
       expect(decide(state, command, 60_000)).toEqual({ state, effects: [] });
+    });
+  });
+
+  describe('voiding a Round', () => {
+    /** Runs timed commands from `state`, keeping only the last state. */
+    function after(state: SessionState, ...steps: [number, SessionCommand][]): SessionState {
+      return steps.reduce((current, [now, command]) => decide(current, command, now).state, state);
+    }
+
+    /** Alice (tok-1) and Bob (tok-2) in a Session of TEN, its first Round playing from 3.4 s. */
+    function firstRoundPlaying(): SessionState {
+      return after(
+        loaded(TEN),
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+        [3_000, { type: 'startRound' }],
+        [3_400, { type: 'trackPlaying', round: 1 }],
+      );
+    }
+
+    it('stops the music and scores nothing, even for a right Guess', () => {
+      const playing = firstRoundPlaying();
+      const text = playing.tracks[0].title;
+      const guessed = after(playing, [
+        5_000,
+        { type: 'sendGuess', token: 'tok-1', field: 'title', text },
+      ]);
+
+      const { state, effects } = decide(guessed, { type: 'voidRound' }, 6_000);
+
+      expect(state.phase).toBe('voided');
+      expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+      expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
+        { nickname: 'Alice', online: true, points: 0 },
+        { nickname: 'Bob', online: true, points: 0 },
+      ]);
+    });
+
+    /** The first Round voided at 6 s. */
+    const voided = () => decide(firstRoundPlaying(), { type: 'voidRound' }, 6_000).state;
+
+    it('waits for the next Round, which plays the next track and takes the voided Round’s number', () => {
+      const before = voided();
+
+      const { state, effects } = decide(before, { type: 'startRound' }, 10_000);
+
+      expect(state.phase).toBe('round');
+      expect(state.round?.number).toBe(1);
+      expect(state.round?.track).toBe(before.tracks[1]);
+      expect(effects[0]).toMatchObject({ type: 'playTrack', trackId: before.tracks[1].id });
+      expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({ tracksLeft: 8 });
+    });
+
+    it('lets the Host end the Session, then show the Results, from a voided Round', () => {
+      const { state: ended, effects } = decide(voided(), { type: 'endSession' }, 10_000);
+
+      expect(ended.phase).toBe('voided');
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+      expect(snapshotFor(ended, 'host', CONTEXT)).toMatchObject({ tracksLeft: 0, upNext: null });
+      expect(decide(ended, { type: 'showResults' }, 11_000).state.phase).toBe('results');
+    });
+
+    it('offers Final results after voiding the last Round', () => {
+      const lastVoided = after(
+        loaded({ id: 'one', name: 'One', items: [playable('t1')] }),
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [3_000, { type: 'startRound' }],
+        [4_000, { type: 'voidRound' }],
+      );
+
+      expect(decide(lastVoided, { type: 'showResults' }, 5_000).state.phase).toBe('results');
+    });
+
+    it('shows the Board and the Player Controllers neither the track nor any Guess', () => {
+      const state = voided();
+
+      expect(snapshotFor(state, 'board', CONTEXT)).toMatchObject({
+        phase: 'voided',
+        round: { number: 1 },
+        race: null,
+        reveal: null,
+        revealedGuesses: null,
+      });
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1')).toMatchObject({
+        phase: 'voided',
+        reveal: null,
+        revealedGuesses: null,
+        yourDrafts: null,
+      });
+      expect(JSON.stringify(snapshotFor(state, 'board', CONTEXT))).not.toContain(
+        state.tracks[0].title,
+      );
+    });
+
+    it('closes guessing', () => {
+      const { refusal } = decide(
+        voided(),
+        { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Too late' },
+        7_000,
+      );
+
+      expect(refusal).toBe('guessingClosed');
+    });
+
+    it('ignores the voided Round’s timeout, before and after the next Round starts', () => {
+      const before = voided();
+      const next = decide(before, { type: 'startRound' }, 10_000).state;
+
+      expect(decide(before, { type: 'roundTimedOut', round: 1 }, 33_400)).toEqual({
+        state: before,
+        effects: [],
+      });
+      expect(decide(next, { type: 'roundTimedOut', round: 1 }, 33_400)).toEqual({
+        state: next,
+        effects: [],
+      });
+    });
+
+    it.each<[string, () => SessionState]>([
+      ['in Joining', () => decide(loaded(TEN), { type: 'startSession' }, 1_000).state],
+      ['at a Reveal', () => decide(firstRoundPlaying(), { type: 'endRound' }, 6_000).state],
+      ['once voided', voided],
+    ])('ignores voidRound %s', (_, before) => {
+      const state = before();
+
+      expect(decide(state, { type: 'voidRound' }, 7_000)).toEqual({ state, effects: [] });
+    });
+  });
+
+  describe('removing a Player', () => {
+    /** Runs timed commands from `state`, keeping only the last state. */
+    function after(state: SessionState, ...steps: [number, SessionCommand][]): SessionState {
+      return steps.reduce((current, [now, command]) => decide(current, command, now).state, state);
+    }
+
+    const join = (nickname: string, token: string): SessionCommand => ({
+      type: 'joinSession',
+      nickname,
+      token,
+    });
+    const remove = (nickname: string): SessionCommand => ({ type: 'removePlayer', nickname });
+
+    /** Joining with Alice (tok-1) and Bob (tok-2) in. */
+    const joining = () =>
+      after(
+        loaded(TEN),
+        [1_000, { type: 'startSession' }],
+        [2_000, join('Alice', 'tok-1')],
+        [2_100, join('Bob', 'tok-2')],
+      );
+
+    it('takes the Player out of the Session and revokes their token', () => {
+      const { state, effects } = decide(joining(), remove('Alice'), 3_000);
+
+      expect(state.players.map(({ nickname }) => nickname)).toEqual(['Bob']);
+      expect(effects).toEqual([
+        { type: 'revokePlayerToken', token: 'tok-1' },
+        { type: 'broadcast' },
+      ]);
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').you).toBeNull();
+      expect(decide(state, { type: 'playerConnected', token: 'tok-1' }, 4_000).effects).toEqual([]);
+    });
+
+    it('frees the slot and the color: a 13th Player can join, in the removed Player’s color', () => {
+      const full = after(
+        decide(loaded(TEN), { type: 'startSession' }, 1_000).state,
+        ...Array.from({ length: 12 }, (_, index): [number, SessionCommand] => [
+          2_000 + index,
+          join(`P${index}`, `tok-${index}`),
+        ]),
+      );
+      expect(decide(full, join('Late', 'tok-late'), 3_000).refusal).toBe('full');
+
+      const { state, refusal } = decide(
+        decide(full, remove('P3'), 4_000).state,
+        join('Late', 'tok-late'),
+        5_000,
+      );
+
+      expect(refusal).toBeUndefined();
+      expect(state.players.at(-1)).toMatchObject({ nickname: 'Late', color: PLAYER_COLORS[3] });
+    });
+
+    /** Alice and Bob in the first Round, its track playing from 3.4 s. */
+    const playing = () =>
+      after(
+        joining(),
+        [3_000, { type: 'startRound' }],
+        [3_400, { type: 'trackPlaying', round: 1 }],
+      );
+
+    it('drops the Player’s Guesses mid-Round, which ends once everyone left has finished', () => {
+      const text = joining().tracks[0].title;
+      const guessed = after(
+        playing(),
+        [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text }],
+        [5_500, { type: 'passGuess', token: 'tok-1', field: 'artist' }],
+        [6_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text: 'Wrong' }],
+      );
+
+      const { state, effects } = decide(guessed, remove('Bob'), 7_000);
+
+      expect(state.phase).toBe('reveal');
+      expect(effects).toEqual([
+        { type: 'revokePlayerToken', token: 'tok-2' },
+        { type: 'pauseAudio' },
+        { type: 'broadcast' },
+      ]);
+      expect(snapshotFor(state, 'board', CONTEXT).revealedGuesses).toEqual([
+        expect.objectContaining({ nickname: 'Alice', score: { points: 3, grade: 'great' } }),
+      ]);
+    });
+
+    it('keeps the Round going while someone left has not finished', () => {
+      const guessed = after(playing(), [
+        5_000,
+        { type: 'draftGuess', token: 'tok-1', field: 'title', text: 'Hm' },
+      ]);
+
+      const { state } = decide(guessed, remove('Alice'), 6_000);
+
+      expect(state.phase).toBe('round');
+      expect(snapshotFor(state, 'board', CONTEXT).race?.map(({ nickname }) => nickname)).toEqual([
+        'Bob',
+      ]);
+      expect(
+        snapshotFor(state, 'host', CONTEXT).round?.guesses.map(({ nickname }) => nickname),
+      ).toEqual(['Bob']);
+    });
+
+    it('takes the Player off the Board’s Reveal and standings', () => {
+      const revealed = after(playing(), [10_000, { type: 'endRound' }]);
+
+      const state = decide(revealed, remove('Bob'), 11_000).state;
+
+      const board = snapshotFor(state, 'board', CONTEXT);
+      expect(board.players.map(({ nickname }) => nickname)).toEqual(['Alice']);
+      expect(board.revealedGuesses?.map(({ nickname }) => nickname)).toEqual(['Alice']);
+      expect(board.standings?.map(({ nickname }) => nickname)).toEqual(['Alice']);
+    });
+
+    it('keeps the speed bonuses of the Reveal the Player was removed from when the Host overrules', () => {
+      const text = joining().tracks[0].title;
+      const revealed = after(
+        playing(),
+        [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text }],
+        [6_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text }],
+        [7_000, { type: 'sendGuess', token: 'tok-2', field: 'artist', text: 'Nope' }],
+        [8_000, { type: 'passGuess', token: 'tok-1', field: 'artist' }],
+      );
+
+      const state = after(
+        revealed,
+        [9_000, remove('Alice')],
+        [10_000, { type: 'overruleGuess', round: 1, nickname: 'Bob', field: 'artist' }],
+      );
+
+      // Bob's title stays second (+1 +1), and his overruled artist is the first right one (+1 +2).
+      expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
+        { nickname: 'Bob', online: true, points: 5 },
+      ]);
+    });
+
+    it('frees the Nickname: joining again with it makes a new Player with no points', () => {
+      const text = joining().tracks[0].title;
+      const scored = after(
+        playing(),
+        [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text }],
+        [10_000, { type: 'endRound' }],
+      );
+
+      const state = after(scored, [11_000, remove('Alice')], [12_000, join('Alice', 'tok-9')]);
+
+      expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
+        { nickname: 'Bob', online: true, points: 0 },
+        { nickname: 'Alice', online: true, points: 0 },
+      ]);
+    });
+
+    it('remembers the removed token until a New Session, so a phone offline then is told later', () => {
+      const removed = decide(joining(), remove('Alice'), 3_000).state;
+
+      expect(wasRemoved(removed, 'tok-1')).toBe(true);
+      expect(wasRemoved(removed, 'tok-2')).toBe(false);
+      const results = after(
+        removed,
+        [4_000, { type: 'startRound' }],
+        [4_400, { type: 'trackPlaying', round: 1 }],
+        [5_000, { type: 'endSession' }],
+        [6_000, { type: 'showResults' }],
+      );
+      expect(wasRemoved(results, 'tok-1')).toBe(true);
+      expect(wasRemoved(decide(results, { type: 'newSession' }, 7_000).state, 'tok-1')).toBe(false);
+    });
+
+    it('ignores a Nickname no Player holds', () => {
+      const state = joining();
+
+      expect(decide(state, remove('Carol'), 3_000)).toEqual({ state, effects: [] });
     });
   });
 });

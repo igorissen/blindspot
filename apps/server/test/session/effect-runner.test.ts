@@ -7,6 +7,7 @@ function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
     broadcast: vi.fn(),
     pushToPlayer: vi.fn(),
     revokePlayerTokens: vi.fn(),
+    revokePlayerToken: vi.fn(),
     listPlaylists: vi.fn(),
     loadPlaylist: vi.fn(),
     playTrack: vi.fn(),
