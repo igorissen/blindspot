@@ -71,7 +71,7 @@ import { WINNER_SOUND } from './winner-sound';
           type="button"
           aria-controls="settings-drawer"
           [attr.aria-expanded]="settingsOpen()"
-          (click)="settingsOpen.set(!settingsOpen())"
+          (click)="settingsOpen.update((open) => !open)"
         >
           Settings
         </button>
@@ -298,7 +298,7 @@ import { WINNER_SOUND } from './winner-sound';
               aria-label="More"
               aria-haspopup="menu"
               [attr.aria-expanded]="menuOpen()"
-              (click)="menuOpen.set(!menuOpen())"
+              (click)="menuOpen.update((open) => !open)"
             >
               ⋯
             </button>
@@ -582,20 +582,18 @@ export default class HostPage {
     const snapshot = this.snapshot();
     return !!snapshot && isAfterRound(snapshot.phase) && snapshot.tracksLeft === 0;
   });
-  /** Whether every joined Player is offline: a later Round may still start, with a warning. */
+  /** Whether every joined Player is offline: the Round may still start, with a warning. */
   protected readonly everyoneOffline = computed(() => {
     const players = this.snapshot()?.players ?? [];
     return players.length > 0 && players.every(({ online }) => !online);
   });
-  /** Why the first Round can't start yet: it needs a Player, and one online. */
-  protected readonly firstRoundBlocked = computed(() => {
-    if (!this.snapshot()?.players.length) return 'Waiting for a Player to join.';
-    if (this.everyoneOffline()) return 'Waiting for a Player to come back online.';
-    return null;
-  });
-  /** Whether a confirm is open: Space then runs nothing, and Esc cancels it. */
+  /** Whether the ⋯ menu or a confirm is open: Space then runs nothing, and Esc closes it. */
   private readonly confirming = computed(
-    () => this.confirmingEnd() || this.confirmingVoid() || this.confirmingRemoval() !== undefined,
+    () =>
+      this.menuOpen() ||
+      this.confirmingEnd() ||
+      this.confirmingVoid() ||
+      this.confirmingRemoval() !== undefined,
   );
   /** The phase's main button: what the Host clicks, or presses Space for, to move the Session on. */
   protected readonly mainAction = computed((): MainAction | null => {
@@ -611,13 +609,15 @@ export default class HostPage {
           run: () => this.session.send({ type: 'startSession' }),
         };
       case 'joining':
-        return {
-          label: 'Start Round',
-          disabled: this.firstRoundBlocked() !== null,
-          hint: this.firstRoundBlocked(),
-          error: this.startRoundError(),
-          run: () => void this.startRound(),
-        };
+        if (snapshot.players.length === 0) {
+          return {
+            label: 'Start Round',
+            disabled: true,
+            hint: 'Waiting for a Player to join.',
+            run: () => undefined,
+          };
+        }
+        return this.startRoundAction();
       case 'round':
         return {
           label: 'End Round early',
@@ -634,15 +634,7 @@ export default class HostPage {
             run: () => void this.showResults(),
           };
         }
-        return {
-          label: 'Start Round',
-          disabled: false,
-          warning: this.everyoneOffline()
-            ? 'Every Player is offline: nobody will guess this Round.'
-            : null,
-          error: this.startRoundError(),
-          run: () => void this.startRound(),
-        };
+        return this.startRoundAction();
       case 'results':
         return {
           label: 'New Session',
@@ -837,7 +829,21 @@ export default class HostPage {
     const action = this.mainAction();
     if (!action || this.confirming() || takesSpace(event.target)) return;
     event.preventDefault();
-    if (!action.disabled && !(event as KeyboardEvent).repeat) action.run();
+    const held = event instanceof KeyboardEvent && event.repeat;
+    if (!action.disabled && !held) action.run();
+  }
+
+  /** *Start Round* once a Player has joined, warning when every Player is offline. */
+  private startRoundAction(): MainAction {
+    return {
+      label: 'Start Round',
+      disabled: false,
+      warning: this.everyoneOffline()
+        ? 'Every Player is offline: nobody will guess this Round.'
+        : null,
+      error: this.startRoundError(),
+      run: () => void this.startRound(),
+    };
   }
 
   /** Esc closes the ⋯ menu and the settings drawer, and cancels a confirm. */

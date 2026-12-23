@@ -118,7 +118,6 @@ describe('the Host Console', () => {
     socket.emit(SNAPSHOT_EVENT, snapshot);
     fixture.detectChanges();
   }
-  const receiveSnapshot = receive;
 
   const page = (): HTMLElement => fixture.nativeElement;
   const text = () => page().textContent ?? '';
@@ -512,6 +511,15 @@ describe('the Host Console', () => {
         expect(socket.sent).not.toContainEqual({ type: 'startSession' });
       });
 
+      it('does nothing on Space while the ⋯ menu is open', () => {
+        receive(PLAYING);
+        click('⋯');
+
+        space();
+
+        expect(socket.sent).not.toContainEqual({ type: 'endRound' });
+      });
+
       it('does nothing on Space while a confirm is open, until Esc cancels it', () => {
         receive(PLAYING);
         click('Void Round');
@@ -536,11 +544,13 @@ describe('the Host Console', () => {
       ];
       const warning = () => page().querySelector('[data-offline-warning]')?.textContent;
 
-      it('can’t start the first Round until a Player is back online', () => {
+      it('warns before the first Round too, and still starts it', () => {
         receive({ ...JOINED, players: OFFLINE });
 
-        expect(button('Start Round').disabled).toBe(true);
-        expect(text()).toContain('Waiting for a Player to come back online');
+        expect(warning()).toContain('Every Player is offline');
+        click('Start Round');
+
+        expect(socket.sent).toContainEqual({ type: 'startRound' });
       });
 
       it('warns before a later Round, and still starts it', () => {
@@ -1230,13 +1240,14 @@ describe('the Host Console', () => {
 
   describe('Round settings', () => {
     const settingsSent = () => socket.sent.filter(({ type }) => type === 'setRoundSettings');
-    const receive = (snapshot: HostSnapshot) => {
-      receiveSnapshot(snapshot);
+    /** Receives `snapshot` with the settings drawer open, where the Round settings are. */
+    const receiveWithSettingsOpen = (snapshot: HostSnapshot) => {
+      receive(snapshot);
       openSettings();
     };
 
     it('shows the settings the Session plays with', () => {
-      receive({
+      receiveWithSettingsOpen({
         ...LISTED,
         settings: { roundLengthSeconds: 45, startPosition: 'fixed', fixedOffsetSeconds: 70 },
       });
@@ -1249,7 +1260,7 @@ describe('the Host Console', () => {
     });
 
     it('offers Round lengths from 10 to 90 s in 5 s steps, and offsets from 0:00 to 2:00 in 5 s steps', () => {
-      receive(LISTED);
+      receiveWithSettingsOpen(LISTED);
 
       const length = input('Round length');
       expect([length.min, length.max, length.step]).toEqual(['10', '90', '5']);
@@ -1258,7 +1269,7 @@ describe('the Host Console', () => {
     });
 
     it('sets the Round length', () => {
-      receive(LISTED);
+      receiveWithSettingsOpen(LISTED);
 
       change('Round length', '60');
 
@@ -1271,7 +1282,7 @@ describe('the Host Console', () => {
     });
 
     it('sets a random start, keeping the fixed offset for later', () => {
-      receive(LISTED);
+      receiveWithSettingsOpen(LISTED);
 
       change('Random');
 
@@ -1284,10 +1295,13 @@ describe('the Host Console', () => {
     });
 
     it('sets the fixed offset, which only a fixed start can edit', () => {
-      receive(LISTED);
+      receiveWithSettingsOpen(LISTED);
       expect(input('Offset').disabled).toBe(true);
 
-      receive({ ...LISTED, settings: { ...LISTED.settings, startPosition: 'fixed' } });
+      receiveWithSettingsOpen({
+        ...LISTED,
+        settings: { ...LISTED.settings, startPosition: 'fixed' },
+      });
       change('Offset', '90');
 
       expect(settingsSent()).toEqual([
@@ -1301,7 +1315,7 @@ describe('the Host Console', () => {
     it.each(['joining', 'round', 'reveal', 'results'] as const)(
       'can change the settings in %s too',
       (phase) => {
-        receive({ ...LOADED, phase });
+        receiveWithSettingsOpen({ ...LOADED, phase });
 
         change('Round length', '20');
 
@@ -1310,12 +1324,15 @@ describe('the Host Console', () => {
     );
 
     it('does not remember a Playlist that failed to load', () => {
-      receive(LISTED);
+      receiveWithSettingsOpen(LISTED);
       click('Neon Nights');
-      receive({ ...LISTED, playlist: { status: 'failed', id: 'neon', error: 'Gone.' } });
+      receiveWithSettingsOpen({
+        ...LISTED,
+        playlist: { status: 'failed', id: 'neon', error: 'Gone.' },
+      });
       open();
 
-      receive(LISTED);
+      receiveWithSettingsOpen(LISTED);
 
       expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
     });

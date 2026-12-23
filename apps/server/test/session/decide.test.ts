@@ -671,16 +671,6 @@ describe('decide', () => {
       expect(refusal).toBe('noPlayers');
     });
 
-    it('refuses the first Round while every Player is offline', () => {
-      const aliceOff = decide(ready(), { type: 'playerDisconnected', token: 'tok-1' }, 2_600).state;
-      const before = decide(aliceOff, { type: 'playerDisconnected', token: 'tok-2' }, 2_700).state;
-      const { state, effects, refusal } = decide(before, { type: 'startRound' }, 3_000);
-
-      expect(state).toBe(before);
-      expect(effects).toEqual([]);
-      expect(refusal).toBe('noPlayersOnline');
-    });
-
     it('starts a later Round while every Player is offline', () => {
       const first = decide(ready(), { type: 'startRound' }, 3_000).state;
       const revealed = decide(first, { type: 'endRound' }, 4_000).state;

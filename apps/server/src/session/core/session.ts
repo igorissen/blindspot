@@ -206,7 +206,7 @@ export type GuessRefusal = 'guessingClosed' | 'notJoined' | 'notInRound' | 'lock
  * Why a command was refused, for the gateway to word into a message: a join, a Guess, a first Round
  * with no Player, or a Round once every track has played or been skipped.
  */
-export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noPlayersOnline' | 'noTracksLeft';
+export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft';
 
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
@@ -376,18 +376,11 @@ export function decide(state: SessionState, command: SessionCommand, now: number
 /**
  * Starts the first Round from Joining, or the next one from a Reveal or a voided Round: its track,
  * the next in the shuffled Playlist, plays from the clamped start position with fresh, unlocked
- * fields. A voided Round doesn't count, so the next one takes its number. The first Round needs a
- * Player online; a later one may start with every Player offline.
+ * fields. A voided Round doesn't count, so the next one takes its number.
  */
 function startRound(state: SessionState): Decision {
   if (!isBetweenRounds(state)) return { state, effects: [] };
   if (state.players.length === 0) return refuse(state, 'noPlayers');
-  if (
-    state.phase === 'joining' &&
-    state.players.every(({ offlineSince }) => offlineSince !== null)
-  ) {
-    return refuse(state, 'noPlayersOnline');
-  }
   if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
   const lastNumber = state.round?.number ?? 0;
   const number = state.phase === 'voided' ? lastNumber : lastNumber + 1;
