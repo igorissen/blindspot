@@ -907,6 +907,21 @@ describe('the Session gateway', () => {
           { ...everyone[1], color: PLAYER_COLORS[1] },
         ]);
       });
+      it('submits a Player’s last draft when time runs out, even once their phone went offline', async () => {
+        const { board, alice } = await bothPlaying();
+        expect(await guess(alice, { type: 'draftGuess', field: 'title', text: 'Secret' })).toEqual({
+          ok: true,
+        });
+        await guess(alice, { type: 'draftGuess', field: 'title', text: 'Secret Song' });
+        alice.socket.disconnect();
+
+        server.clock.advance(30_000);
+
+        expect((await board.snapshotWhere(revealed)).revealedGuesses?.[0].guesses).toEqual({
+          title: { status: 'sent', text: 'Secret Song' },
+          artist: null,
+        });
+      });
     });
 
     it('refuses the first Round while no Player has joined', async () => {
