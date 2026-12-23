@@ -88,13 +88,28 @@ export const NICKNAME_LIMITS = { min: 1, max: 16 } as const;
 export type PlayerToken = string;
 
 /**
- * The Guess normalization (#8): lowercase, no accents, `&`→`and`, no punctuation,
- * collapsed whitespace, no leading "The". Nicknames are compared after it, so
- * "Alice", "ALICE" and " Álice! " all collide.
+ * The lowercase letters that carry an accent-like mark but don't decompose into a letter and an
+ * accent, with the letters each folds to.
+ */
+const FOLDED_LETTERS: Record<string, string> = {
+  ø: 'o',
+  æ: 'ae',
+  ß: 'ss',
+  œ: 'oe',
+  ł: 'l',
+  đ: 'd',
+};
+const FOLDED_LETTER = new RegExp(`[${Object.keys(FOLDED_LETTERS).join('')}]`, 'g');
+
+/**
+ * The Guess normalization (#8): lowercase, no accents, ø, æ, ß, œ, ł and đ folded to o, ae, ss,
+ * oe, l and d, `&`→`and`, no punctuation, collapsed whitespace, no leading "The". Nicknames are
+ * compared after it, so "Alice", "ALICE" and " Álice! " all collide, and so do "Bjørn" and "Bjorn".
  */
 export function normalize(text: string): string {
   return text
     .toLowerCase()
+    .replace(FOLDED_LETTER, (letter) => FOLDED_LETTERS[letter])
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/&/g, 'and')
@@ -121,10 +136,21 @@ export type PlayerGuesses = Record<GuessField, Guess | null>;
 /** What a Player has typed and not sent in each field of a Round: empty when nothing. */
 export type PlayerDrafts = Record<GuessField, string>;
 
+/**
+ * How a Guess is judged at the Reveal (#42): right or wrong against the track, or passed when the
+ * Player passed that field or made no Guess in it.
+ */
+export type Judgement = 'right' | 'wrong' | 'passed';
+
+/** A Player's Judgements in a Round, one per field. */
+export type PlayerJudgements = Record<GuessField, Judgement>;
+
 /** One Player's Guesses in a Round, by Nickname. */
 export interface NamedGuesses {
   nickname: string;
   guesses: PlayerGuesses;
+  /** How each field is judged: `null` until the Reveal, which alone judges them. */
+  judgements: PlayerJudgements | null;
 }
 
 /** One Player's Guesses as the Board reveals them, beside their neon avatar. */

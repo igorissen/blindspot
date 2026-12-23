@@ -11,6 +11,9 @@
 :root {
   --title-color: #ff2e93;
   --artist-color: #1fe5ff;
+  /* A Guess's Judgement at the Reveal: mint when right, red when wrong. */
+  --right-color: #2bffb0;
+  --wrong-color: #ff4040;
 }
 
 [data-field='title'] {

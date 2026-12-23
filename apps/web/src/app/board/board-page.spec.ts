@@ -247,7 +247,7 @@ describe('the Board', () => {
       expect(countdown()).toBeUndefined();
     });
 
-    it('lists every Player’s Guesses at the Reveal, in their neon color, Title in pink and Artist in cyan', () => {
+    it('lists every Player’s Guesses at the Reveal, each marked right, wrong or passed, in their neon color, Title in pink and Artist in cyan', () => {
       emit(SNAPSHOT_EVENT, {
         ...ROUND,
         phase: 'reveal',
@@ -257,11 +257,13 @@ describe('the Board', () => {
             nickname: 'Alice',
             color: '#FF2E93',
             guesses: { title: { status: 'sent', text: 'Midnight' }, artist: { status: 'passed' } },
+            judgements: { title: 'wrong', artist: 'passed' },
           },
           {
             nickname: 'Bob Marley',
             color: '#1FE5FF',
             guesses: { title: null, artist: { status: 'sent', text: 'Luna' } },
+            judgements: { title: 'passed', artist: 'right' },
           },
         ],
       });
@@ -274,8 +276,25 @@ describe('the Board', () => {
           row.querySelector('.guess[data-field="artist"]')?.textContent?.trim(),
         ]),
       ).toEqual([
-        ['Alice', 'Title: Midnight', 'Artist: Passed'],
-        ['Bob Marley', 'Title: —', 'Artist: Luna'],
+        ['Alice', 'Title: Midnight ✗', 'Artist: Passed –'],
+        ['Bob Marley', 'Title: — –', 'Artist: Luna ✓'],
+      ]);
+      expect(
+        rows.map((row) =>
+          [...row.querySelectorAll('[data-judgement]')].map((mark) => [
+            mark.getAttribute('data-judgement'),
+            mark.getAttribute('aria-label'),
+          ]),
+        ),
+      ).toEqual([
+        [
+          ['wrong', 'Wrong'],
+          ['passed', 'Passed'],
+        ],
+        [
+          ['passed', 'Passed'],
+          ['right', 'Right'],
+        ],
       ]);
       expect(
         rows.map((row) =>

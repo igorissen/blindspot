@@ -14,6 +14,7 @@ import {
   type StartPosition,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
+import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
@@ -29,7 +30,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  */
 @Component({
   selector: 'bs-host-page',
-  imports: [NgTemplateOutlet],
+  imports: [JudgementMark, NgTemplateOutlet],
   template: `
     <h1>Host Console</h1>
     @if (session.closedMessage(); as message) {
@@ -230,7 +231,12 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                 <tr>
                   <th scope="row">{{ player.nickname }}</th>
                   @for (field of guessFields; track field) {
-                    <td [attr.data-field]="field">{{ label(player.guesses[field]) }}</td>
+                    <td [attr.data-field]="field">
+                      {{ label(player.guesses[field]) }}
+                      @if (player.judgements; as judged) {
+                        <bs-judgement-mark [judgement]="judged[field]" />
+                      }
+                    </td>
                   }
                 </tr>
               }

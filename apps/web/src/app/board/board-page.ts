@@ -3,6 +3,7 @@ import { Component, computed, effect, signal } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
 import { toDataURL } from 'qrcode';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
+import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
@@ -29,7 +30,7 @@ const ROOMY_PLAYER_COUNT = 6;
  */
 @Component({
   selector: 'bs-board-page',
-  imports: [NgTemplateOutlet, OnBeat, StageBackdrop],
+  imports: [JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
   template: `
     <ng-template #title>
       <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
@@ -161,8 +162,11 @@ const ROOMY_PLAYER_COUNT = 6;
                       [class.no-text]="player.guesses[field]?.status !== 'sent'"
                     >
                       <span class="visually-hidden">{{ fieldNames[field] }}: </span
-                      >{{ label(player.guesses[field]) }}</span
-                    >
+                      >{{ label(player.guesses[field]) }}
+                      @if (player.judgements; as judged) {
+                        <bs-judgement-mark [judgement]="judged[field]" />
+                      }
+                    </span>
                   }
                 </li>
               }
@@ -565,6 +569,11 @@ const ROOMY_PLAYER_COUNT = 6;
 
     .guess {
       color: var(--field-color);
+    }
+
+    /* On the TV a right mark glows. */
+    .judgement[data-judgement='right'] {
+      text-shadow: 0 0 calc(12 * var(--px)) var(--right-color);
     }
 
     /* A passed or empty field: no text to read, so it steps back. */

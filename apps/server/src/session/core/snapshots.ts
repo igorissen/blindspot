@@ -1,12 +1,13 @@
 import {
   GUESS_FIELDS,
-  type BoardNamedGuesses,
   type BoardPlayerSummary,
   type GuessField,
   type HostSnapshot,
   type NamedGuesses,
   type PlayerDrafts,
   type PlayerGuesses,
+  type PlayerJudgements,
+  type Phase,
   type RoundTimer,
   type TrackDetails,
   type Display,
@@ -19,6 +20,7 @@ import {
   type SignIn,
   type SnapshotFor,
 } from '@blindspot/shared';
+import { judge } from './judge.js';
 import type { PickedPlaylist, Player, Round, RoundGuess, SessionState } from './session.js';
 
 /**
@@ -41,7 +43,7 @@ const PROJECTIONS: {
     playlist: state.playlist && hostPlaylist(state.playlist),
     settings: state.settings,
     players: playerSummaries(state.players),
-    round: state.round && hostRound(state.round, state.players),
+    round: state.round && hostRound(state.phase, state.round, state.players),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -51,7 +53,10 @@ const PROJECTIONS: {
     round: state.round && roundTimer(state.round),
     race: race(state),
     reveal: revealed(state),
-    revealedGuesses: revealedGuesses(state, boardGuesses),
+    revealedGuesses: revealedGuesses(state, (round, player) => ({
+      ...judgedGuesses(round, player),
+      color: player.color,
+    })),
   }),
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
@@ -61,7 +66,7 @@ const PROJECTIONS: {
     reveal: revealed(state),
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
     yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
-    revealedGuesses: revealedGuesses(state, namedGuesses),
+    revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(round, player)),
   }),
 };
 
@@ -110,11 +115,13 @@ function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
 }
 
 /** The Round as the Host Console sees it: its countdown and, always, its track and every Guess. */
-function hostRound(round: Round, players: Player[]): HostSnapshot['round'] {
+function hostRound(phase: Phase, round: Round, players: Player[]): HostSnapshot['round'] {
   return {
     ...roundTimer(round),
     track: trackDetails(round),
-    guesses: namedGuesses(round, players),
+    guesses: takingPart(round, players).map((player) =>
+      phase === 'reveal' ? judgedGuesses(round, player) : namedGuesses(round, player),
+    ),
   };
 }
 
@@ -123,21 +130,18 @@ function takingPart(round: Round, players: Player[]): Player[] {
   return players.filter(({ token }) => round.playerTokens.includes(token));
 }
 
-/** The Guesses of every Player taking part in `round`, in join order. */
-function namedGuesses(round: Round, players: Player[]): NamedGuesses[] {
-  return takingPart(round, players).map(({ token, nickname }) => ({
-    nickname,
-    guesses: guessesOf(round, token),
-  }));
+/** A Player's Guesses in `round`, not judged yet: only the Reveal judges them (#42). */
+function namedGuesses(round: Round, { token, nickname }: Player): NamedGuesses {
+  return { nickname, guesses: guessesOf(round, token), judgements: null };
 }
 
-/** The Guesses the Board reveals: each Player's beside their neon color. */
-function boardGuesses(round: Round, players: Player[]): BoardNamedGuesses[] {
-  return takingPart(round, players).map(({ token, nickname, color }) => ({
-    nickname,
-    color,
-    guesses: guessesOf(round, token),
-  }));
+/** A Player's Guesses in `round` as the Reveal shows them, each judged against its track. */
+function judgedGuesses(round: Round, player: Player): NamedGuesses {
+  const named = namedGuesses(round, player);
+  const judgements: PlayerJudgements = byField((field) =>
+    judge(field, named.guesses[field], round.track),
+  );
+  return { ...named, judgements };
 }
 
 /**
@@ -218,9 +222,10 @@ function revealed(state: SessionState): TrackDetails | null {
  */
 function revealedGuesses<T>(
   { phase, round, players }: SessionState,
-  project: (round: Round, players: Player[]) => T[],
+  project: (round: Round, player: Player) => T,
 ): T[] | null {
-  return phase === 'reveal' && round ? project(round, players) : null;
+  if (phase !== 'reveal' || !round) return null;
+  return takingPart(round, players).map((player) => project(round, player));
 }
 
 function trackDetails({ track: { title, artists, coverUrl } }: Round): TrackDetails {

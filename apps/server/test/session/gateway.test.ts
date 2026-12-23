@@ -805,8 +805,9 @@ describe('the Session gateway', () => {
               title: { status: 'sent', text: 'Secret Song' },
               artist: { status: 'passed' },
             },
+            judgements: null,
           },
-          { nickname: 'Bob', guesses: { title: null, artist: null } },
+          { nickname: 'Bob', guesses: { title: null, artist: null }, judgements: null },
         ]);
       });
 
@@ -893,7 +894,7 @@ describe('the Session gateway', () => {
         }
       });
 
-      it('lists every Player’s Guesses on the Board and the phones at the Reveal', async () => {
+      it('lists every Player’s Guesses on the Board and the phones at the Reveal, judged', async () => {
         const { host, board, alice, bob } = await bothPlaying();
         await guess(alice, { type: 'sendGuess', field: 'title', text: 'Secret Song' });
         await guess(bob, { type: 'passGuess', field: 'artist' });
@@ -903,8 +904,13 @@ describe('the Session gateway', () => {
           {
             nickname: 'Alice',
             guesses: { title: { status: 'sent', text: 'Secret Song' }, artist: null },
+            judgements: { title: 'right', artist: 'passed' },
           },
-          { nickname: 'Bob', guesses: { title: null, artist: { status: 'passed' } } },
+          {
+            nickname: 'Bob',
+            guesses: { title: null, artist: { status: 'passed' } },
+            judgements: { title: 'passed', artist: 'passed' },
+          },
         ];
         for (const phone of [alice, bob]) {
           expect((await phone.snapshotWhere(revealed)).revealedGuesses).toEqual(everyone);

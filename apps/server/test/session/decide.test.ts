@@ -480,6 +480,22 @@ describe('decide', () => {
       expect(refusal).toBe('taken');
     });
 
+    it.each([
+      ['BJORN', 'Bjørn'],
+      ['Aelfric', 'Ælfric'],
+      ['Weiss', 'Weiß'],
+      ['Zoe', 'Zœ'],
+      ['Lukasz', 'Łukasz'],
+      ['Dorde', 'Đorđe'],
+    ])(
+      'refuses %j once %j has joined: ø, æ, ß, œ, ł and đ fold like accents',
+      (nickname, joined) => {
+        const before = decide(joining(), join(joined, 'tok-1'), 2_000).state;
+
+        expect(decide(before, join(nickname, 'tok-2'), 3_000).refusal).toBe('taken');
+      },
+    );
+
     it('refuses a Nickname held by an offline Player: reclaiming it is Rejoin, not a new join', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
       const offline = decide(
@@ -1188,8 +1204,8 @@ describe('decide', () => {
             coverUrl: `https://covers.example/${id}.jpg`,
           },
           guesses: [
-            { nickname: 'Alice', guesses: { title: null, artist: null } },
-            { nickname: 'Bob', guesses: { title: null, artist: null } },
+            { nickname: 'Alice', guesses: { title: null, artist: null }, judgements: null },
+            { nickname: 'Bob', guesses: { title: null, artist: null }, judgements: null },
           ],
         });
       });
@@ -1202,7 +1218,7 @@ describe('decide', () => {
           sendGuess('tok-2', 'artist', 'Bob artist'),
         ].reduce((state, command, index) => decide(state, command, 5_000 + index).state, playing());
 
-      it('shows the Host Console each Player’s Guesses as they arrive', () => {
+      it('shows the Host Console each Player’s Guesses as they arrive, judging none before the Reveal', () => {
         expect(snapshotFor(guessed(), 'host', CONTEXT).round?.guesses).toEqual([
           {
             nickname: 'Alice',
@@ -1210,10 +1226,12 @@ describe('decide', () => {
               title: { status: 'sent', text: 'Alice title' },
               artist: { status: 'passed' },
             },
+            judgements: null,
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: { status: 'sent', text: 'Bob artist' } },
+            judgements: null,
           },
         ]);
       });
@@ -1313,6 +1331,30 @@ describe('decide', () => {
         },
       );
 
+      it.each(['host', 'board', 'play'] as const)(
+        'marks each Guess on the %s right, wrong or passed at the Reveal',
+        (display) => {
+          const { id } = playing().tracks[0];
+          const state = [
+            sendGuess('tok-1', 'title', `track ${id}`),
+            passGuess('tok-1', 'artist'),
+            sendGuess('tok-2', 'artist', 'Someone else'),
+            { type: 'endRound' } as const,
+          ].reduce(
+            (state, command, index) => decide(state, command, 5_000 + index).state,
+            playing(),
+          );
+          const snapshot = snapshotFor(state, display, CONTEXT, 'tok-1');
+          const everyone =
+            'revealedGuesses' in snapshot ? snapshot.revealedGuesses : snapshot.round?.guesses;
+
+          expect(everyone?.map(({ nickname, judgements }) => [nickname, judgements])).toEqual([
+            ['Alice', { title: 'right', artist: 'passed' }],
+            ['Bob', { title: 'passed', artist: 'wrong' }],
+          ]);
+        },
+      );
+
       it('gives each revealed row on the Board the Player’s neon color', () => {
         const state = decide(guessed(), { type: 'endRound' }, 10_000).state;
 
@@ -1353,6 +1395,133 @@ describe('decide', () => {
           });
         },
       );
+    });
+  });
+
+  describe('judging Guesses at the Reveal', () => {
+    /** A Session whose one track is `title` by `artists`, with Alice (tok-1) in its first Round, playing. */
+    function playingTrack(title: string, artists: string[]): SessionState {
+      const only: LoadedPlaylist = {
+        id: 'one',
+        name: 'One',
+        items: [
+          {
+            kind: 'track',
+            playable: true,
+            track: { id: 'only', title, artists, durationMs: 200_000, coverUrl: null },
+          },
+        ],
+      };
+      const commands: SessionCommand[] = [
+        { type: 'startSession' },
+        { type: 'joinSession', nickname: 'Alice', token: 'tok-1' },
+        { type: 'startRound' },
+        { type: 'trackPlaying', round: 1 },
+      ];
+      return commands.reduce(
+        (state, command, index) => decide(state, command, 1_000 * (index + 1)).state,
+        loaded(only),
+      );
+    }
+
+    /** How Alice's Guess of `text` for `field` is judged at the Reveal of `title` by `artists`. */
+    function judged(field: GuessField, text: string, title: string, artists = ['Band']) {
+      const sent = decide(
+        playingTrack(title, artists),
+        { type: 'sendGuess', token: 'tok-1', field, text },
+        5_000,
+      ).state;
+      const revealed = decide(sent, { type: 'endRound' }, 6_000).state;
+      return snapshotFor(revealed, 'host', CONTEXT).round?.guesses[0].judgements?.[field];
+    }
+
+    it.each([
+      ['Hey Jude', 'Hey Jude', 'right'],
+      ['Yesterday', 'Hey Jude', 'wrong'],
+      // Case, accents, punctuation, `&` and a leading "The"
+      ['HEY JUDE', 'Hey Jude', 'right'],
+      ['deja vu', 'Déjà Vu', 'right'],
+      ['dont stop me now', "Don't Stop Me Now!", 'right'],
+      ['  hey   jude ', 'Hey Jude', 'right'],
+      ['Love and Theft', 'Love & Theft', 'right'],
+      ['Love & Theft', 'Love and Theft', 'right'],
+      ['Final Countdown', 'The Final Countdown', 'right'],
+      ['The Final Countdown', 'Final Countdown', 'right'],
+      // ø, æ, ß, œ, ł and đ fold to o, ae, ss, oe, l and d, in either case
+      ['Smorrebrod', 'Smørrebrød', 'right'],
+      ['AETHER', 'Æther', 'right'],
+      ['Strasse', 'Straße', 'right'],
+      ['Straße', 'Strasse', 'right'],
+      ['Coeur', 'Cœur', 'right'],
+      ['OEUVRE', 'Œuvre', 'right'],
+      // Brackets and ` - …` suffixes
+      ['Hey Jude', 'Hey Jude (Remastered 2015)', 'right'],
+      ['Hey Jude Remastered 2015', 'Hey Jude (Remastered 2015)', 'right'],
+      ['Hey Jude', 'Hey Jude [Live]', 'right'],
+      ['Hey Jude', 'Hey Jude - Remastered 2009', 'right'],
+      ['Hey Jude', 'Hey Jude - 2015 Remaster (Live)', 'right'],
+      ['Stay', 'Stay (feat. Justin Bieber)', 'right'],
+      ['Stay', 'Stay feat. Justin Bieber', 'right'],
+      ['Stay', 'Stay ft. Justin Bieber', 'right'],
+      ['Remastered 2015', 'Hey Jude (Remastered 2015)', 'wrong'],
+      ['Intro', '(Intro)', 'right'],
+      ['Hey', 'Hey-Ya', 'wrong'],
+      // The Guess's own brackets and ` - …` suffixes are stripped too
+      ['Hey Jude (Live)', 'Hey Jude', 'right'],
+      ['Hey Jude [Demo]', 'Hey Jude', 'right'],
+      ['Hey Jude - Remastered', 'Hey Jude', 'right'],
+      ['Stay feat. Justin Bieber', 'Stay', 'right'],
+      ['Hey Jude (Live)', 'Hey Jude (Remastered 2015)', 'right'],
+      ['(Live)', 'Hey Jude', 'wrong'],
+      ['Yesterday (Hey Jude)', 'Hey Jude', 'wrong'],
+      // Typos: 0 edits up to 3 characters, 1 up to 8, 2 above, counted on the answer
+      ['Ab', 'Abc', 'wrong'],
+      ['Abd', 'Abc', 'wrong'],
+      ['Hellp', 'Hello', 'right'],
+      ['Helo', 'Hello', 'right'],
+      ['Heloo', 'Hello', 'right'],
+      ['Hallo!!', 'Hello', 'right'],
+      ['Halo', 'Hello', 'wrong'],
+      ['dejavu', 'Déjà Vu', 'right'],
+      ['Yesterdai', 'Yesterday', 'right'],
+      ['Yestrdai', 'Yesterday', 'right'],
+      ['Yestrdi', 'Yesterday', 'wrong'],
+      ['Imagne', 'Imagine', 'right'],
+      ['Imagn', 'Imagine', 'wrong'],
+      ['Hey Jdue', 'Hey Jude (Remastered 2015)', 'right'],
+      ['!!!', '(!!!)', 'wrong'],
+    ])('judges the Title %j for the track %j %s', (text, title, expected) => {
+      expect(judged('title', text, title)).toBe(expected);
+    });
+
+    it.each<[string, string[], string]>([
+      ['Daft Punk', ['Daft Punk'], 'right'],
+      ['Justice', ['Daft Punk'], 'wrong'],
+      // Any one credited artist counts
+      ['Pharrell Williams', ['Daft Punk', 'Pharrell Williams'], 'right'],
+      ['Daft Punk', ['Daft Punk', 'Pharrell Williams'], 'right'],
+      ['Nile Rodgers', ['Daft Punk', 'Pharrell Williams'], 'wrong'],
+      // Normalization: case, accents, punctuation, `&` and a leading "The"
+      ['beyonce', ['Beyoncé'], 'right'],
+      ['Beatles', ['The Beatles'], 'right'],
+      ['Simon and Garfunkel', ['Simon & Garfunkel'], 'right'],
+      ['ACDC', ['AC/DC'], 'right'],
+      ['MO', ['MØ'], 'right'],
+      ['Sigur Ros', ['Sigur Rós'], 'right'],
+      ['Royksopp', ['Röyksopp'], 'right'],
+      ['Mo', ['Mæ'], 'wrong'],
+      ['Lodz', ['Łódź'], 'right'],
+      ['Dje', ['Đje'], 'right'],
+      // Typos, by the length of the credited artist
+      ['Daft Pnuk', ['Daft Punk'], 'right'],
+      ['Draft Punks', ['Daft Punk'], 'right'],
+      ['Adel', ['Adele'], 'right'],
+      ['Mus', ['Muse'], 'right'],
+      ['Mu', ['Muse'], 'wrong'],
+      ['ABA', ['ABBA'], 'right'],
+      ['Sai', ['Sia'], 'wrong'],
+    ])('judges the Artist %j for a track by %j %s', (text, artists, expected) => {
+      expect(judged('artist', text, 'Any title', artists)).toBe(expected);
     });
   });
 });

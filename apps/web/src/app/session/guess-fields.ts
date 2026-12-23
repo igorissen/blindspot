@@ -1,4 +1,4 @@
-import { GUESS_FIELDS, type Guess, type GuessField } from '@blindspot/shared';
+import { GUESS_FIELDS, type Guess, type GuessField, type Judgement } from '@blindspot/shared';
 
 /** Each Guess field by the name a Player reads. */
 export const GUESS_FIELD_NAMES: Record<GuessField, string> = { title: 'Title', artist: 'Artist' };
@@ -13,3 +13,10 @@ export function guessLabel(guess: Guess | null): string {
 export function perField<T>(value: T): Record<GuessField, T> {
   return Object.fromEntries(GUESS_FIELDS.map((field) => [field, value])) as Record<GuessField, T>;
 }
+
+/** The mark each display shows beside a Guess at the Reveal, and the name a screen reader reads for it. */
+export const JUDGEMENT_MARKS: Record<Judgement, { symbol: string; name: string }> = {
+  right: { symbol: '✓', name: 'Right' },
+  wrong: { symbol: '✗', name: 'Wrong' },
+  passed: { symbol: '–', name: 'Passed' },
+};

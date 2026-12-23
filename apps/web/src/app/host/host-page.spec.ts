@@ -483,8 +483,9 @@ describe('the Host Console', () => {
                 title: { status: 'sent', text: 'Midnight' },
                 artist: { status: 'passed' },
               },
+              judgements: null,
             },
-            { nickname: 'Bob', guesses: { title: null, artist: null } },
+            { nickname: 'Bob', guesses: { title: null, artist: null }, judgements: null },
           ],
         },
       };
@@ -493,22 +494,39 @@ describe('the Host Console', () => {
           [...row.querySelectorAll('th, td')].map((cell) => cell.textContent?.trim()),
         );
 
-      it('shows each Player’s Guess text as it arrives', () => {
+      it('shows each Player’s Guess text as it arrives, judging none before the Reveal', () => {
         receive(GUESSED);
 
         expect(rows()).toEqual([
           ['Alice', 'Midnight', 'Passed'],
           ['Bob', '—', '—'],
         ]);
+        expect(page().querySelector('[data-judgement]')).toBeNull();
       });
 
-      it('still shows every Guess at the Reveal', () => {
-        receive({ ...GUESSED, phase: 'reveal' });
+      it('still shows every Guess at the Reveal, each marked right, wrong or passed', () => {
+        const [alice, bob] = GUESSED.round!.guesses;
+        receive({
+          ...GUESSED,
+          phase: 'reveal',
+          round: {
+            ...GUESSED.round!,
+            guesses: [
+              { ...alice, judgements: { title: 'right', artist: 'passed' } },
+              { ...bob, judgements: { title: 'passed', artist: 'passed' } },
+            ],
+          },
+        });
 
         expect(rows()).toEqual([
-          ['Alice', 'Midnight', 'Passed'],
-          ['Bob', '—', '—'],
+          ['Alice', 'Midnight ✓', 'Passed –'],
+          ['Bob', '— –', '— –'],
         ]);
+        expect(
+          [...page().querySelectorAll('[data-guesses] [data-judgement]')].map((mark) =>
+            mark.getAttribute('aria-label'),
+          ),
+        ).toEqual(['Right', 'Passed', 'Passed', 'Passed']);
       });
     });
 

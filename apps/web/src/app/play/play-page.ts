@@ -9,6 +9,7 @@ import {
   type PlayerGuesses,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
+import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
@@ -26,6 +27,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
+  imports: [JudgementMark],
   template: `
     <h1>Player Controller</h1>
     <p data-phase>{{ phase() }}</p>
@@ -117,6 +119,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 @for (field of guessFields; track field) {
                   <span [attr.data-field]="field">
                     {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
+                    @if (player.judgements; as judged) {
+                      <bs-judgement-mark [judgement]="judged[field]" />
+                    }
                   </span>
                 }
               </li>
@@ -133,7 +138,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       padding-left: 8px;
     }
 
-    [data-revealed-guesses] span {
+    [data-revealed-guesses] [data-field] {
       border-bottom: 2px solid var(--field-color);
     }
   `,
