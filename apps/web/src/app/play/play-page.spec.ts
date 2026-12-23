@@ -457,4 +457,35 @@ describe('the Player Controller', () => {
       expect(countdown()).toBeUndefined();
     });
   });
+
+  describe('the Results', () => {
+    const RESULTS: PlayerSnapshot = {
+      ...JOINING,
+      phase: 'results',
+      you: { nickname: 'Alice', token: 'tok-1' },
+      yourStanding: { points: 7, rank: 2 },
+    };
+    const finalRank = () =>
+      page().querySelector('[data-final-rank]')?.textContent?.replace(/\s+/g, ' ').trim();
+
+    it('shows the Player their final rank and points', () => {
+      receive(RESULTS);
+
+      expect(finalRank()).toBe('Final rank 2 · 7 points');
+      expect(page().querySelector('[data-your-score]')).toBeNull();
+    });
+
+    it('cheers a Player who finished first', () => {
+      receive({ ...RESULTS, yourStanding: { points: 9, rank: 1 } });
+
+      expect(finalRank()).toBe('You won! Final rank 1 · 9 points');
+    });
+
+    it('tells a Controller with no Player that the Session has ended, with nothing to join', () => {
+      receive({ ...RESULTS, you: null, yourStanding: null });
+
+      expect(text()).toContain('This Session has ended.');
+      expect(page().querySelector('input[name="nickname"]')).toBeNull();
+    });
+  });
 });

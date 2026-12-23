@@ -359,4 +359,69 @@ describe('the Board', () => {
       ).toEqual(['#FF2E93', '#1FE5FF']);
     });
   });
+
+  describe('the Results', () => {
+    const color = (index: number) => PLAYER_COLORS[index];
+    /** Five Players: Bob and Alice share first place, so no one is second; Dave is fifth. */
+    const RESULTS: BoardSnapshot = {
+      ...SETUP,
+      phase: 'results',
+      standings: [
+        { nickname: 'Bob', color: color(1), points: 9, rank: 1, isNew: false },
+        { nickname: 'Alice', color: color(0), points: 9, rank: 1, isNew: false },
+        { nickname: 'Carol', color: color(2), points: 4, rank: 3, isNew: false },
+        { nickname: 'Erin', color: color(4), points: 1, rank: 4, isNew: false },
+        { nickname: 'Dave', color: color(3), points: 0, rank: 5, isNew: true },
+      ],
+    };
+    const words = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ').trim();
+
+    it('shows a podium of the first three positions, Players sharing a position on the same step', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(page().querySelector('h2')?.textContent).toContain('Final results');
+      const steps = [...page().querySelectorAll('[data-podium] [data-place]')];
+      expect(
+        steps.map((step) => [
+          step.getAttribute('data-place'),
+          [...step.querySelectorAll('.nickname')].map((name) => name.textContent?.trim()),
+          step.querySelector('.total')?.textContent?.trim(),
+        ]),
+      ).toEqual([
+        ['1', ['Bob', 'Alice'], '9'],
+        ['3', ['Carol'], '4'],
+      ]);
+    });
+
+    it('lists everyone below the podium with their rank and points', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(
+        [...page().querySelectorAll('[data-rest] li')].map((line) =>
+          ['.rank', '.nickname', '.total'].map((part) => words(line.querySelector(part))),
+        ),
+      ).toEqual([
+        ['4', 'Erin', '1'],
+        ['5', 'Dave', '0'],
+      ]);
+    });
+
+    it('stands each Player on the podium in their neon color', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(
+        [...page().querySelectorAll('[data-podium] [data-player-avatar]')].map((avatar) =>
+          (avatar as HTMLElement).style.getPropertyValue('--avatar-color'),
+        ),
+      ).toEqual([color(1), color(0), color(2)]);
+    });
+
+    it('shows no track, Guesses nor QR code at the Results', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(page().querySelector('[data-reveal]')).toBeNull();
+      expect(page().querySelector('[data-revealed-guesses]')).toBeNull();
+      expect(page().querySelector('[data-join-qr]')).toBeNull();
+    });
+  });
 });

@@ -5,6 +5,21 @@ import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-sess
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { HOST_AUDIO, type HostAudio } from './host-audio';
 import HostPage from './host-page';
+import { WINNER_SOUND, type WinnerSound } from './winner-sound';
+
+/** A winner sound a spec listens to: it counts unlocks and plays. */
+class RecordingWinnerSound implements WinnerSound {
+  unlocks = 0;
+  plays = 0;
+
+  unlock(): void {
+    this.unlocks++;
+  }
+
+  play(): void {
+    this.plays++;
+  }
+}
 
 /** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
 class RecordingHostAudio implements HostAudio {
@@ -49,6 +64,7 @@ const LISTED: HostSnapshot = {
   round: null,
   tracksLeft: 0,
   upNext: null,
+  standings: null,
 };
 
 const LOADED: HostSnapshot = {
@@ -60,16 +76,19 @@ describe('the Host Console', () => {
   let fixture: ComponentFixture<HostPage>;
   let socket: FakeSessionSocket;
   let audio: RecordingHostAudio;
+  let winnerSound: RecordingWinnerSound;
 
   /** Opens the Host Console, as a fresh page load would. */
   function open() {
     const sockets = fakeSessionSockets();
     audio = new RecordingHostAudio();
+    winnerSound = new RecordingWinnerSound();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
         { provide: HOST_AUDIO, useValue: audio },
+        { provide: WINNER_SOUND, useValue: winnerSound },
       ],
     });
     fixture = TestBed.createComponent(HostPage);
@@ -637,11 +656,131 @@ describe('the Host Console', () => {
       });
     });
 
-    it('can’t start another Round once every track has played', () => {
-      receive({ ...PLAYING, phase: 'reveal', tracksLeft: 0 });
+    describe('ending the Session', () => {
+      /** The last Reveal: no Round is left to play. */
+      const LAST_REVEAL: HostSnapshot = { ...PLAYING, phase: 'reveal', tracksLeft: 0 };
 
-      expect(button('Start Round').disabled).toBe(true);
-      expect(text()).toContain('Every track of the Playlist has played or been skipped.');
+      it('offers Final results instead of Start Round once no Round is left to play', () => {
+        receive(LAST_REVEAL);
+
+        expect(() => button('Start Round')).toThrow();
+        expect(button('Final results').disabled).toBe(false);
+      });
+
+      it('shows the Results on the Host’s click, and plays the winner sound once', async () => {
+        receive(LAST_REVEAL);
+
+        click('Final results');
+        expect(winnerSound.unlocks).toBe(1);
+        expect(socket.sent).toEqual(expect.arrayContaining([{ type: 'showResults' }]));
+        await flush();
+
+        expect(winnerSound.plays).toBe(1);
+      });
+
+      it('plays no winner sound when the server refuses Final results, and says why', async () => {
+        receive(LAST_REVEAL);
+        socket.nextAck({ ok: false, error: 'Not now.' });
+
+        click('Final results');
+        await flush();
+
+        expect(winnerSound.plays).toBe(0);
+        expect(page().querySelector('[role="alert"]')?.textContent).toContain('Not now.');
+      });
+
+      it('offers no Final results at a Reveal with tracks left to play', () => {
+        receive({ ...PLAYING, phase: 'reveal' });
+
+        expect(() => button('Final results')).toThrow();
+      });
+
+      it.each<[string, HostSnapshot]>([
+        ['while a Round plays', PLAYING],
+        ['at a Reveal', { ...PLAYING, phase: 'reveal' }],
+      ])('ends the Session from the ⋯ menu %s, once the Host confirms', (_, snapshot) => {
+        receive(snapshot);
+
+        click('⋯');
+        expect(() => button('Back to Setup')).toThrow();
+        click('End Session');
+        expect(page().querySelector('[role="alertdialog"]')?.textContent).toContain(
+          'reveals the current Round first',
+        );
+        expect(socket.sent).not.toContainEqual({ type: 'endSession' });
+
+        click('Yes, end it');
+
+        expect(socket.sent).toContainEqual({ type: 'endSession' });
+        expect(page().querySelector('[role="alertdialog"]')).toBeNull();
+      });
+
+      it.each<[string, () => void]>([
+        ['Cancel', () => click('Cancel')],
+        [
+          'Esc',
+          () => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+          },
+        ],
+      ])('keeps the Session going when the Host cancels with %s', (_, cancel) => {
+        receive(PLAYING);
+        click('⋯');
+        click('End Session');
+
+        cancel();
+
+        expect(page().querySelector('[role="alertdialog"]')).toBeNull();
+        expect(socket.sent).not.toContainEqual({ type: 'endSession' });
+      });
+
+      it('offers no End Session before the first Round, nor once no Round is left', () => {
+        receive(JOINED);
+        click('⋯');
+        expect(() => button('End Session')).toThrow();
+
+        receive(LAST_REVEAL);
+        expect(() => button('⋯')).toThrow();
+      });
+
+      describe('at the Results', () => {
+        const RESULTS: HostSnapshot = {
+          ...LAST_REVEAL,
+          phase: 'results',
+          standings: [
+            { nickname: 'Bob', points: 7, rank: 1 },
+            { nickname: 'Alice', points: 7, rank: 2 },
+            { nickname: 'Carol', points: 2, rank: 3 },
+          ],
+        };
+
+        it('shows the final Standings', () => {
+          receive(RESULTS);
+
+          expect(
+            [...page().querySelectorAll('[data-standings] li')].map((line) =>
+              line.textContent?.replace(/\s+/g, ' ').trim(),
+            ),
+          ).toEqual(['1 Bob 7 points', '2 Alice 7 points', '3 Carol 2 points']);
+          expect(() => button('Start Round')).toThrow();
+          expect(() => button('Final results')).toThrow();
+        });
+
+        it('starts a New Session on the Host’s click', () => {
+          receive(RESULTS);
+
+          click('New Session');
+
+          expect(socket.sent).toContainEqual({ type: 'newSession' });
+        });
+
+        it('plays no winner sound itself: only the Final results click does', () => {
+          receive(RESULTS);
+
+          expect(winnerSound.plays).toBe(0);
+        });
+      });
     });
   });
 

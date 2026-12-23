@@ -91,6 +91,7 @@ describe('the Session gateway', () => {
         round: null,
         tracksLeft: 0,
         upNext: null,
+        standings: null,
       },
     ]);
   });
@@ -345,6 +346,7 @@ describe('the Session gateway', () => {
         tracksLeft: 2,
         // The server shuffles with a random seed, so either playable track may be up next.
         upNext: expect.objectContaining({ id: expect.stringMatching(/^p[14]$/) }),
+        standings: null,
       },
       {
         phase: 'joining',
@@ -986,6 +988,70 @@ describe('the Session gateway', () => {
 
         await board.snapshotWhere(revealed);
         expect(server.music.pauses).toBe(1);
+      });
+    });
+
+    describe('New Session', () => {
+      /** The Results of a Session of one Round, which Alice played. */
+      async function results() {
+        const displays = await playing();
+        await send(displays.host, { type: 'endRound' });
+        expect(await send(displays.host, { type: 'showResults' })).toEqual({ ok: true });
+        await displays.player.snapshotWhere((snapshot) => snapshot.phase === 'results');
+        return displays;
+      }
+
+      it('keeps the Playlist and settings, and refuses the old playerTokens', async () => {
+        const { host, player } = await results();
+        const token = player.snapshots.find(({ you }) => you)!.you!.token;
+
+        const next = [host.nextSnapshot(), player.nextSnapshot()] as const;
+
+        expect(await send(host, { type: 'newSession' })).toEqual({ ok: true });
+
+        const setup = await next[0];
+        expect(setup).toMatchObject({
+          playlist: { status: 'loaded', id: 'solo' },
+          settings: { roundLengthSeconds: 30, startPosition: 'fixed', fixedOffsetSeconds: 45 },
+          players: [],
+          round: null,
+        });
+        expect(setup.phase).toBe('setup');
+        expect((await next[1]).you).toBeNull();
+        const reconnected = await server.connect('play', token);
+        expect(reconnected.snapshots[0].you).toBeNull();
+        await send(host, { type: 'startSession' });
+        expect(
+          await player.socket.emitWithAck(COMMAND_EVENT, {
+            type: 'sendGuess',
+            field: 'title',
+            text: 'x',
+          }),
+        ).toEqual({ ok: false, error: 'Join the Session before you guess.' });
+      });
+
+      it('lets a Controller of the old Session join the new one', async () => {
+        const { host, player } = await results();
+        await send(host, { type: 'newSession' });
+        await send(host, { type: 'startSession' });
+
+        expect(
+          await player.socket.emitWithAck(COMMAND_EVENT, {
+            type: 'joinSession',
+            nickname: 'Alice',
+          }),
+        ).toEqual({ ok: true });
+        const rejoined = await host.snapshotWhere((snapshot) => snapshot.players.length === 1);
+        expect(rejoined.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
+      });
+
+      it('refuses a join at the Results: the Session has ended', async () => {
+        await results();
+        const late = await server.connect('play');
+
+        expect(
+          await late.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Bob' }),
+        ).toEqual({ ok: false, error: 'This Session has ended.' });
       });
     });
 

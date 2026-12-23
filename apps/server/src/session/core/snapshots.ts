@@ -20,7 +20,7 @@ import {
   type SnapshotFor,
   type Standing,
 } from '@blindspot/shared';
-import { sessionPoints, standings } from './score.js';
+import { finalStandings, type PlayerStanding, sessionPoints, standings } from './score.js';
 import {
   type PickedPlaylist,
   type Player,
@@ -55,6 +55,12 @@ const PROJECTIONS: {
     round: state.round && hostRound(state, state.round),
     tracksLeft: tracksLeft(state),
     upNext: upNext(state),
+    standings:
+      state.phase === 'results'
+        ? finalStandings(state.players, state.roundScores).map(
+            ({ player: { nickname }, points, rank }) => ({ nickname, points, rank }),
+          )
+        : null,
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -127,13 +133,13 @@ function playerSummaries({ players, roundScores }: SessionState): PlayerSummary[
   }));
 }
 
-/** The Standings, which the Board and Player Controllers show only at the Reveal; `null` before it. */
-function revealedStandings({
-  phase,
-  players,
-  roundScores,
-}: SessionState): (Standing & { player: Player })[] | null {
-  return phase === 'reveal' ? standings(players, roundScores) : null;
+/**
+ * The Standings, which the Board and Player Controllers show only at the Reveal and, final, at the
+ * Results; `null` in every other phase.
+ */
+function revealedStandings({ phase, players, roundScores }: SessionState): PlayerStanding[] | null {
+  if (phase === 'reveal') return standings(players, roundScores);
+  return phase === 'results' ? finalStandings(players, roundScores) : null;
 }
 
 /** The Player's own points and rank at the Reveal, or `null` before it or for an unknown token. */
@@ -183,11 +189,12 @@ function namedGuesses(round: Round, { token, nickname }: Player): NamedGuesses {
  * before the Reveal, which alone judges and scores them.
  */
 function judgedGuesses({ roundScores }: SessionState, round: Round, player: Player): NamedGuesses {
-  const scores = roundScores.find((entry) => entry.round === round.number);
+  const score = roundScores.find((entry) => entry.round === round.number)?.byPlayer[player.token];
   return {
     ...namedGuesses(round, player),
     judgements: round.judgements?.[player.token] ?? null,
-    score: scores?.byPlayer[player.token] ?? null,
+    // What breaks ties in the Results stays on the server.
+    score: score ? { points: score.points, grade: score.grade } : null,
   };
 }
 
