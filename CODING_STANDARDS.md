@@ -11,7 +11,7 @@ The judgement calls a reviewer checks a diff against. Anything a tool can check 
 ## What each display may know (ADR 0001, ADR 0003)
 
 - The Board and the Player Controllers receive nothing that identifies the current track before its Reveal: no title, artist, cover, album, Spotify id or URI, not even in a field the UI ignores.
-- Each Player's snapshot carries only their own Guess text.
+- Before the Reveal, each Player's snapshot carries only their own Guess text, and the Board's carries none.
 - Only the Host Console shows track details before the Reveal.
 
 ## The Session core (ADR 0003)
