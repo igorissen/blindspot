@@ -95,7 +95,7 @@ const ROOMY_PLAYER_COUNT = 6;
           } @else {
             <p class="hint">Get ready…</p>
           }
-          <ul data-race class="race" aria-label="Submissions">
+          <ul data-race class="race" aria-label="Race">
             @for (card of raceCards(); track card.nickname) {
               <li class="race-card">
                 <span class="racer">

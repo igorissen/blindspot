@@ -54,6 +54,10 @@ _Avoid_: Turn, question, song
 What a **Player** submits for one field of a **Round**, either the track's title or its artist. It is locked once submitted, and a Player may pass instead. It is judged only at the **Reveal**.
 _Avoid_: Answer, response, attempt
 
+**Race**:
+What the **Board** shows of the **Guesses** while a **Round** plays: for each **Player**, which fields they have submitted or passed and how long after the Round opened, never what they guessed.
+_Avoid_: Submissions, progress, leaderboard
+
 **Reveal**:
 The end of a **Round**, when the track and every **Player**'s **Guesses** are shown and scored.
 _Avoid_: Result, solution
