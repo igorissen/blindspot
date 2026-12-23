@@ -8,6 +8,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
+import { words } from '../session/words';
 import BoardPage from './board-page';
 
 /** A Board snapshot in Setup, before Players can join. */
@@ -208,7 +209,7 @@ describe('the Board', () => {
             mark.getAttribute('data-field'),
             mark.getAttribute('data-mark'),
             mark.getAttribute('aria-label'),
-            mark.textContent?.replace(/\s+/g, ' ').trim(),
+            words(mark),
           ]),
         ]),
       ).toEqual([
@@ -362,7 +363,7 @@ describe('the Board', () => {
 
   describe('the Results', () => {
     const color = (index: number) => PLAYER_COLORS[index];
-    /** Five Players: Bob and Alice share first place, so no one is second; Dave is fifth. */
+    /** Five Players: Bob and Alice share rank 1, so no one is 2nd; Dave is fifth. */
     const RESULTS: BoardSnapshot = {
       ...SETUP,
       phase: 'results',
@@ -374,16 +375,15 @@ describe('the Board', () => {
         { nickname: 'Dave', color: color(3), points: 0, rank: 5, isNew: true },
       ],
     };
-    const words = (element: Element | null) => element?.textContent?.replace(/\s+/g, ' ').trim();
 
-    it('shows a podium of the first three positions, Players sharing a position on the same step', () => {
+    it('shows a podium of the first three ranks, Players sharing a rank on the same step', () => {
       emit(SNAPSHOT_EVENT, RESULTS);
 
       expect(page().querySelector('h2')?.textContent).toContain('Final results');
-      const steps = [...page().querySelectorAll('[data-podium] [data-place]')];
+      const steps = [...page().querySelectorAll('[data-podium] [data-rank]')];
       expect(
         steps.map((step) => [
-          step.getAttribute('data-place'),
+          step.getAttribute('data-rank'),
           [...step.querySelectorAll('.nickname')].map((name) => name.textContent?.trim()),
           step.querySelector('.total')?.textContent?.trim(),
         ]),

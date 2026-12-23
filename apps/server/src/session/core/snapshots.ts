@@ -3,6 +3,7 @@ import {
   type BoardPlayerSummary,
   type GuessField,
   type HostSnapshot,
+  type HostStanding,
   type NamedGuesses,
   type PlayerDrafts,
   type PlayerGuesses,
@@ -55,12 +56,7 @@ const PROJECTIONS: {
     round: state.round && hostRound(state, state.round),
     tracksLeft: tracksLeft(state),
     upNext: upNext(state),
-    standings:
-      resultsStandings(state)?.map(({ player: { nickname }, points, rank }) => ({
-        nickname,
-        points,
-        rank,
-      })) ?? null,
+    standings: resultsStandings(state)?.map(toStanding) ?? null,
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -75,12 +71,10 @@ const PROJECTIONS: {
       color: player.color,
     })),
     standings:
-      revealedStandings(state)?.map(({ player: { token, nickname, color }, points, rank }) => ({
-        nickname,
-        color,
-        points,
-        rank,
-        isNew: !tookPart(state, token),
+      revealedStandings(state)?.map((standing) => ({
+        ...toStanding(standing),
+        color: standing.player.color,
+        isNew: !tookPart(state, standing.player.token),
       })) ?? null,
   }),
   play: (state, { now }, playerToken) => ({
@@ -140,6 +134,11 @@ function playerSummaries({ players, roundScores }: SessionState): PlayerSummary[
 function revealedStandings(state: SessionState): PlayerStanding[] | null {
   if (state.phase === 'reveal') return standings(state.players, state.roundScores);
   return resultsStandings(state);
+}
+
+/** A Standing as a display sees it: the Player's Nickname, never their token. */
+function toStanding({ player, points, rank }: PlayerStanding): HostStanding {
+  return { nickname: player.nickname, points, rank };
 }
 
 /** The final Standings, which every display shows at the Results; `null` before them. */

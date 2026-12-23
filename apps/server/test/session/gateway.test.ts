@@ -8,6 +8,7 @@ import {
   type HostSnapshot,
   PLAYER_COLORS,
   type RoundSettings,
+  type SignIn,
 } from '@blindspot/shared';
 import { networkInterfaces } from 'node:os';
 import { io, type Socket } from 'socket.io-client';
@@ -684,9 +685,9 @@ describe('the Session gateway', () => {
       ]);
 
     /** A Session in Joining with Alice in, from a Host Console, a Board and Alice's Controller. */
-    async function joined() {
+    async function joined(music = solo()) {
       await server.close();
-      server = await startTestServer({ music: solo() });
+      server = await startTestServer({ music });
       const host = await server.connect('host');
       await send(host, { type: 'pickPlaylist', playlistId: 'solo' });
       await host.snapshotWhere(loadedParty);
@@ -724,8 +725,8 @@ describe('the Session gateway', () => {
     });
 
     /** Starts the first Round and reports its track playing. */
-    async function playing() {
-      const displays = await joined();
+    async function playing(music?: FakeMusicSource) {
+      const displays = await joined(music);
       await send(displays.host, { type: 'startRound' });
       await send(displays.host, { type: 'trackPlaying', round: 1 });
       return displays;
@@ -993,16 +994,17 @@ describe('the Session gateway', () => {
 
     describe('New Session', () => {
       /** The Results of a Session of one Round, which Alice played. */
-      async function results() {
-        const displays = await playing();
+      async function results(music?: FakeMusicSource) {
+        const displays = await playing(music);
         await send(displays.host, { type: 'endRound' });
         expect(await send(displays.host, { type: 'showResults' })).toEqual({ ok: true });
         await displays.player.snapshotWhere((snapshot) => snapshot.phase === 'results');
         return displays;
       }
 
-      it('keeps the Playlist and settings, and refuses the old playerTokens', async () => {
-        const { host, player } = await results();
+      it('keeps the Spotify sign-in, the Playlist and settings, and refuses the old playerTokens', async () => {
+        const signedIn = Object.assign(solo(), { signIn: (): SignIn => ({ status: 'signedIn' }) });
+        const { host, player } = await results(signedIn);
         const token = player.snapshots.find(({ you }) => you)!.you!.token;
 
         const next = [host.nextSnapshot(), player.nextSnapshot()] as const;
@@ -1011,6 +1013,7 @@ describe('the Session gateway', () => {
 
         const setup = await next[0];
         expect(setup).toMatchObject({
+          signIn: { status: 'signedIn' },
           playlist: { status: 'loaded', id: 'solo' },
           settings: { roundLengthSeconds: 30, startPosition: 'fixed', fixedOffsetSeconds: 45 },
           players: [],

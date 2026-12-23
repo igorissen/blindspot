@@ -1,0 +1,57 @@
+/* The Board's styles that its page and its Results share. */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A neon title: slanted, with a cyan and a pink shadow. Each title sets its own size. */
+.title {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 900;
+  transform: skewX(-9deg);
+  text-shadow:
+    calc(6 * var(--px)) calc(6 * var(--px)) 0 var(--cyan),
+    calc(-5 * var(--px)) calc(-4 * var(--px)) 0 var(--pink);
+}
+
+/* A Player's neon avatar, its initial inside: --avatar-size and --avatar-color set it. */
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--avatar-size);
+  height: var(--avatar-size);
+  border-radius: 50%;
+  background: var(--avatar-color);
+  box-shadow: 0 0 calc(40 * var(--px)) var(--avatar-color);
+  color: var(--stage);
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: calc(var(--avatar-size) * 0.43);
+}
+
+.nickname {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--nickname-size);
+  font-weight: 800;
+}
+
+/* An avatar bobbing on the 120 BPM beat. */
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(calc(-10 * var(--px)));
+  }
+}

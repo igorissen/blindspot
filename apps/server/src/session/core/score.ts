@@ -24,7 +24,7 @@ export function scoreRound(
   judgements: Record<PlayerToken, PlayerJudgements>,
 ): Record<PlayerToken, PlayerRoundScore> {
   const points = new Map(round.playerTokens.map((token) => [token, 0]));
-  const rightGuessMs = new Map(round.playerTokens.map((token) => [token, 0]));
+  const rightGuessTotalMs = new Map(round.playerTokens.map((token) => [token, 0]));
   // A Guess is accepted only once the timer runs, so a right one means the Round has opened.
   const openedAt = (round.endsAt ?? 0) - round.lengthMs;
   for (const field of GUESS_FIELDS) {
@@ -35,7 +35,7 @@ export function scoreRound(
     const sent = right.filter(({ autoSubmitted }) => !autoSubmitted);
     for (const { token, receivedAt, autoSubmitted } of right) {
       add(points, token, 1);
-      add(rightGuessMs, token, autoSubmitted ? round.lengthMs : receivedAt - openedAt);
+      add(rightGuessTotalMs, token, autoSubmitted ? round.lengthMs : receivedAt - openedAt);
     }
     sent.slice(0, SPEED_BONUSES.length).forEach(({ token }, rank) => {
       add(points, token, SPEED_BONUSES[rank]);
@@ -44,7 +44,11 @@ export function scoreRound(
   return Object.fromEntries(
     [...points].map(([token, total]) => [
       token,
-      { points: total, grade: gradeFor(total), rightGuessMs: rightGuessMs.get(token) ?? 0 },
+      {
+        points: total,
+        grade: gradeFor(total),
+        rightGuessTotalMs: rightGuessTotalMs.get(token) ?? 0,
+      },
     ]),
   );
 }
@@ -63,15 +67,26 @@ function gradeFor(points: number): Grade {
 
 /** Every point the Player behind `token` has scored in the Session: the sum of each revealed Round's. */
 export function sessionPoints(roundScores: RoundScores[], token: PlayerToken): number {
-  return roundScores.reduce((sum, { byPlayer }) => sum + (byPlayer[token]?.points ?? 0), 0);
+  return sessionTotal(roundScores, token, 'points');
+}
+
+/** What the Player behind `token` adds up to in `field` over every revealed Round. */
+function sessionTotal(
+  roundScores: RoundScores[],
+  token: PlayerToken,
+  field: 'points' | 'rightGuessTotalMs',
+): number {
+  return roundScores.reduce((sum, { byPlayer }) => sum + (byPlayer[token]?.[field] ?? 0), 0);
 }
 
 /** A Player's Standing, with the Player it belongs to. */
 export type PlayerStanding = Standing & { player: Player };
 
-/** How long the Player behind `token` took over their right Guesses in every revealed Round. */
-export function sessionRightGuessMs(roundScores: RoundScores[], token: PlayerToken): number {
-  return roundScores.reduce((sum, { byPlayer }) => sum + (byPlayer[token]?.rightGuessMs ?? 0), 0);
+/** What ranks a Player in the Standings: their points and, at the Results, the tie-break time. */
+interface SessionTotals {
+  player: Player;
+  points: number;
+  rightGuessTotalMs: number;
 }
 
 /**
@@ -79,37 +94,44 @@ export function sessionRightGuessMs(roundScores: RoundScores[], token: PlayerTok
  * join order between equals, who share a rank; the next rank skips past them (1, 1, 3).
  */
 export function standings(players: Player[], roundScores: RoundScores[]): PlayerStanding[] {
-  return rankBy(
-    players.map((player) => ({ player, points: sessionPoints(roundScores, player.token) })),
-    (a, b) => b.points - a.points,
-  );
+  return rankBy(sessionTotals(players, roundScores), byPoints);
 }
 
 /**
  * The final Standings at the Results (#47): as at a Reveal, but Players with as many points are
- * ranked by the lowest total time over their right Guesses; those still level share the position.
+ * ranked by the lowest total time over their right Guesses; those still level share the rank.
  */
 export function finalStandings(players: Player[], roundScores: RoundScores[]): PlayerStanding[] {
   return rankBy(
-    players.map((player) => ({
-      player,
-      points: sessionPoints(roundScores, player.token),
-      rightGuessMs: sessionRightGuessMs(roundScores, player.token),
-    })),
-    (a, b) => b.points - a.points || a.rightGuessMs - b.rightGuessMs,
-  ).map(({ player, points, rank }) => ({ player, points, rank }));
+    sessionTotals(players, roundScores),
+    (a, b) => byPoints(a, b) || a.rightGuessTotalMs - b.rightGuessTotalMs,
+  );
+}
+
+function sessionTotals(players: Player[], roundScores: RoundScores[]): SessionTotals[] {
+  return players.map((player) => ({
+    player,
+    points: sessionTotal(roundScores, player.token, 'points'),
+    rightGuessTotalMs: sessionTotal(roundScores, player.token, 'rightGuessTotalMs'),
+  }));
+}
+
+/** Most points first. */
+function byPoints(a: SessionTotals, b: SessionTotals): number {
+  return b.points - a.points;
 }
 
 /**
  * Sorts `entries` by `compare`, keeping join order between equals, and gives each the rank of 1
- * plus how many come strictly before it, so equals share a rank.
+ * plus how many come strictly before it, so equals share a rank. The tie-break time stays behind.
  */
-function rankBy<E extends { player: Player; points: number }>(
-  entries: E[],
-  compare: (a: E, b: E) => number,
-): (E & { rank: number })[] {
+function rankBy(
+  entries: SessionTotals[],
+  compare: (a: SessionTotals, b: SessionTotals) => number,
+): PlayerStanding[] {
   return [...entries].sort(compare).map((entry) => ({
-    ...entry,
+    player: entry.player,
+    points: entry.points,
     rank: 1 + entries.filter((other) => compare(other, entry) < 0).length,
   }));
 }

@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { PLAYER_TOKEN_KEY, SESSION_SOCKET_FACTORY } from '../session/session-socket';
+import { words } from '../session/words';
 import PlayPage from './play-page';
 
 const JOINING: PlayerSnapshot = {
@@ -367,7 +368,7 @@ describe('the Player Controller', () => {
 
         const rows = [...page().querySelectorAll('[data-revealed-guesses] li')].map((row) =>
           [...row.querySelectorAll('strong, [data-field], [data-points]')]
-            .map((part) => part.textContent?.replace(/\s+/g, ' ').trim())
+            .map((part) => words(part))
             .join(' '),
         );
         expect(rows).toEqual([
@@ -400,9 +401,9 @@ describe('the Player Controller', () => {
         yourStanding: { points: 7, rank: 2 },
       });
 
-      expect(
-        page().querySelector('[data-your-score]')?.textContent?.replace(/\s+/g, ' ').trim(),
-      ).toBe('Good · +2 points · Rank 2 · 7 points in all');
+      expect(words(page().querySelector('[data-your-score]'))).toBe(
+        'Good · +2 points · Rank 2 · 7 points in all',
+      );
     });
 
     it('tells a Player who joined during the Round they play from the next one, with no fields to guess in', () => {
@@ -427,9 +428,7 @@ describe('the Player Controller', () => {
         yourStanding: { points: 0, rank: 3 },
       });
 
-      expect(
-        page().querySelector('[data-your-score]')?.textContent?.replace(/\s+/g, ' ').trim(),
-      ).toBe('Rank 3 · 0 points in all');
+      expect(words(page().querySelector('[data-your-score]'))).toBe('Rank 3 · 0 points in all');
     });
 
     it('shows no score before the Reveal', () => {
@@ -465,8 +464,7 @@ describe('the Player Controller', () => {
       you: { nickname: 'Alice', token: 'tok-1' },
       yourStanding: { points: 7, rank: 2 },
     };
-    const finalRank = () =>
-      page().querySelector('[data-final-rank]')?.textContent?.replace(/\s+/g, ' ').trim();
+    const finalRank = () => words(page().querySelector('[data-final-rank]'));
 
     it('shows the Player their final rank and points', () => {
       receive(RESULTS);

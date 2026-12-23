@@ -87,11 +87,11 @@ test('A full Session: two Rounds, End Session, Final results on a podium, then a
   await host.getByRole('button', { name: 'Final results' }).click();
 
   await expect(board.locator('[data-phase]')).toHaveText('Results');
-  const steps = board.locator('[data-podium] [data-place]');
+  const steps = board.locator('[data-podium] [data-rank]');
   await expect(steps).toHaveCount(3);
-  await expect(board.locator('[data-place="1"] .nickname')).toHaveText(['Alice']);
-  await expect(board.locator('[data-place="2"] .nickname')).toHaveText(['Carol']);
-  await expect(board.locator('[data-place="3"] .nickname')).toHaveText(['Bob']);
+  await expect(board.locator('[data-rank="1"] .nickname')).toHaveText(['Alice']);
+  await expect(board.locator('[data-rank="2"] .nickname')).toHaveText(['Carol']);
+  await expect(board.locator('[data-rank="3"] .nickname')).toHaveText(['Bob']);
   await expect(alice.locator('[data-final-rank]')).toHaveText('You won! Final rank 1 · 6 points');
   await expect(carol.locator('[data-final-rank]')).toHaveText('Final rank 2 · 3 points');
   await expect(bob.locator('[data-final-rank]')).toHaveText('Final rank 3 · 2 points');

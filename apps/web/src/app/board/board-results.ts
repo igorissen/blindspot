@@ -5,8 +5,8 @@ import { OnBeat } from './on-beat';
 import { podiumView } from './podium-view';
 
 /**
- * The Results on the Board: the first three positions stand on a podium, second on the left,
- * first in the middle and third on the right, Players who share a position on the same step, and
+ * The Results on the Board: the first three ranks stand on a podium, second on the left,
+ * first in the middle and third on the right, Players who share a rank on the same step, and
  * everyone else is listed below it.
  */
 @Component({
@@ -14,10 +14,10 @@ import { podiumView } from './podium-view';
   imports: [OnBeat],
   template: `
     <div class="results">
-      <h2 class="results-title">Final results</h2>
+      <h2 class="title results-title">Final results</h2>
       <ol data-podium class="podium" aria-label="Podium">
-        @for (step of view().podium; track step.place) {
-          <li class="step" [attr.data-place]="step.place">
+        @for (step of view().podium; track step.rank) {
+          <li class="step" [attr.data-rank]="step.rank">
             <ul class="winners">
               @for (winner of step.players; track winner.nickname; let index = $index) {
                 <li class="winner">
@@ -35,7 +35,7 @@ import { podiumView } from './podium-view';
               }
             </ul>
             <div class="block">
-              <span class="place">{{ step.place }}</span>
+              <span class="step-rank">{{ step.rank }}</span>
               <span class="total">{{ step.points }}</span>
               <span class="visually-hidden">points</span>
             </div>
@@ -58,42 +58,10 @@ import { podiumView } from './podium-view';
       }
     </div>
   `,
+  styleUrl: './board-shared.css',
   styles: `
     :host {
       display: contents;
-    }
-
-    .avatar {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: var(--avatar-size);
-      height: var(--avatar-size);
-      border-radius: 50%;
-      background: var(--avatar-color);
-      box-shadow: 0 0 calc(40 * var(--px)) var(--avatar-color);
-      color: var(--stage);
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: calc(var(--avatar-size) * 0.43);
-    }
-
-    .nickname {
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: var(--nickname-size);
-      font-weight: 800;
-    }
-
-    .visually-hidden {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
     }
 
     /* The Results: the podium centre stage, everyone else in a row below it. */
@@ -109,14 +77,7 @@ import { podiumView } from './podium-view';
     }
 
     .results-title {
-      margin: 0;
-      font-family: var(--display);
-      font-weight: 900;
       font-size: calc(88 * var(--px));
-      transform: skewX(-9deg);
-      text-shadow:
-        calc(6 * var(--px)) calc(6 * var(--px)) 0 var(--cyan),
-        calc(-5 * var(--px)) calc(-4 * var(--px)) 0 var(--pink);
     }
 
     /* Second on the left, first in the middle, third on the right, each step its own height. */
@@ -143,19 +104,19 @@ import { podiumView } from './podium-view';
       width: calc(420 * var(--px));
     }
 
-    .step[data-place='1'] {
+    .step[data-rank='1'] {
       --avatar-size: calc(170 * var(--px));
       --step-height: calc(320 * var(--px));
       --step-color: var(--pink);
       order: 2;
     }
 
-    .step[data-place='2'] {
+    .step[data-rank='2'] {
       --step-height: calc(240 * var(--px));
       order: 1;
     }
 
-    .step[data-place='3'] {
+    .step[data-rank='3'] {
       --step-color: #ffd23f;
       order: 3;
     }
@@ -194,7 +155,7 @@ import { podiumView } from './podium-view';
       font-weight: 900;
     }
 
-    .place {
+    .step-rank {
       font-size: calc(110 * var(--px));
       line-height: 1;
     }
@@ -246,16 +207,6 @@ import { podiumView } from './podium-view';
     @keyframes rise {
       from {
         transform: scaleY(0);
-      }
-    }
-
-    @keyframes bob {
-      0%,
-      100% {
-        transform: translateY(0);
-      }
-      50% {
-        transform: translateY(calc(-10 * var(--px)));
       }
     }
   `,
