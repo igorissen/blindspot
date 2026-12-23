@@ -803,6 +803,15 @@ describe('decide', () => {
         }
       });
 
+      it('refuses a Guess that arrives once the timer ran out, before its timeout is handled', () => {
+        const before = playing(); // ends at 33.4 s
+        const { state, refusal } = decide(before, passGuess('tok-1', 'title'), 33_400);
+
+        expect(state).toBe(before);
+        expect(refusal).toBe('guessingClosed');
+        expect(decide(before, passGuess('tok-1', 'title'), 33_399).refusal).toBeUndefined();
+      });
+
       it('refuses a Guess from a token that is no Player’s', () => {
         const before = playing();
         const { state, effects, refusal } = decide(before, passGuess('tok-x', 'title'), 5_000);

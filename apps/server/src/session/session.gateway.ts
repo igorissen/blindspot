@@ -1,11 +1,11 @@
 import {
   COMMAND_EVENT,
-  type Command,
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
   DISPLAY_NAMES,
   type Display,
   type DisplayClosed,
+  type GuessCommand,
   isLaptopDisplay,
   LAPTOP_DISPLAYS,
   type LaptopDisplay,
@@ -249,10 +249,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * Sends or passes a Guess for the Player whose token `socket` holds: the core decides whether
    * the field is open, and the Player is named by the token, never by anything the phone sends.
    */
-  private handleGuess(
-    socket: Socket,
-    command: Extract<Command, { type: 'sendGuess' | 'passGuess' }>,
-  ): CommandAck {
+  private handleGuess(socket: Socket, command: GuessCommand): CommandAck {
     const token = this.playSockets.get(socket);
     if (!token) return { ok: false, error: refusalMessage('notJoined') };
     const refusal = this.dispatch({ ...command, token });

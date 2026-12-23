@@ -1,6 +1,7 @@
 import { Component, computed, effect, linkedSignal, signal } from '@angular/core';
 import {
   GUESS_FIELDS,
+  type GuessCommand,
   type GuessField,
   MAX_GUESS_LENGTH,
   NICKNAME_LIMITS,
@@ -198,17 +199,15 @@ export default class PlayPage {
     void this.guess(field, { type: 'passGuess', field });
   }
 
-  private async guess(
-    field: GuessField,
-    command:
-      | { type: 'sendGuess'; field: GuessField; text: string }
-      | { type: 'passGuess'; field: GuessField },
-  ): Promise<void> {
+  private async guess(field: GuessField, command: GuessCommand): Promise<void> {
     this.guessError.set(undefined);
     this.pending.update((pending) => ({ ...pending, [field]: true }));
-    const ack = await this.session.sendWithAck(command);
-    this.pending.update((pending) => ({ ...pending, [field]: false }));
-    if (!ack.ok) this.guessError.set(ack.error);
+    try {
+      const ack = await this.session.sendWithAck(command);
+      if (!ack.ok) this.guessError.set(ack.error);
+    } finally {
+      this.pending.update((pending) => ({ ...pending, [field]: false }));
+    }
   }
 
   protected async join(event: Event): Promise<void> {

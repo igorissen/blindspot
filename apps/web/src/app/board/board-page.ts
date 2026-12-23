@@ -123,7 +123,7 @@ const ROOMY_PLAYER_COUNT = 6;
                     <span
                       class="guess"
                       [class]="field"
-                      [class.passed]="player.guesses[field]?.status !== 'sent'"
+                      [class.no-text]="player.guesses[field]?.status !== 'sent'"
                     >
                       <span class="visually-hidden">{{ fieldNames[field] }}: </span
                       >{{ label(player.guesses[field]) }}</span
@@ -454,7 +454,8 @@ const ROOMY_PLAYER_COUNT = 6;
       color: var(--cyan);
     }
 
-    .guess.passed {
+    /* A passed or empty field: no text to read, so it steps back. */
+    .guess.no-text {
       opacity: 0.55;
       font-weight: 600;
     }

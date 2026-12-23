@@ -2,6 +2,7 @@ import {
   type Command,
   DEFAULT_ROUND_SETTINGS,
   type Guess,
+  type GuessCommand,
   type GuessField,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
@@ -103,11 +104,11 @@ export type AdapterCommand =
 export type SessionCommand =
   | Exclude<Command, { type: PlayerCommand['type'] }>
   | { type: 'joinSession'; nickname: string; token: PlayerToken }
-  | WithToken<Extract<Command, { type: 'sendGuess' | 'passGuess' }>>
+  | WithToken<GuessCommand>
   | AdapterCommand;
 
 /** The commands a Player Controller sends: the gateway adds the token its socket holds. */
-type PlayerCommand = Extract<Command, { type: 'joinSession' | 'sendGuess' | 'passGuess' }>;
+type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand;
 
 type WithToken<C> = C & { token: PlayerToken };
 
@@ -345,9 +346,11 @@ function guess(
   now: number,
 ): Decision {
   const { phase, round } = state;
-  if (phase !== 'round' || !round || round.endsAt === null) return refuse(state, 'guessingClosed');
+  if (phase !== 'round' || !round || round.endsAt === null || now >= round.endsAt) {
+    return refuse(state, 'guessingClosed');
+  }
   if (!state.players.some((player) => player.token === token)) return refuse(state, 'notJoined');
-  if (round.guesses.some((made) => made.token === token && made.field === field)) {
+  if (round.guesses.some((earlier) => earlier.token === token && earlier.field === field)) {
     return refuse(state, 'locked');
   }
   const guesses = [...round.guesses, { token, field, guess: made, receivedAt: now }];
