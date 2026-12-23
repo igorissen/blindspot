@@ -56,6 +56,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     {
       broadcast: () => this.broadcast(),
       pushToPlayer: ({ token }) => this.pushToPlayer(token),
+      revokePlayerTokens: () => this.revokePlayerTokens(),
       listPlaylists: () =>
         this.reportBack(
           this.music.listPlaylists().then(
@@ -308,6 +309,16 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     }
   }
 
+  /**
+   * Lets go of every token the Player Controllers hold: the Session no longer knows them, so each
+   * Controller stays connected with no Player, free to join again. Each socket's disconnect then
+   * reports nothing, since it holds no token.
+   */
+  private revokePlayerTokens(): void {
+    for (const socket of this.playSockets.keys()) this.playSockets.set(socket, undefined);
+    this.tokenSockets.clear();
+  }
+
   /** Sends the Player behind `token` their snapshot, on every Controller holding it open. */
   private pushToPlayer(token: PlayerToken): void {
     const snapshot = this.snapshotFor('play', token);
@@ -351,6 +362,8 @@ function refusalMessage(reason: Refusal): string {
       return 'Every track of the Playlist has played or been skipped.';
     case 'setup':
       return 'The Session is not open yet.';
+    case 'ended':
+      return 'This Session has ended.';
     case 'full':
       return `This Session is full: it has ${MAX_PLAYERS} Players.`;
     case 'taken':

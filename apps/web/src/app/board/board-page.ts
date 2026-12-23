@@ -10,6 +10,7 @@ import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
 import { JoinCode } from './join-code';
 import { OnBeat } from './on-beat';
+import { BoardResults } from './board-results';
 import { raceCards } from './race-view';
 import { StageBackdrop } from './stage-backdrop';
 
@@ -24,13 +25,15 @@ const ROOMY_PLAYER_COUNT = 6;
  * countdown above a card per Player marking which field they sent or passed
  * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
  * then a row per Player with their Guesses, which it never shows before, and the points each won,
- * beside the standings, where a Player who has played no Round yet is tagged "New".
+ * beside the standings, where a Player who has played no Round yet is tagged "New". The Results
+ * stand the first three ranks on a podium, Players who share a rank on the same step,
+ * and list everyone else below it.
  * Everything moves on the 120 BPM beat, and nothing moves when the OS asks for
  * reduced motion.
  */
 @Component({
   selector: 'bs-board-page',
-  imports: [JoinCode, JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
+  imports: [BoardResults, JoinCode, JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
   template: `
     <ng-template #title>
       <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
@@ -203,6 +206,9 @@ const ROOMY_PLAYER_COUNT = 6;
             }
           </div>
         </div>
+      } @else if (results(); as standings) {
+        <p data-phase class="visually-hidden">{{ phase() }}</p>
+        <bs-board-results [standings]="standings" [clockOffset]="clockOffset()" />
       } @else {
         <div class="idle">
           <ng-container [ngTemplateOutlet]="title" />
@@ -211,6 +217,7 @@ const ROOMY_PLAYER_COUNT = 6;
       }
     </div>
   `,
+  styleUrl: './board-shared.css',
   styles: `
     :host {
       /* One canvas pixel: the Stage is drawn at 1920×1080 and scales to fit the screen. */
@@ -223,15 +230,6 @@ const ROOMY_PLAYER_COUNT = 6;
       display: block;
     }
 
-    .visually-hidden {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-
     .stage {
       position: fixed;
       inset: 0;
@@ -242,16 +240,9 @@ const ROOMY_PLAYER_COUNT = 6;
     }
 
     .title {
-      margin: 0;
-      font-family: var(--display);
-      font-weight: 900;
       font-size: calc(104 * var(--px));
       line-height: 0.9;
       letter-spacing: -0.03em;
-      transform: skewX(-9deg);
-      text-shadow:
-        calc(6 * var(--px)) calc(6 * var(--px)) 0 var(--cyan),
-        calc(-5 * var(--px)) calc(-4 * var(--px)) 0 var(--pink);
     }
 
     .joining {
@@ -313,30 +304,6 @@ const ROOMY_PLAYER_COUNT = 6;
       align-items: center;
       gap: calc(16 * var(--px));
       min-width: 0;
-    }
-
-    .avatar {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: var(--avatar-size);
-      height: var(--avatar-size);
-      border-radius: 50%;
-      background: var(--avatar-color);
-      box-shadow: 0 0 calc(40 * var(--px)) var(--avatar-color);
-      color: var(--stage);
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: calc(var(--avatar-size) * 0.43);
-    }
-
-    .nickname {
-      max-width: 100%;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-size: var(--nickname-size);
-      font-weight: 800;
     }
 
     .hint {
@@ -730,16 +697,6 @@ const ROOMY_PLAYER_COUNT = 6;
         transform: scale(1.15) rotate(4deg);
       }
     }
-
-    @keyframes bob {
-      0%,
-      100% {
-        transform: translateY(0);
-      }
-      50% {
-        transform: translateY(calc(-10 * var(--px)));
-      }
-    }
   `,
 })
 export default class BoardPage {
@@ -768,6 +725,11 @@ export default class BoardPage {
   protected readonly reveal = computed(() => this.snapshot()?.reveal ?? undefined);
   /** Each Player's card in the submission race, while a Round is on. */
   protected readonly raceCards = computed(() => raceCards(this.snapshot()));
+  /** The final Standings at the Results, `undefined` in every other phase. */
+  protected readonly results = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'results' ? (snapshot.standings ?? []) : undefined;
+  });
 
   /** "No Players yet", "1 Player in", "6 Players in". */
   protected playerCount(count: number): string {

@@ -83,7 +83,16 @@ export interface SessionState {
 export interface RoundScores {
   /** The Round's number: 1 for the first Round of the Session. */
   round: number;
-  byPlayer: Record<PlayerToken, RoundScore>;
+  byPlayer: Record<PlayerToken, PlayerRoundScore>;
+}
+
+/** What a Player scored in one Round, with what breaks ties in the Results: never in a snapshot. */
+export interface PlayerRoundScore extends RoundScore {
+  /**
+   * How long the Player took over their right Guesses in the Round, each from when it opened; an
+   * auto-submitted one counts as the full Round length.
+   */
+  rightGuessTotalMs: number;
 }
 
 /** One Round: its track, and the timing it was started with. */
@@ -168,8 +177,11 @@ type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand | 
 
 type WithToken<C> = C & { token: PlayerToken };
 
-/** Why a join was refused, for the gateway to word into a message. */
-export type JoinRefusal = 'setup' | 'full' | 'taken' | 'invalid';
+/**
+ * Why a join was refused, for the gateway to word into a message: the Session is not open yet or
+ * has ended, it is full, or the Nickname is taken or invalid.
+ */
+export type JoinRefusal = 'setup' | 'ended' | 'full' | 'taken' | 'invalid';
 
 /**
  * Why a Guess was refused: guessing is closed (before the track plays, or after the Round),
@@ -201,6 +213,11 @@ export type Effect =
   | { type: 'pauseAudio' }
   /** Report back with `roundTimedOut` for `round` once `delayMs` has passed. */
   | { type: 'scheduleTimeout'; round: number; delayMs: number }
+  /**
+   * Forget which Player Controller holds which token: a new Session knows none of them, so each
+   * Controller connected under one has no Player until it joins again.
+   */
+  | { type: 'revokePlayerTokens' }
   /** Report back with `disconnectGraceEnded` for `token` once `delayMs` has passed. */
   | { type: 'scheduleDisconnectGrace'; token: PlayerToken; delayMs: number };
 
@@ -299,9 +316,15 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'trackPlaying':
       return startTimer(state, command.round, now);
     case 'roundTimedOut':
-      return state.round?.number === command.round ? endRound(state, now) : { state, effects: [] };
+      return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
       return endRound(state, now);
+    case 'endSession':
+      return endSession(state, now);
+    case 'showResults':
+      return showResults(state);
+    case 'newSession':
+      return newSession(state);
     case 'joinSession':
       return join(state, command.nickname, command.token);
     case 'playerConnected':
@@ -363,10 +386,12 @@ function startRound(state: SessionState): Decision {
 
 /**
  * Drops the track up next between Rounds without playing it, so it never becomes a Round. It names
- * the track it skips, so a second click that crossed the first skips nothing more.
+ * the track it skips, so a second click that crossed the first skips nothing more. In Joining the
+ * last track stays, so Round 1 can always start: every path to the end goes through a Reveal.
  */
 function skipTrack(state: SessionState, trackId: string): Decision {
   if (nextTrack(state)?.id !== trackId) return { state, effects: [] };
+  if (state.phase === 'joining' && tracksLeft(state) === 1) return { state, effects: [] };
   return { state: { ...state, nextTrackIndex: state.nextTrackIndex + 1 }, effects: [BROADCAST] };
 }
 
@@ -403,6 +428,16 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
 }
 
 /**
+ * Whether a timeout for Round `number` is the current Round's: only a Round whose timer runs has
+ * one. A New Session numbers its Rounds from 1 again, so the timeout of the last Session's Round 1
+ * could otherwise end the new one before its track plays; once it plays, its own timeout replaces
+ * any earlier one.
+ */
+function isTimingOut({ round }: SessionState, number: number): boolean {
+  return round?.number === number && round.endsAt !== null;
+}
+
+/**
  * Ends the Round and reveals its track: on timeout, early when the Host asks, or once everyone has
  * finished. The music pauses (ADR 0002), the last draft of each field still open is
  * auto-submitted, and every Guess is judged and scored.
@@ -421,6 +456,40 @@ function endRound(state: SessionState, now: number): Decision {
       roundScores: [...state.roundScores, scores],
     },
     effects: [{ type: 'pauseAudio' }, BROADCAST],
+  };
+}
+
+/**
+ * Ends the Session early, once Round 1 has started: no Round is left to play, so the Reveal offers
+ * only *Final results*. A Round still playing is revealed first, as if the Host ended it, so the
+ * Host gets one last look, and one last chance to overrule.
+ */
+function endSession(state: SessionState, now: number): Decision {
+  if (state.phase !== 'round' && state.phase !== 'reveal') return { state, effects: [] };
+  const ended = { ...state, nextTrackIndex: state.tracks.length };
+  return state.phase === 'round' ? endRound(ended, now) : { state: ended, effects: [BROADCAST] };
+}
+
+/**
+ * Shows the Results from a Reveal once no Round is left to play: every path to the end goes
+ * through a Reveal, so the Host always sees the last Round before the final Standings.
+ */
+function showResults(state: SessionState): Decision {
+  if (state.phase !== 'reveal' || tracksLeft(state) > 0) return { state, effects: [] };
+  return { state: { ...state, phase: 'results' }, effects: [BROADCAST] };
+}
+
+/**
+ * Starts a new Session from the Results without a server restart: back to Setup with the same
+ * Playlist, unlocked, and settings, and no Player, Round or points. The music source keeps its
+ * sign-in, and each old Player's token is revoked, so their Controller joins again.
+ */
+function newSession(state: SessionState): Decision {
+  if (state.phase !== 'results') return { state, effects: [] };
+  const { playlists, playlist, settings, seed } = state;
+  return {
+    state: { ...initialSession(seed), playlists, playlist, settings },
+    effects: [{ type: 'revokePlayerTokens' }, BROADCAST],
   };
 }
 
@@ -466,6 +535,7 @@ function isLoading(state: SessionState, reference: string): boolean {
  */
 function join(state: SessionState, rawNickname: string, token: PlayerToken): Decision {
   if (state.phase === 'setup') return refuse(state, 'setup');
+  if (state.phase === 'results') return refuse(state, 'ended');
   const nickname = rawNickname.trim();
   if (nickname.length < NICKNAME_LIMITS.min || nickname.length > NICKNAME_LIMITS.max) {
     return refuse(state, 'invalid');

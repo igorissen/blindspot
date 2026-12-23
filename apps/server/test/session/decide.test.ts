@@ -1977,6 +1977,15 @@ describe('decide', () => {
         expect(decide(skipped, { type: 'startRound' }, 30_000).refusal).toBe('noTracksLeft');
       });
 
+      it('keeps the last track in Joining, so Round 1 can always start', () => {
+        const one: LoadedPlaylist = { id: 'one', name: 'One', items: [playable('t1')] };
+        const joining = decide(loaded(one), { type: 'startSession' }, 1_000).state;
+
+        expect(
+          decide(joining, { type: 'skipTrack', trackId: joining.tracks[0].id }, 1_500),
+        ).toEqual({ state: joining, effects: [] });
+      });
+
       it('has no tracks left in Setup after a skip, and restores every track when the Session starts again', () => {
         const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
         const skipped = decide(
@@ -2094,6 +2103,461 @@ describe('decide', () => {
         { nickname: 'Carol', color: PLAYER_COLORS[2], points: 3, rank: 2, isNew: false },
         { nickname: 'Bob', color: PLAYER_COLORS[1], points: 0, rank: 3, isNew: false },
       ]);
+    });
+  });
+
+  describe('ending the Session', () => {
+    /** Two playable tracks, t1 and t2. */
+    const TWO: LoadedPlaylist = { id: 'two', name: 'Two', items: [playable('t1'), playable('t2')] };
+
+    /** Runs timed commands from `state`, keeping only the last state. */
+    function after(state: SessionState, ...steps: [number, SessionCommand][]): SessionState {
+      return steps.reduce((current, [now, command]) => decide(current, command, now).state, state);
+    }
+
+    /** Alice (tok-1) and Bob (tok-2) in a Session of `playlist`, its first Round playing from 3.4 s. */
+    function firstRoundPlaying(playlist: LoadedPlaylist = TWO): SessionState {
+      return after(
+        loaded(playlist),
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+        [3_000, { type: 'startRound' }],
+        [3_400, { type: 'trackPlaying', round: 1 }],
+      );
+    }
+
+    /** The first Round revealed at 20 s. */
+    function firstRevealed(playlist: LoadedPlaylist = TWO): SessionState {
+      return after(firstRoundPlaying(playlist), [20_000, { type: 'endRound' }]);
+    }
+
+    /** The last Round of a Session of TWO revealed at 50 s: no track is left to play. */
+    function lastRevealed(): SessionState {
+      return after(
+        firstRevealed(),
+        [30_000, { type: 'startRound' }],
+        [30_400, { type: 'trackPlaying', round: 2 }],
+        [50_000, { type: 'endRound' }],
+      );
+    }
+
+    describe('Final results', () => {
+      it('shows the Results from the last Reveal, and broadcasts the change', () => {
+        const { state, effects } = decide(lastRevealed(), { type: 'showResults' }, 60_000);
+
+        expect(state.phase).toBe('results');
+        expect(effects).toEqual([{ type: 'broadcast' }]);
+      });
+
+      it.each<[string, () => SessionState]>([
+        ['in Setup', () => loaded(TWO)],
+        ['in Joining', () => decide(loaded(TWO), { type: 'startSession' }, 1_000).state],
+        ['while a Round plays', () => firstRoundPlaying()],
+        ['at a Reveal with a track left to play', () => firstRevealed()],
+        ['at the Results', () => decide(lastRevealed(), { type: 'showResults' }, 60_000).state],
+      ])('ignores showResults %s', (_, before) => {
+        const state = before();
+
+        expect(decide(state, { type: 'showResults' }, 70_000)).toEqual({ state, effects: [] });
+      });
+    });
+
+    describe('final Standings', () => {
+      /**
+       * One Guess, `seconds` after its Round's track started playing: a right or wrong one sent,
+       * or a right one only drafted, so auto-submitted at the Round's end.
+       */
+      type Step = [
+        token: string,
+        field: GuessField,
+        kind: 'right' | 'wrong' | 'drafted',
+        seconds: number,
+      ];
+      /** A Round's Guesses, and how many seconds after its track started the Host ends it. */
+      type PlayedRound = { steps: Step[]; endsAfter?: number };
+
+      /**
+       * Plays `rounds` of a 30 s Round each with Alice (tok-1), Bob (tok-2), Carol (tok-3) and
+       * Dave (tok-4), ending each early (after 20 s unless it says otherwise), then ends the
+       * Session and shows the Results. A right Guess names the track's title or its first artist.
+       */
+      function resultsAfter(...rounds: PlayedRound[]): SessionState {
+        let state = after(
+          loaded(TWO),
+          [1_000, { type: 'startSession' }],
+          [1_100, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+          [1_200, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+          [1_300, { type: 'joinSession', nickname: 'Carol', token: 'tok-3' }],
+          [1_400, { type: 'joinSession', nickname: 'Dave', token: 'tok-4' }],
+        );
+        rounds.forEach(({ steps, endsAfter = 20 }, index) => {
+          const number = index + 1;
+          const openedAt = 100_000 * number;
+          state = after(
+            state,
+            [openedAt - 500, { type: 'startRound' }],
+            [openedAt, { type: 'trackPlaying', round: number }],
+          );
+          const track = state.tracks[index];
+          for (const [token, field, kind, seconds] of steps) {
+            const right = field === 'title' ? track.title : track.artists[0];
+            const command: SessionCommand =
+              kind === 'drafted'
+                ? { type: 'draftGuess', token, field, text: right }
+                : { type: 'sendGuess', token, field, text: kind === 'right' ? right : 'Nope' };
+            state = after(state, [openedAt + seconds * 1_000, command]);
+          }
+          state = after(state, [openedAt + endsAfter * 1_000, { type: 'endRound' }]);
+        });
+        return after(state, [900_000, { type: 'endSession' }], [900_100, { type: 'showResults' }]);
+      }
+
+      /** The final Standings on the Board, as [Nickname, Points, rank]. */
+      const finalStandings = (state: SessionState) =>
+        snapshotFor(state, 'board', CONTEXT).standings?.map(({ nickname, points, rank }) => [
+          nickname,
+          points,
+          rank,
+        ]);
+
+      it.each<[string, PlayedRound[], [string, number, number][]]>([
+        [
+          'no Guess at all: everyone shares rank 1',
+          [{ steps: [] }],
+          [
+            ['Alice', 0, 1],
+            ['Bob', 0, 1],
+            ['Carol', 0, 1],
+            ['Dave', 0, 1],
+          ],
+        ],
+        [
+          'more Points rank first, however slow',
+          [
+            {
+              steps: [
+                ['tok-2', 'title', 'right', 1],
+                ['tok-1', 'title', 'right', 15],
+                ['tok-1', 'artist', 'right', 16],
+              ],
+            },
+          ],
+          [
+            ['Alice', 5, 1],
+            ['Bob', 3, 2],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
+          'as many Points: the lower total time over right Guesses ranks first',
+          [
+            {
+              steps: [
+                ['tok-2', 'artist', 'right', 4],
+                ['tok-1', 'title', 'right', 9],
+              ],
+            },
+          ],
+          [
+            ['Bob', 3, 1],
+            ['Alice', 3, 2],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
+          'a wrong Guess adds no time',
+          [
+            {
+              steps: [
+                ['tok-2', 'title', 'wrong', 2],
+                ['tok-2', 'artist', 'right', 4],
+                ['tok-1', 'title', 'right', 5],
+              ],
+            },
+          ],
+          [
+            ['Bob', 3, 1],
+            ['Alice', 3, 2],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
+          'times add up over both fields and every Round',
+          [
+            {
+              steps: [
+                ['tok-2', 'artist', 'right', 1],
+                ['tok-1', 'title', 'right', 4],
+              ],
+            },
+            {
+              steps: [
+                ['tok-1', 'title', 'right', 1],
+                ['tok-2', 'artist', 'right', 6],
+              ],
+            },
+          ],
+          [
+            ['Alice', 6, 1],
+            ['Bob', 6, 2],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
+          'a Player’s two right fields of a Round add up',
+          [
+            {
+              steps: [
+                ['tok-1', 'title', 'right', 1],
+                ['tok-1', 'artist', 'right', 1],
+              ],
+            },
+            {
+              steps: [
+                ['tok-2', 'title', 'right', 1],
+                ['tok-2', 'artist', 'right', 5],
+              ],
+            },
+          ],
+          [
+            ['Alice', 6, 1],
+            ['Bob', 6, 2],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
+          'an auto-submitted right Guess counts as the full Round length, however early the Round ended',
+          [
+            { steps: [['tok-1', 'title', 'drafted', 5]], endsAfter: 20 },
+            { steps: [['tok-2', 'title', 'drafted', 5]], endsAfter: 28 },
+          ],
+          [
+            ['Alice', 1, 1],
+            ['Bob', 1, 1],
+            ['Carol', 0, 3],
+            ['Dave', 0, 3],
+          ],
+        ],
+        [
+          'Players still level share the rank, and the next one skips past them',
+          [
+            {
+              steps: [
+                ['tok-1', 'title', 'right', 5],
+                ['tok-2', 'artist', 'right', 5],
+                ['tok-3', 'title', 'right', 6],
+              ],
+            },
+          ],
+          [
+            ['Alice', 3, 1],
+            ['Bob', 3, 1],
+            ['Carol', 2, 3],
+            ['Dave', 0, 4],
+          ],
+        ],
+      ])('ranks the Results: %s', (_, rounds, expected) => {
+        expect(finalStandings(resultsAfter(...rounds))).toEqual(expected);
+      });
+
+      /** Bob ahead of Alice on time, both on 3 Points; Carol and Dave on none. */
+      const tieBroken = () =>
+        resultsAfter({
+          steps: [
+            ['tok-2', 'artist', 'right', 4],
+            ['tok-1', 'title', 'right', 9],
+          ],
+        });
+
+      it('shows each Player their final rank at the Results', () => {
+        const state = tieBroken();
+
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourStanding).toEqual({
+          points: 3,
+          rank: 2,
+        });
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourStanding).toEqual({
+          points: 3,
+          rank: 1,
+        });
+      });
+
+      it('shows the Host Console the final Standings at the Results, and none before', () => {
+        expect(snapshotFor(tieBroken(), 'host', CONTEXT).standings).toEqual([
+          { nickname: 'Bob', points: 3, rank: 1 },
+          { nickname: 'Alice', points: 3, rank: 2 },
+          { nickname: 'Carol', points: 0, rank: 3 },
+          { nickname: 'Dave', points: 0, rank: 3 },
+        ]);
+        expect(snapshotFor(firstRevealed(), 'host', CONTEXT).standings).toBeNull();
+      });
+
+      it.each(['board', 'play'] as const)(
+        'shows the %s no track nor Guesses at the Results, only the Standings',
+        (display) => {
+          expect(snapshotFor(tieBroken(), display, CONTEXT, 'tok-1')).toMatchObject({
+            reveal: null,
+            revealedGuesses: null,
+          });
+        },
+      );
+    });
+
+    describe('End Session', () => {
+      it('reveals the Round playing first: its Guesses are judged and scored, and the music pauses', () => {
+        const session = firstRoundPlaying();
+        const text = session.tracks[0].title;
+        const playing = after(session, [
+          5_000,
+          { type: 'sendGuess', token: 'tok-1', field: 'title', text },
+        ]);
+
+        const { state, effects } = decide(playing, { type: 'endSession' }, 6_000);
+
+        expect(state.phase).toBe('reveal');
+        expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+        const alice = snapshotFor(state, 'host', CONTEXT).round?.guesses[0];
+        expect(alice?.judgements).toEqual({ title: 'right', artist: 'passed' });
+        expect(alice?.score).toEqual({ points: 3, grade: 'great' });
+      });
+
+      it('leaves no Round to play, so its Reveal offers only Final results', () => {
+        const ended = decide(firstRoundPlaying(), { type: 'endSession' }, 6_000).state;
+
+        expect(snapshotFor(ended, 'host', CONTEXT)).toMatchObject({ tracksLeft: 0, upNext: null });
+        expect(decide(ended, { type: 'startRound' }, 7_000).refusal).toBe('noTracksLeft');
+        expect(decide(ended, { type: 'showResults' }, 7_000).state.phase).toBe('results');
+      });
+
+      it('ends the Session from a Reveal with tracks left, staying on that Reveal', () => {
+        const before = firstRevealed();
+
+        const { state, effects } = decide(before, { type: 'endSession' }, 30_000);
+
+        expect(state.phase).toBe('reveal');
+        expect(state.round).toBe(before.round);
+        expect(effects).toEqual([{ type: 'broadcast' }]);
+        expect(decide(state, { type: 'showResults' }, 31_000).state.phase).toBe('results');
+      });
+
+      it.each<[string, () => SessionState]>([
+        ['in Setup', () => loaded(TWO)],
+        [
+          'in Joining, before the first Round',
+          () => decide(loaded(TWO), { type: 'startSession' }, 1_000).state,
+        ],
+        ['at the Results', () => decide(lastRevealed(), { type: 'showResults' }, 60_000).state],
+      ])('ignores endSession %s', (_, before) => {
+        const state = before();
+
+        expect(decide(state, { type: 'endSession' }, 70_000)).toEqual({ state, effects: [] });
+      });
+    });
+
+    it('refuses a join at the Results: the Session has ended', () => {
+      const results = decide(lastRevealed(), { type: 'showResults' }, 60_000).state;
+
+      const { state, refusal } = decide(
+        results,
+        { type: 'joinSession', nickname: 'Carol', token: 'tok-3' },
+        61_000,
+      );
+
+      expect(refusal).toBe('ended');
+      expect(state).toBe(results);
+    });
+
+    describe('New Session', () => {
+      const settings: RoundSettings = {
+        roundLengthSeconds: 45,
+        startPosition: 'fixed',
+        fixedOffsetSeconds: 60,
+      };
+
+      /** The Results of a Session of TWO whose Host set `settings` before its last Round. */
+      function results(): SessionState {
+        return after(
+          firstRevealed(),
+          [25_000, { type: 'setRoundSettings', settings }],
+          [30_000, { type: 'startRound' }],
+          [30_400, { type: 'trackPlaying', round: 2 }],
+          [50_000, { type: 'endRound' }],
+          [60_000, { type: 'showResults' }],
+        );
+      }
+
+      it('goes back to Setup with the same Playlist and settings, and revokes every Player’s token', () => {
+        const { state, effects } = decide(results(), { type: 'newSession' }, 70_000);
+
+        expect(state.phase).toBe('setup');
+        expect(effects).toEqual([{ type: 'revokePlayerTokens' }, { type: 'broadcast' }]);
+        expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({
+          playlist: { status: 'loaded', id: 'two', loadedCount: 2, skippedCount: 0 },
+          settings,
+          players: [],
+          round: null,
+          tracksLeft: 0,
+          standings: null,
+        });
+      });
+
+      it('no longer knows the old Players: their Controllers have no Player', () => {
+        const state = decide(results(), { type: 'newSession' }, 70_000).state;
+
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').you).toBeNull();
+        expect(decide(state, { type: 'playerConnected', token: 'tok-1' }, 71_000).effects).toEqual(
+          [],
+        );
+      });
+
+      it('starts again from scratch: every track to play, joins open, no points', () => {
+        const state = after(
+          results(),
+          [70_000, { type: 'newSession' }],
+          [71_000, { type: 'startSession' }],
+          [72_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-9' }],
+        );
+
+        expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({
+          phase: 'joining',
+          tracksLeft: 2,
+          players: [{ nickname: 'Alice', online: true, points: 0 }],
+        });
+        expect(state.players[0].color).toBe(PLAYER_COLORS[0]);
+      });
+
+      it('ignores the timeout of the last Session’s Round 1 while the new Round 1 waits for its track', () => {
+        // Round 1 of the last Session was ended with its 30 s timeout still due at 33.4 s.
+        const waiting = after(
+          decide(firstRoundPlaying(), { type: 'endSession' }, 6_000).state,
+          [10_000, { type: 'showResults' }],
+          [11_000, { type: 'newSession' }],
+          [12_000, { type: 'startSession' }],
+          [13_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-9' }],
+          [33_000, { type: 'startRound' }],
+        );
+
+        expect(decide(waiting, { type: 'roundTimedOut', round: 1 }, 33_400)).toEqual({
+          state: waiting,
+          effects: [],
+        });
+      });
+
+      it.each<[string, () => SessionState]>([
+        ['in Joining', () => decide(loaded(TWO), { type: 'startSession' }, 1_000).state],
+        ['while a Round plays', () => firstRoundPlaying()],
+        ['at the last Reveal', () => lastRevealed()],
+      ])('ignores newSession %s', (_, before) => {
+        const state = before();
+
+        expect(decide(state, { type: 'newSession' }, 70_000)).toEqual({ state, effects: [] });
+      });
     });
   });
 });

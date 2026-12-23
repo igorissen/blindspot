@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
@@ -21,6 +21,7 @@ import { pointsLabel, pointsWon } from '../session/score-labels';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
+import { WINNER_SOUND } from './winner-sound';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
@@ -29,11 +30,14 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
- * Player's points at the Reveal.
+ * Player's points at the Reveal. From the ⋯ menu, once the Host confirms, End Session reveals the
+ * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
+ * final Standings and play the winner sound as they arrive, and from them a New Session starts again.
  */
 @Component({
   selector: 'bs-host-page',
   imports: [JudgementMark, NgTemplateOutlet],
+  host: { '(document:keydown.escape)': 'closeMenus()' },
   template: `
     <h1>Host Console</h1>
     @if (session.closedMessage(); as message) {
@@ -147,24 +151,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   <p>{{ picked.name }} · {{ picked.loadedCount }} tracks, locked</p>
                 }
               }
-              <div>
-                <button
-                  type="button"
-                  aria-label="More"
-                  aria-haspopup="menu"
-                  [attr.aria-expanded]="menuOpen()"
-                  (click)="menuOpen.set(!menuOpen())"
-                >
-                  ⋯
-                </button>
-                @if (menuOpen()) {
-                  <div role="menu">
-                    <button type="button" role="menuitem" (click)="backToSetup()">
-                      Back to Setup
-                    </button>
-                  </div>
-                }
-              </div>
+              <ng-container [ngTemplateOutlet]="moreMenu" />
               <ng-container [ngTemplateOutlet]="upNext" />
               <ng-container
                 [ngTemplateOutlet]="startRoundButton"
@@ -178,6 +165,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
             @if (snapshot.round; as round) {
               <section aria-labelledby="round">
                 <h2 id="round">Round {{ round.number }}</h2>
+                <ng-container [ngTemplateOutlet]="moreMenu" />
                 @if (countdown() !== null) {
                   <p>
                     <span data-countdown>{{ countdown() }}</span> s left
@@ -200,25 +188,92 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
             @if (snapshot.round; as round) {
               <section aria-labelledby="reveal">
                 <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
+                @if (!isLastReveal()) {
+                  <ng-container [ngTemplateOutlet]="moreMenu" />
+                }
                 <ng-container
                   [ngTemplateOutlet]="trackDetails"
                   [ngTemplateOutletContext]="{ $implicit: round.track }"
                 />
                 <ng-container [ngTemplateOutlet]="guessesTable" />
-                <ng-container [ngTemplateOutlet]="upNext" />
-                <ng-container
-                  [ngTemplateOutlet]="startRoundButton"
-                  [ngTemplateOutletContext]="{
-                    $implicit:
-                      snapshot.tracksLeft === 0
-                        ? 'Every track of the Playlist has played or been skipped.'
-                        : null,
-                  }"
-                />
+                @if (isLastReveal()) {
+                  <!-- Every path to the end goes through a Reveal and this click (#47). -->
+                  <button type="button" [disabled]="showingResults()" (click)="showResults()">
+                    Final results
+                  </button>
+                  @if (resultsError(); as error) {
+                    <p role="alert">{{ error }}</p>
+                  }
+                } @else {
+                  <ng-container [ngTemplateOutlet]="upNext" />
+                  <ng-container
+                    [ngTemplateOutlet]="startRoundButton"
+                    [ngTemplateOutletContext]="{ $implicit: null }"
+                  />
+                }
               </section>
             }
           }
+          @case ('results') {
+            <section aria-labelledby="results">
+              <h2 id="results">Final results</h2>
+              <ol data-standings>
+                @for (standing of snapshot.standings; track standing.nickname) {
+                  <li>
+                    <span data-rank>{{ standing.rank }}</span>
+                    {{ standing.nickname }}
+                    <span data-points>{{ pointsLabel(standing.points) }}</span>
+                  </li>
+                }
+              </ol>
+              <button type="button" (click)="session.send({ type: 'newSession' })">
+                New Session
+              </button>
+            </section>
+          }
         }
+
+        <!-- The ⋯ menu: Back to Setup before the first Round, End Session after it. -->
+        <ng-template #moreMenu>
+          <div>
+            <button
+              type="button"
+              aria-label="More"
+              aria-haspopup="menu"
+              [attr.aria-expanded]="menuOpen()"
+              (click)="menuOpen.set(!menuOpen())"
+            >
+              ⋯
+            </button>
+            @if (menuOpen()) {
+              <div role="menu">
+                @if (snapshot.phase === 'joining') {
+                  <button type="button" role="menuitem" (click)="backToSetup()">
+                    Back to Setup
+                  </button>
+                } @else {
+                  <button type="button" role="menuitem" (click)="askToEndSession()">
+                    End Session
+                  </button>
+                }
+              </div>
+            }
+          </div>
+          @if (confirmingEnd()) {
+            <div
+              role="alertdialog"
+              aria-labelledby="end-session"
+              aria-describedby="end-session-what"
+            >
+              <p id="end-session"><strong>End the Session?</strong></p>
+              <p id="end-session-what">
+                It reveals the current Round first, then only Final results are left.
+              </p>
+              <button type="button" (click)="endSession()">Yes, end it</button>
+              <button type="button" (click)="confirmingEnd.set(false)">Cancel</button>
+            </div>
+          }
+        </ng-template>
 
         <ng-template #guessesTable>
           <table data-guesses>
@@ -257,7 +312,8 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
           </table>
         </ng-template>
 
-        <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed. -->
+        <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed:
+             never the last track in Joining, so Round 1 can always start. -->
         <ng-template #upNext>
           @if (snapshot.upNext; as next) {
             <section data-up-next aria-labelledby="up-next">
@@ -266,9 +322,14 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                 [ngTemplateOutlet]="trackDetails"
                 [ngTemplateOutletContext]="{ $implicit: next }"
               />
-              <button type="button" (click)="session.send({ type: 'skipTrack', trackId: next.id })">
-                Skip
-              </button>
+              @if (snapshot.phase !== 'joining' || snapshot.tracksLeft > 1) {
+                <button
+                  type="button"
+                  (click)="session.send({ type: 'skipTrack', trackId: next.id })"
+                >
+                  Skip
+                </button>
+              }
             </section>
           }
         </ng-template>
@@ -360,10 +421,26 @@ export default class HostPage {
   protected readonly session = injectSession('host');
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
-  protected readonly menuOpen = signal(false);
+  /** Whether the ⋯ menu is open: it closes whenever the phase changes, and on Esc. */
+  protected readonly menuOpen = linkedSignal({
+    source: () => this.snapshot()?.phase,
+    computation: () => false,
+  });
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly startRoundError = signal<string | undefined>(undefined);
+  /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
+  protected readonly confirmingEnd = signal(false);
+  /** Why the server refused *Final results*, shown beside the button. */
+  protected readonly resultsError = signal<string | undefined>(undefined);
+  /** Whether a *Final results* click awaits the server: the button stays disabled meanwhile. */
+  protected readonly showingResults = signal(false);
+  /** Whether this is the last Reveal: no Round is left to play, so it offers only *Final results*. */
+  protected readonly isLastReveal = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'reveal' && snapshot.tracksLeft === 0;
+  });
   private readonly audio = inject(HOST_AUDIO);
+  private readonly winnerSound = inject(WINNER_SOUND);
 
   protected readonly listedPlaylists = computed(() => {
     const playlists = this.snapshot()?.playlists;
@@ -419,6 +496,15 @@ export default class HostPage {
         // Wait again on the next snapshot: skipping a track that never plays comes with #55.
         () => (reportedRound = number - 1),
       );
+    });
+
+    // Play the winner sound once, as the Session moves from the Reveal to the Results: not on the
+    // ack, so a second click, or a reload at the Results, never plays it again.
+    let lastPhase: HostSnapshot['phase'] | undefined;
+    effect(() => {
+      const phase = this.snapshot()?.phase;
+      if (lastPhase === 'reveal' && phase === 'results') this.winnerSound.play();
+      lastPhase = phase;
     });
 
     let askedForPlaylists = false;
@@ -502,9 +588,41 @@ export default class HostPage {
     if (!ack.ok) this.startRoundError.set(ack.error);
   }
 
+  /** Goes back to Setup from Joining, unlocking the Playlist. */
   protected backToSetup(): void {
     this.menuOpen.set(false);
     this.session.send({ type: 'backToSetup' });
+  }
+
+  /** Esc closes the ⋯ menu and cancels a confirm. */
+  protected closeMenus(): void {
+    this.menuOpen.set(false);
+    this.confirmingEnd.set(false);
+  }
+
+  /** Asks the Host to confirm *End Session*, which can't be undone. */
+  protected askToEndSession(): void {
+    this.menuOpen.set(false);
+    this.confirmingEnd.set(true);
+  }
+
+  /** Ends the Session once the Host confirmed: the server reveals the Round playing first. */
+  protected endSession(): void {
+    this.confirmingEnd.set(false);
+    this.session.send({ type: 'endSession' });
+  }
+
+  /**
+   * Asks for the Results. The winner sound, the only sound effect (ADR 0001), is unlocked within
+   * the Host's click, so the browser lets it play once the Results arrive.
+   */
+  protected async showResults(): Promise<void> {
+    this.winnerSound.unlock();
+    this.resultsError.set(undefined);
+    this.showingResults.set(true);
+    const ack = await this.session.sendWithAck({ type: 'showResults' });
+    this.showingResults.set(false);
+    if (!ack.ok) this.resultsError.set(ack.error);
   }
 }
 

@@ -8,6 +8,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
+import { words } from '../session/words';
 import BoardPage from './board-page';
 
 /** A Board snapshot in Setup, before Players can join. */
@@ -34,6 +35,12 @@ const WITH_PLAYERS: BoardSnapshot = {
     { nickname: 'Bob Marley', color: '#1FE5FF' },
   ],
 };
+
+/**
+ * How long a spec waits for the QR code: generating it takes over a second on a slow CI runner
+ * with coverage, past `vi.waitFor`'s default.
+ */
+const QR_CODE_TIMEOUT_MS = 5_000;
 
 describe('the Board', () => {
   let fixture: ComponentFixture<BoardPage>;
@@ -94,10 +101,13 @@ describe('the Board', () => {
     it('shows the join URL as a QR code and as text to type', async () => {
       emit(SNAPSHOT_EVENT, JOINING);
 
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
-      });
+      await vi.waitFor(
+        () => {
+          fixture.detectChanges();
+          expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
+        },
+        { timeout: QR_CODE_TIMEOUT_MS },
+      );
       expect(page().textContent).toContain('Scan to join');
       expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
     });
@@ -208,7 +218,7 @@ describe('the Board', () => {
             mark.getAttribute('data-field'),
             mark.getAttribute('data-mark'),
             mark.getAttribute('aria-label'),
-            mark.textContent?.replace(/\s+/g, ' ').trim(),
+            words(mark),
           ]),
         ]),
       ).toEqual([
@@ -259,10 +269,13 @@ describe('the Board', () => {
         ...REVEALED,
       });
 
-      await vi.waitFor(() => {
-        fixture.detectChanges();
-        expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
-      });
+      await vi.waitFor(
+        () => {
+          fixture.detectChanges();
+          expect(page().querySelector('[data-join-qr] img')).not.toBeNull();
+        },
+        { timeout: QR_CODE_TIMEOUT_MS },
+      );
       expect(page().querySelector('[data-join-url]')?.textContent).toBe('192.168.1.5:8888/play');
     });
 
@@ -357,6 +370,70 @@ describe('the Board', () => {
           ),
         ),
       ).toEqual(['#FF2E93', '#1FE5FF']);
+    });
+  });
+
+  describe('the Results', () => {
+    const color = (index: number) => PLAYER_COLORS[index];
+    /** Five Players: Bob and Alice share rank 1, so no one is 2nd; Dave is fifth. */
+    const RESULTS: BoardSnapshot = {
+      ...SETUP,
+      phase: 'results',
+      standings: [
+        { nickname: 'Bob', color: color(1), points: 9, rank: 1, isNew: false },
+        { nickname: 'Alice', color: color(0), points: 9, rank: 1, isNew: false },
+        { nickname: 'Carol', color: color(2), points: 4, rank: 3, isNew: false },
+        { nickname: 'Erin', color: color(4), points: 1, rank: 4, isNew: false },
+        { nickname: 'Dave', color: color(3), points: 0, rank: 5, isNew: true },
+      ],
+    };
+
+    it('shows a podium of the first three ranks, Players sharing a rank on the same step', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(page().querySelector('h2')?.textContent).toContain('Final results');
+      const steps = [...page().querySelectorAll('[data-podium] [data-rank]')];
+      expect(
+        steps.map((step) => [
+          step.getAttribute('data-rank'),
+          [...step.querySelectorAll('.nickname')].map((name) => name.textContent?.trim()),
+          step.querySelector('.total')?.textContent?.trim(),
+        ]),
+      ).toEqual([
+        ['1', ['Bob', 'Alice'], '9'],
+        ['3', ['Carol'], '4'],
+      ]);
+    });
+
+    it('lists everyone below the podium with their rank and points', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(
+        [...page().querySelectorAll('[data-rest] li')].map((line) =>
+          ['.rank', '.nickname', '.total'].map((part) => words(line.querySelector(part))),
+        ),
+      ).toEqual([
+        ['4', 'Erin', '1'],
+        ['5', 'Dave', '0'],
+      ]);
+    });
+
+    it('stands each Player on the podium in their neon color', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(
+        [...page().querySelectorAll('[data-podium] [data-player-avatar]')].map((avatar) =>
+          (avatar as HTMLElement).style.getPropertyValue('--avatar-color'),
+        ),
+      ).toEqual([color(1), color(0), color(2)]);
+    });
+
+    it('shows no track, Guesses nor QR code at the Results', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(page().querySelector('[data-reveal]')).toBeNull();
+      expect(page().querySelector('[data-revealed-guesses]')).toBeNull();
+      expect(page().querySelector('[data-join-qr]')).toBeNull();
     });
   });
 });

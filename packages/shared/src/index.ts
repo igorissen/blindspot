@@ -252,7 +252,8 @@ export interface BoardPlayerSummary {
 
 /**
  * Where a Player stands in the Session (#43): their points so far and their rank, 1 for the most.
- * Players with as many points share a rank, and the next rank skips past them.
+ * Players with as many points share a rank, and the next rank skips past them; at the Results,
+ * ties go to the lowest total time over right Guesses first (#47).
  */
 export interface Standing {
   points: number;
@@ -314,6 +315,13 @@ export interface HostSnapshot extends SnapshotBase {
    * it; `null` in Setup, while a Round plays, or once every track has played or been skipped.
    */
   upNext: UpNext | null;
+  /** Every Player's final Standing, best first, at the Results; `null` until then. */
+  standings: HostStanding[] | null;
+}
+
+/** One Player's line in the final Standings the Host Console shows. */
+export interface HostStanding extends Standing {
+  nickname: string;
 }
 
 export interface BoardSnapshot extends SnapshotBase {
@@ -332,7 +340,10 @@ export interface BoardSnapshot extends SnapshotBase {
   reveal: TrackDetails | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
   revealedGuesses: BoardNamedGuesses[] | null;
-  /** Every Player's standing in the Session, most points first, at the Reveal; `null` until then. */
+  /**
+   * Every Player's standing in the Session, most points first, at the Reveal, and at the Results,
+   * where ties go to the lowest total time over right Guesses; `null` in every other phase.
+   */
   standings: BoardStanding[] | null;
 }
 
@@ -358,7 +369,10 @@ export interface PlayerSnapshot extends SnapshotBase {
   yourDrafts: PlayerDrafts | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
   revealedGuesses: NamedGuesses[] | null;
-  /** This Player's own points and rank in the Session at the Reveal; `null` until then. */
+  /**
+   * This Player's own points and rank in the Session at the Reveal, and their final rank at the
+   * Results; `null` in every other phase.
+   */
   yourStanding: Standing | null;
 }
 

@@ -8,6 +8,7 @@ import {
   type HostSnapshot,
   PLAYER_COLORS,
   type RoundSettings,
+  type SignIn,
 } from '@blindspot/shared';
 import { networkInterfaces } from 'node:os';
 import { io, type Socket } from 'socket.io-client';
@@ -91,6 +92,7 @@ describe('the Session gateway', () => {
         round: null,
         tracksLeft: 0,
         upNext: null,
+        standings: null,
       },
     ]);
   });
@@ -345,6 +347,7 @@ describe('the Session gateway', () => {
         tracksLeft: 2,
         // The server shuffles with a random seed, so either playable track may be up next.
         upNext: expect.objectContaining({ id: expect.stringMatching(/^p[14]$/) }),
+        standings: null,
       },
       {
         phase: 'joining',
@@ -682,9 +685,9 @@ describe('the Session gateway', () => {
       ]);
 
     /** A Session in Joining with Alice in, from a Host Console, a Board and Alice's Controller. */
-    async function joined() {
+    async function joined(music = solo()) {
       await server.close();
-      server = await startTestServer({ music: solo() });
+      server = await startTestServer({ music });
       const host = await server.connect('host');
       await send(host, { type: 'pickPlaylist', playlistId: 'solo' });
       await host.snapshotWhere(loadedParty);
@@ -722,8 +725,8 @@ describe('the Session gateway', () => {
     });
 
     /** Starts the first Round and reports its track playing. */
-    async function playing() {
-      const displays = await joined();
+    async function playing(music?: FakeMusicSource) {
+      const displays = await joined(music);
       await send(displays.host, { type: 'startRound' });
       await send(displays.host, { type: 'trackPlaying', round: 1 });
       return displays;
@@ -986,6 +989,72 @@ describe('the Session gateway', () => {
 
         await board.snapshotWhere(revealed);
         expect(server.music.pauses).toBe(1);
+      });
+    });
+
+    describe('New Session', () => {
+      /** The Results of a Session of one Round, which Alice played. */
+      async function results(music?: FakeMusicSource) {
+        const displays = await playing(music);
+        await send(displays.host, { type: 'endRound' });
+        expect(await send(displays.host, { type: 'showResults' })).toEqual({ ok: true });
+        await displays.player.snapshotWhere((snapshot) => snapshot.phase === 'results');
+        return displays;
+      }
+
+      it('keeps the Spotify sign-in, the Playlist and settings, and refuses the old playerTokens', async () => {
+        const signedIn = Object.assign(solo(), { signIn: (): SignIn => ({ status: 'signedIn' }) });
+        const { host, player } = await results(signedIn);
+        const token = player.snapshots.find(({ you }) => you)!.you!.token;
+
+        const next = [host.nextSnapshot(), player.nextSnapshot()] as const;
+
+        expect(await send(host, { type: 'newSession' })).toEqual({ ok: true });
+
+        const setup = await next[0];
+        expect(setup).toMatchObject({
+          signIn: { status: 'signedIn' },
+          playlist: { status: 'loaded', id: 'solo' },
+          settings: { roundLengthSeconds: 30, startPosition: 'fixed', fixedOffsetSeconds: 45 },
+          players: [],
+          round: null,
+        });
+        expect(setup.phase).toBe('setup');
+        expect((await next[1]).you).toBeNull();
+        const reconnected = await server.connect('play', token);
+        expect(reconnected.snapshots[0].you).toBeNull();
+        await send(host, { type: 'startSession' });
+        expect(
+          await player.socket.emitWithAck(COMMAND_EVENT, {
+            type: 'sendGuess',
+            field: 'title',
+            text: 'x',
+          }),
+        ).toEqual({ ok: false, error: 'Join the Session before you guess.' });
+      });
+
+      it('lets a Controller of the old Session join the new one', async () => {
+        const { host, player } = await results();
+        await send(host, { type: 'newSession' });
+        await send(host, { type: 'startSession' });
+
+        expect(
+          await player.socket.emitWithAck(COMMAND_EVENT, {
+            type: 'joinSession',
+            nickname: 'Alice',
+          }),
+        ).toEqual({ ok: true });
+        const rejoined = await host.snapshotWhere((snapshot) => snapshot.players.length === 1);
+        expect(rejoined.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
+      });
+
+      it('refuses a join at the Results: the Session has ended', async () => {
+        await results();
+        const late = await server.connect('play');
+
+        expect(
+          await late.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Bob' }),
+        ).toEqual({ ok: false, error: 'This Session has ended.' });
       });
     });
 

@@ -60,6 +60,12 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('skipTrack'), trackId: v.pipe(v.string(), v.nonEmpty()) }),
   /** *End Round early*: the same as a timeout. */
   v.object({ type: v.literal('endRound') }),
+  /** *End Session* after the first Round: reveals the Round playing, and leaves no Round to play. */
+  v.object({ type: v.literal('endSession') }),
+  /** *Final results*, from a Reveal with no Round left to play: the Session's last screen. */
+  v.object({ type: v.literal('showResults') }),
+  /** *New Session* from the Results: Setup again, with the same Playlist and settings, and no Player. */
+  v.object({ type: v.literal('newSession') }),
   /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
   v.object({
     type: v.literal('trackPlaying'),
@@ -108,6 +114,9 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   skipTrack: 'host',
   trackPlaying: 'host',
   endRound: 'host',
+  endSession: 'host',
+  showResults: 'host',
+  newSession: 'host',
   joinSession: 'play',
   draftGuess: 'play',
   sendGuess: 'play',

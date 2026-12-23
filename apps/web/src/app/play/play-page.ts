@@ -25,7 +25,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * own Send and Pass, locked once either is used. What the Player types goes to the server as a
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
  * track, the Player's own points, grade and rank, and every Player's Guesses and points. A Player
- * who joined during a Round is told they play from the next one.
+ * who joined during a Round is told they play from the next one. At the Results it shows the
+ * Player's final rank.
  */
 @Component({
   selector: 'bs-play-page',
@@ -37,6 +38,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     @if (snapshot(); as snapshot) {
       @if (!snapshot.you && snapshot.phase === 'setup') {
         <p>The Session is not open yet. Ask the Host to start it.</p>
+      } @else if (!snapshot.you && snapshot.phase === 'results') {
+        <p>This Session has ended. Join the next one when the Host starts it.</p>
       } @else {
         @if (snapshot.you; as you) {
           <p>
@@ -116,7 +119,14 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             </figcaption>
           </figure>
         }
-        @if (snapshot.yourStanding; as standing) {
+        @if (snapshot.phase === 'results' && snapshot.yourStanding; as standing) {
+          <p data-final-rank>
+            @if (standing.rank === 1) {
+              <strong>You won!</strong>
+            }
+            Final rank {{ standing.rank }} · {{ pointsLabel(standing.points) }}
+          </p>
+        } @else if (snapshot.yourStanding; as standing) {
           <p data-your-score>
             @if (yourRoundScore(); as score) {
               <strong>{{ gradeNames[score.grade] }}</strong> · {{ pointsWonLabel(score.points) }} ·
