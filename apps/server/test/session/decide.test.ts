@@ -1715,7 +1715,7 @@ describe('decide', () => {
       ],
       ['one field auto-submitted', [['tok-1', 'title', 'Hey Jude', 'draft']], 1, 'good'],
       ['nothing right', [['tok-1', 'title', 'Yesterday']], 0, 'missed'],
-    ])('grades Alice’s %s: %i points, %s', (_, steps, expectedPoints, grade) => {
+    ])('grades Alice’s %s', (_, steps, expectedPoints, grade) => {
       const alice = snapshotFor(revealedAfter(steps), 'host', CONTEXT).round?.guesses[0].score;
 
       expect(alice?.points).toBe(expectedPoints);
