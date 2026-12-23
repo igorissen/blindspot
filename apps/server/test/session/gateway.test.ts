@@ -103,6 +103,7 @@ describe('the Session gateway', () => {
         players: [],
         round: null,
         reveal: null,
+        revealedGuesses: null,
       },
     ]);
   });
@@ -111,7 +112,15 @@ describe('the Session gateway', () => {
     const { snapshots } = await server.connect('play');
 
     expect(snapshots).toEqual([
-      { phase: 'setup', serverNow: server.clock.now(), you: null, round: null, reveal: null },
+      {
+        phase: 'setup',
+        serverNow: server.clock.now(),
+        you: null,
+        round: null,
+        reveal: null,
+        yourGuesses: null,
+        revealedGuesses: null,
+      },
     ]);
   });
 
@@ -334,8 +343,17 @@ describe('the Session gateway', () => {
         players: [],
         round: null,
         reveal: null,
+        revealedGuesses: null,
       },
-      { phase: 'joining', serverNow, you: null, round: null, reveal: null },
+      {
+        phase: 'joining',
+        serverNow,
+        you: null,
+        round: null,
+        reveal: null,
+        yourGuesses: null,
+        revealedGuesses: null,
+      },
     ]);
   });
 
@@ -746,6 +764,131 @@ describe('the Session gateway', () => {
           /only-track|Secret Song|Hidden Band|Masked Guest/,
         );
       }
+    });
+
+    describe('Guesses', () => {
+      const guess = (display: TestDisplay<'play'>, command: Command): Promise<CommandAck> =>
+        display.socket.emitWithAck(COMMAND_EVENT, command);
+
+      /** The first Round playing, with Alice and Bob in. */
+      async function bothPlaying() {
+        const displays = await joined();
+        const bob = await server.connect('play');
+        await bob.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Bob' });
+        await bob.snapshotWhere((snapshot) => snapshot.you !== null);
+        await send(displays.host, { type: 'startRound' });
+        await send(displays.host, { type: 'trackPlaying', round: 1 });
+        await bob.snapshotWhere((snapshot) => snapshot.round?.roundEndsAt != null);
+        return { ...displays, alice: displays.player, bob };
+      }
+
+      it('shows the Host Console each Guess text as it arrives', async () => {
+        const { host, alice } = await bothPlaying();
+
+        expect(
+          await guess(alice, { type: 'sendGuess', field: 'title', text: '  Secret Song ' }),
+        ).toEqual({ ok: true });
+        expect(await guess(alice, { type: 'passGuess', field: 'artist' })).toEqual({ ok: true });
+
+        const snapshot = await host.snapshotWhere(
+          (s) => s.round?.guesses[0].guesses.artist != null,
+        );
+        expect(snapshot.round?.guesses).toEqual([
+          {
+            nickname: 'Alice',
+            guesses: {
+              title: { status: 'sent', text: 'Secret Song' },
+              artist: { status: 'passed' },
+            },
+          },
+          { nickname: 'Bob', guesses: { title: null, artist: null } },
+        ]);
+      });
+
+      it('refuses a second Send or Pass on a locked field', async () => {
+        const { alice } = await bothPlaying();
+        await guess(alice, { type: 'passGuess', field: 'title' });
+
+        const locked = { ok: false, error: 'You already sent or passed this field.' };
+        expect(await guess(alice, { type: 'sendGuess', field: 'title', text: 'Late' })).toEqual(
+          locked,
+        );
+        expect(await guess(alice, { type: 'passGuess', field: 'title' })).toEqual(locked);
+      });
+
+      it('refuses a Guess from a Controller that has not joined', async () => {
+        await bothPlaying();
+        const stranger = await server.connect('play');
+
+        expect(await guess(stranger, { type: 'passGuess', field: 'title' })).toEqual({
+          ok: false,
+          error: 'Join the Session before you guess.',
+        });
+      });
+
+      it('refuses a Send with no text', async () => {
+        const { alice } = await bothPlaying();
+
+        const ack = await guess(alice, { type: 'sendGuess', field: 'title', text: '   ' });
+
+        expect(ack.ok).toBe(false);
+        expect(ack).toMatchObject({ error: expect.stringContaining('Invalid command') });
+      });
+
+      it('refuses a Guess before the track plays', async () => {
+        const { host, player } = await joined();
+        await send(host, { type: 'startRound' });
+
+        expect(await guess(player, { type: 'passGuess', field: 'title' })).toEqual({
+          ok: false,
+          error: 'Guessing is closed: it opens with the track and ends at the Reveal.',
+        });
+      });
+
+      it('never sends a Player another Player’s Guess text, nor the Board any, before the Reveal', async () => {
+        const { board, alice, bob } = await bothPlaying();
+        await guess(alice, { type: 'sendGuess', field: 'title', text: 'Alice-title-guess' });
+        await guess(bob, { type: 'sendGuess', field: 'artist', text: 'Bob-artist-guess' });
+        await guess(alice, { type: 'sendGuess', field: 'artist', text: 'Alice-artist-guess' });
+        await guess(bob, { type: 'passGuess', field: 'title' });
+        await alice.snapshotWhere((s) => s.yourGuesses?.artist != null);
+        await bob.snapshotWhere((s) => s.yourGuesses?.title != null);
+        server.clock.advance(30_000);
+        for (const display of [board, alice, bob] as TestDisplay<Display>[]) {
+          await display.snapshotWhere(revealed);
+        }
+
+        const beforeReveal = <S extends { phase: string }>(snapshots: S[]) =>
+          snapshots.filter((snapshot) => !revealed(snapshot)).map((s) => JSON.stringify(s));
+        expect(alice.snapshots.some((s) => s.yourGuesses?.title?.status === 'sent')).toBe(true);
+        for (const snapshot of beforeReveal(alice.snapshots)) {
+          expect(snapshot).not.toContain('Bob-');
+        }
+        for (const snapshot of beforeReveal(bob.snapshots)) {
+          expect(snapshot).not.toContain('Alice-');
+        }
+        for (const snapshot of beforeReveal(board.snapshots)) {
+          expect(snapshot).not.toMatch(/Alice-|Bob-/);
+        }
+      });
+
+      it('lists every Player’s Guesses on the Board and the phones at the Reveal', async () => {
+        const { host, board, alice, bob } = await bothPlaying();
+        await guess(alice, { type: 'sendGuess', field: 'title', text: 'Secret Song' });
+        await guess(bob, { type: 'passGuess', field: 'artist' });
+        await send(host, { type: 'endRound' });
+
+        const everyone = [
+          {
+            nickname: 'Alice',
+            guesses: { title: { status: 'sent', text: 'Secret Song' }, artist: null },
+          },
+          { nickname: 'Bob', guesses: { title: null, artist: { status: 'passed' } } },
+        ];
+        for (const display of [board, alice, bob] as TestDisplay<'board' | 'play'>[]) {
+          expect((await display.snapshotWhere(revealed)).revealedGuesses).toEqual(everyone);
+        }
+      });
     });
 
     it('refuses the first Round while no Player has joined', async () => {

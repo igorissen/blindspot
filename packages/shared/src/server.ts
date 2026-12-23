@@ -9,6 +9,8 @@ import {
   type Display,
   DISPLAYS,
   FIXED_OFFSET_SECONDS,
+  GUESS_FIELDS,
+  MAX_GUESS_LENGTH,
   MAX_PLAYLIST_LINK_LENGTH,
   ROUND_LENGTH_SECONDS,
   START_POSITIONS,
@@ -69,6 +71,14 @@ export const CommandSchema = v.variant('type', [
     type: v.literal('joinSession'),
     nickname: v.pipe(v.string(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
   }),
+  /** The Player Controller sends a Guess for one field, which locks it. The Send button needs text. */
+  v.object({
+    type: v.literal('sendGuess'),
+    field: v.picklist(GUESS_FIELDS),
+    text: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(MAX_GUESS_LENGTH)),
+  }),
+  /** The Player Controller passes one field, which locks it. */
+  v.object({ type: v.literal('passGuess'), field: v.picklist(GUESS_FIELDS) }),
 ]);
 
 /**
@@ -87,4 +97,6 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   trackPlaying: 'host',
   endRound: 'host',
   joinSession: 'play',
+  sendGuess: 'play',
+  passGuess: 'play',
 };

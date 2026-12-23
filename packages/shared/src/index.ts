@@ -98,6 +98,26 @@ export function normalize(text: string): string {
     .replace(/^the /, '');
 }
 
+/** The two fields a Player guesses each Round. Pink always means Title, and cyan always means Artist (#13). */
+export const GUESS_FIELDS = ['title', 'artist'] as const;
+
+export type GuessField = (typeof GUESS_FIELDS)[number];
+
+/** The longest Guess a Player may send, after trimming: well past any track title. */
+export const MAX_GUESS_LENGTH = 200;
+
+/** A Player's Guess for one field, locked once made: the text they sent, or that they passed. */
+export type Guess = { status: 'sent'; text: string } | { status: 'passed' };
+
+/** A Player's Guesses in a Round, one per field: `null` while that field is still open. */
+export type PlayerGuesses = Record<GuessField, Guess | null>;
+
+/** One Player's Guesses in a Round, by Nickname. */
+export interface NamedGuesses {
+  nickname: string;
+  guesses: PlayerGuesses;
+}
+
 /** The server's acknowledgement of a command. */
 export type CommandAck = { ok: true } | { ok: false; error: string };
 
@@ -182,8 +202,11 @@ export interface HostSnapshot extends SnapshotBase {
   settings: RoundSettings;
   /** The Players who joined, in join order. */
   players: PlayerSummary[];
-  /** The current Round with its track, which the Host Console always shows; `null` before the first Round. */
-  round: (RoundTimer & { track: TrackDetails }) | null;
+  /**
+   * The current Round with its track and every Player's Guesses as they arrive, in join order,
+   * which the Host Console always shows; `null` before the first Round.
+   */
+  round: (RoundTimer & { track: TrackDetails; guesses: NamedGuesses[] }) | null;
 }
 
 export interface BoardSnapshot extends SnapshotBase {
@@ -195,6 +218,8 @@ export interface BoardSnapshot extends SnapshotBase {
   round: RoundTimer | null;
   /** The track, once the Round is revealed; `null` until then. */
   reveal: TrackDetails | null;
+  /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
+  revealedGuesses: NamedGuesses[] | null;
 }
 
 /** The Player a Player Controller belongs to, as only that Controller sees them. */
@@ -210,6 +235,10 @@ export interface PlayerSnapshot extends SnapshotBase {
   round: RoundTimer | null;
   /** The track, once the Round is revealed; `null` until then. */
   reveal: TrackDetails | null;
+  /** This Player's own Guesses in the current Round; `null` before their first Round. */
+  yourGuesses: PlayerGuesses | null;
+  /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
+  revealedGuesses: NamedGuesses[] | null;
 }
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */

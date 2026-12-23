@@ -1,4 +1,9 @@
-import { PLAYER_COLORS, type PlaylistSummary, type RoundSettings } from '@blindspot/shared';
+import {
+  type GuessField,
+  PLAYER_COLORS,
+  type PlaylistSummary,
+  type RoundSettings,
+} from '@blindspot/shared';
 import { describe, expect, it } from 'vitest';
 import {
   decide,
@@ -581,6 +586,7 @@ describe('decide', () => {
           ],
           round: null,
           reveal: null,
+          revealedGuesses: null,
         });
       });
     });
@@ -592,10 +598,11 @@ describe('decide', () => {
       nickname,
       token,
     });
-    /** Joining with Alice in, the Playlist shuffled, and `settings` set. */
+    /** Joining with Alice (tok-1) and Bob (tok-2) in, the Playlist shuffled, and `settings` set. */
     const ready = (settings?: RoundSettings) => {
       const started = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
-      const joined = decide(started, join('Alice', 'tok-1'), 2_000).state;
+      const alice = decide(started, join('Alice', 'tok-1'), 2_000).state;
+      const joined = decide(alice, join('Bob', 'tok-2'), 2_100).state;
       return settings
         ? decide(joined, { type: 'setRoundSettings', settings }, 2_500).state
         : joined;
@@ -719,6 +726,93 @@ describe('decide', () => {
       expect(effects).toEqual([]);
     });
 
+    const sendGuess = (token: string, field: GuessField, text: string): SessionCommand => ({
+      type: 'sendGuess',
+      token,
+      field,
+      text,
+    });
+    const passGuess = (token: string, field: GuessField): SessionCommand => ({
+      type: 'passGuess',
+      token,
+      field,
+    });
+
+    describe('Guesses', () => {
+      it('records a Guess the Player sends, timed when the server received it, and broadcasts it', () => {
+        const { state, effects } = decide(
+          playing(),
+          sendGuess('tok-1', 'title', 'Track t1'),
+          7_600,
+        );
+
+        expect(state.round?.guesses).toEqual([
+          {
+            token: 'tok-1',
+            field: 'title',
+            guess: { status: 'sent', text: 'Track t1' },
+            receivedAt: 7_600,
+          },
+        ]);
+        expect(effects).toEqual([{ type: 'broadcast' }]);
+      });
+
+      it.each<[string, SessionCommand]>([
+        ['sent', sendGuess('tok-1', 'title', 'Track t1')],
+        ['passed', passGuess('tok-1', 'title')],
+      ])('refuses a second Send or Pass on a field the Player %s: it is locked', (_, first) => {
+        const locked = decide(playing(), first, 5_000).state;
+
+        for (const second of [sendGuess('tok-1', 'title', 'Other'), passGuess('tok-1', 'title')]) {
+          const { state, effects, refusal } = decide(locked, second, 6_000);
+
+          expect(state).toBe(locked);
+          expect(effects).toEqual([]);
+          expect(refusal).toBe('locked');
+        }
+      });
+
+      it('lets the Player send or pass the other field once one is locked', () => {
+        const titleSent = decide(playing(), sendGuess('tok-1', 'title', 'Track t1'), 5_000).state;
+
+        const { state, refusal } = decide(titleSent, passGuess('tok-1', 'artist'), 6_000);
+
+        expect(refusal).toBeUndefined();
+        expect(state.round?.guesses.map(({ field, guess }) => [field, guess.status])).toEqual([
+          ['title', 'sent'],
+          ['artist', 'passed'],
+        ]);
+      });
+
+      it.each<[string, () => SessionState]>([
+        ['in Joining, before the first Round', () => ready()],
+        ['before the track plays: guessing opens with the first note', () => starting()],
+        ['at the Reveal', () => decide(playing(), { type: 'endRound' }, 10_000).state],
+      ])('refuses a Guess %s', (_, before) => {
+        const closed = before();
+
+        for (const command of [
+          sendGuess('tok-1', 'title', 'Track t1'),
+          passGuess('tok-1', 'artist'),
+        ]) {
+          const { state, effects, refusal } = decide(closed, command, 12_000);
+
+          expect(state).toBe(closed);
+          expect(effects).toEqual([]);
+          expect(refusal).toBe('guessingClosed');
+        }
+      });
+
+      it('refuses a Guess from a token that is no Player’s', () => {
+        const before = playing();
+        const { state, effects, refusal } = decide(before, passGuess('tok-x', 'title'), 5_000);
+
+        expect(state).toBe(before);
+        expect(effects).toEqual([]);
+        expect(refusal).toBe('notJoined');
+      });
+    });
+
     describe('snapshots', () => {
       it('always shows the Host Console the current track', () => {
         const state = playing();
@@ -732,8 +826,85 @@ describe('decide', () => {
             artists: ['Band', 'Guest'],
             coverUrl: `https://covers.example/${id}.jpg`,
           },
+          guesses: [
+            { nickname: 'Alice', guesses: { title: null, artist: null } },
+            { nickname: 'Bob', guesses: { title: null, artist: null } },
+          ],
         });
       });
+
+      /** The first Round, with Alice's Title sent and Artist passed, and Bob's Artist sent. */
+      const guessed = () =>
+        [
+          sendGuess('tok-1', 'title', 'Alice title'),
+          passGuess('tok-1', 'artist'),
+          sendGuess('tok-2', 'artist', 'Bob artist'),
+        ].reduce((state, command, index) => decide(state, command, 5_000 + index).state, playing());
+
+      it('shows the Host Console each Player’s Guesses as they arrive', () => {
+        expect(snapshotFor(guessed(), 'host', CONTEXT).round?.guesses).toEqual([
+          {
+            nickname: 'Alice',
+            guesses: {
+              title: { status: 'sent', text: 'Alice title' },
+              artist: { status: 'passed' },
+            },
+          },
+          {
+            nickname: 'Bob',
+            guesses: { title: null, artist: { status: 'sent', text: 'Bob artist' } },
+          },
+        ]);
+      });
+
+      it('shows a Player only their own Guesses before the Reveal', () => {
+        const alice = snapshotFor(guessed(), 'play', CONTEXT, 'tok-1');
+        const bob = snapshotFor(guessed(), 'play', CONTEXT, 'tok-2');
+
+        expect(alice.yourGuesses).toEqual({
+          title: { status: 'sent', text: 'Alice title' },
+          artist: { status: 'passed' },
+        });
+        expect(bob.yourGuesses).toEqual({
+          title: null,
+          artist: { status: 'sent', text: 'Bob artist' },
+        });
+        expect(alice.revealedGuesses).toBeNull();
+        expect(JSON.stringify(alice)).not.toContain('Bob artist');
+        expect(JSON.stringify(bob)).not.toContain('Alice title');
+      });
+
+      it('shows the Board no Guess before the Reveal', () => {
+        const board = snapshotFor(guessed(), 'board', CONTEXT);
+
+        expect(board.revealedGuesses).toBeNull();
+        expect(JSON.stringify(board)).not.toMatch(/Alice title|Bob artist/);
+      });
+
+      it('shows a Player who has not joined no Guesses', () => {
+        expect(snapshotFor(guessed(), 'play', CONTEXT).yourGuesses).toBeNull();
+      });
+
+      it.each(['board', 'play'] as const)(
+        'lists every Player’s Guesses on the %s at the Reveal, in join order',
+        (display) => {
+          const state = decide(guessed(), { type: 'endRound' }, 10_000).state;
+
+          expect(snapshotFor(state, display, CONTEXT, 'tok-1').revealedGuesses).toEqual([
+            {
+              nickname: 'Alice',
+              guesses: {
+                title: { status: 'sent', text: 'Alice title' },
+                artist: { status: 'passed' },
+              },
+            },
+            {
+              nickname: 'Bob',
+              guesses: { title: null, artist: { status: 'sent', text: 'Bob artist' } },
+            },
+          ]);
+        },
+      );
 
       it.each(['board', 'play'] as const)(
         'shows the %s the countdown and nothing of the track before the Reveal',

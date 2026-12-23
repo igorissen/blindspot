@@ -1,5 +1,6 @@
 import {
   COMMAND_EVENT,
+  type Command,
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
   DISPLAY_NAMES,
@@ -212,6 +213,9 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       if (command.output.type === 'joinSession') {
         return this.handleJoin(socket, command.output.nickname);
       }
+      if (command.output.type === 'sendGuess' || command.output.type === 'passGuess') {
+        return this.handleGuess(socket, command.output);
+      }
       const refusal = this.dispatch(command.output);
       return refusal ? { ok: false, error: refusalMessage(refusal) } : { ok: true };
     } catch (error) {
@@ -239,6 +243,20 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     this.tokenSockets.set(token, new Set([socket]));
     this.effects.run(effects);
     return { ok: true };
+  }
+
+  /**
+   * Sends or passes a Guess for the Player whose token `socket` holds: the core decides whether
+   * the field is open, and the Player is named by the token, never by anything the phone sends.
+   */
+  private handleGuess(
+    socket: Socket,
+    command: Extract<Command, { type: 'sendGuess' | 'passGuess' }>,
+  ): CommandAck {
+    const token = this.playSockets.get(socket);
+    if (!token) return { ok: false, error: refusalMessage('notJoined') };
+    const refusal = this.dispatch({ ...command, token });
+    return refusal ? { ok: false, error: refusalMessage(refusal) } : { ok: true };
   }
 
   /** Whether `socket` connected as `display` and, for the Host Console or Board, is the tab that took over last. */
@@ -307,6 +325,12 @@ function refusalMessage(reason: Refusal): string {
       return 'That Nickname is taken.';
     case 'invalid':
       return `Nicknames are ${NICKNAME_LIMITS.min}–${NICKNAME_LIMITS.max} characters.`;
+    case 'guessingClosed':
+      return 'Guessing is closed: it opens with the track and ends at the Reveal.';
+    case 'notJoined':
+      return 'Join the Session before you guess.';
+    case 'locked':
+      return 'You already sent or passed this field.';
   }
 }
 

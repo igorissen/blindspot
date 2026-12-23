@@ -1,6 +1,9 @@
 import type {
   BoardPlayerSummary,
+  GuessField,
   HostSnapshot,
+  NamedGuesses,
+  PlayerGuesses,
   RoundTimer,
   TrackDetails,
   Display,
@@ -33,7 +36,7 @@ const PROJECTIONS: {
     playlist: state.playlist && hostPlaylist(state.playlist),
     settings: state.settings,
     players: playerSummaries(state.players),
-    round: state.round && hostRound(state.round),
+    round: state.round && hostRound(state.round, state.players),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -42,6 +45,7 @@ const PROJECTIONS: {
     players: boardPlayerSummaries(state.players),
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
+    revealedGuesses: revealedGuesses(state),
   }),
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
@@ -49,6 +53,8 @@ const PROJECTIONS: {
     you: playerToken ? ownPlayer(state.players, playerToken) : null,
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
+    yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
+    revealedGuesses: revealedGuesses(state),
   }),
 };
 
@@ -96,9 +102,31 @@ function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
   return player ? { nickname: player.nickname, token: player.token } : null;
 }
 
-/** The Round as the Host Console sees it: its countdown and, always, its track. */
-function hostRound(round: Round): HostSnapshot['round'] {
-  return { ...roundTimer(round), track: trackDetails(round) };
+/** The Round as the Host Console sees it: its countdown and, always, its track and every Guess. */
+function hostRound(round: Round, players: Player[]): HostSnapshot['round'] {
+  return {
+    ...roundTimer(round),
+    track: trackDetails(round),
+    guesses: namedGuesses(round, players),
+  };
+}
+
+/** Every Player's Guesses in `round`, in join order. */
+function namedGuesses(round: Round, players: Player[]): NamedGuesses[] {
+  return players.map(({ token, nickname }) => ({ nickname, guesses: guessesOf(round, token) }));
+}
+
+/** A Player's own Guesses in the current Round, the only Guess text their snapshot carries before the Reveal. */
+function ownGuesses({ round, players }: SessionState, token: PlayerToken): PlayerGuesses | null {
+  if (!round || !players.some((player) => player.token === token)) return null;
+  return guessesOf(round, token);
+}
+
+/** The Guesses the Player behind `token` made in `round`, one per field. */
+function guessesOf(round: Round, token: PlayerToken): PlayerGuesses {
+  const made = (field: GuessField) =>
+    round.guesses.find((entry) => entry.token === token && entry.field === field)?.guess ?? null;
+  return { title: made('title'), artist: made('artist') };
 }
 
 /** A Round's countdown, without anything that identifies its track. */
@@ -109,6 +137,11 @@ function roundTimer({ number, endsAt }: Round): RoundTimer {
 /** The track the Board and Player Controllers may show: only once its Round is revealed. */
 function revealed(state: SessionState): TrackDetails | null {
   return state.phase === 'reveal' && state.round ? trackDetails(state.round) : null;
+}
+
+/** Every Player's Guesses, which the Board and Player Controllers may show only once the Round is revealed. */
+function revealedGuesses(state: SessionState): NamedGuesses[] | null {
+  return state.phase === 'reveal' && state.round ? namedGuesses(state.round, state.players) : null;
 }
 
 function trackDetails({ track: { title, artists, coverUrl } }: Round): TrackDetails {
