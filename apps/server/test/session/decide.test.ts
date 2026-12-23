@@ -1977,18 +1977,18 @@ describe('decide', () => {
         expect(decide(skipped, { type: 'startRound' }, 30_000).refusal).toBe('noTracksLeft');
       });
 
-      it('restores every track when the Host goes back to Setup and starts the Session again', () => {
+      it('has no tracks left in Setup after a skip, and restores every track when the Session starts again', () => {
         const joining = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
         const skipped = decide(
           joining,
           { type: 'skipTrack', trackId: joining.tracks[0].id },
           1_500,
         ).state;
-        const restarted = [{ type: 'backToSetup' }, { type: 'startSession' }].reduce(
-          (state, command) => decide(state, command as SessionCommand, 2_000).state,
-          skipped,
-        );
+        const setup = decide(skipped, { type: 'backToSetup' }, 2_000).state;
+        expect(snapshotFor(setup, 'host', CONTEXT).tracksLeft).toBe(0);
+        expect(upNext(setup)).toBeNull();
 
+        const restarted = decide(setup, { type: 'startSession' }, 2_500).state;
         expect(snapshotFor(restarted, 'host', CONTEXT).tracksLeft).toBe(10);
         expect(upNext(restarted)?.id).toBe(restarted.tracks[0].id);
       });

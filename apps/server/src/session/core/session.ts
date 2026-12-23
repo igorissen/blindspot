@@ -285,7 +285,10 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       // Joining is the only phase before the first Round, so it is the only way back.
       // Joined Players stay; only new joins are refused while in Setup.
       if (state.phase !== 'joining') return { state, effects: [] };
-      return { state: { ...state, phase: 'setup', tracks: [] }, effects: [BROADCAST] };
+      return {
+        state: { ...state, phase: 'setup', tracks: [], nextTrackIndex: 0 },
+        effects: [BROADCAST],
+      };
     case 'setRoundSettings':
       // Allowed in every phase: the settings apply from the next Round.
       return { state: { ...state, settings: command.settings }, effects: [BROADCAST] };

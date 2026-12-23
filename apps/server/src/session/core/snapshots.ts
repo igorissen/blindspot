@@ -157,7 +157,7 @@ function hostRound(state: SessionState, round: Round): HostSnapshot['round'] {
   const { players } = state;
   return {
     ...roundTimer(round),
-    track: trackDetails(round),
+    track: trackDetails(round.track),
     guesses: takingPart(round, players).map((player) => judgedGuesses(state, round, player)),
   };
 }
@@ -254,7 +254,7 @@ function roundTimer({ number, endsAt }: Round): RoundTimer {
 
 /** The track the Board and Player Controllers may show: only once its Round is revealed. */
 function revealed(state: SessionState): TrackDetails | null {
-  return state.phase === 'reveal' && state.round ? trackDetails(state.round) : null;
+  return state.phase === 'reveal' && state.round ? trackDetails(state.round.track) : null;
 }
 
 /**
@@ -269,16 +269,12 @@ function revealedGuesses<T>(
   return takingPart(round, players).map((player) => project(round, player));
 }
 
-function trackDetails({ track }: Round): TrackDetails {
-  return details(track);
-}
-
 /** The next Round's track, which only the Host Console sees, with the id a Skip names it by. */
 function upNext(state: SessionState): UpNext | null {
   const track = nextTrack(state);
-  return track && { id: track.id, ...details(track) };
+  return track && { id: track.id, ...trackDetails(track) };
 }
 
-function details({ title, artists, coverUrl }: Track): TrackDetails {
+function trackDetails({ title, artists, coverUrl }: Track): TrackDetails {
   return { title, artists, coverUrl };
 }
