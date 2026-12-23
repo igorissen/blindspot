@@ -652,12 +652,13 @@ function removePlayer(state: SessionState, nickname: string, now: number): Decis
   const { token } = removed;
   const players = state.players.filter((player) => player !== removed);
   const { round } = state;
-  const playing = state.phase === 'round' && round && {
-    ...round,
-    playerTokens: round.playerTokens.filter((other) => other !== token),
-    guesses: round.guesses.filter((made) => made.token !== token),
-    drafts: round.drafts.filter((made) => made.token !== token),
-  };
+  const playing = state.phase === 'round' &&
+    round && {
+      ...round,
+      playerTokens: round.playerTokens.filter((other) => other !== token),
+      guesses: round.guesses.filter((made) => made.token !== token),
+      drafts: round.drafts.filter((made) => made.token !== token),
+    };
   const decision = endIfEveryoneFinished({ ...state, players, round: playing || round }, now);
   const revoke: Effect = { type: 'revokePlayerToken', token };
   return { ...decision, effects: [revoke, ...decision.effects] };
