@@ -66,6 +66,17 @@ export const CommandSchema = v.variant('type', [
   v.object({ type: v.literal('showResults') }),
   /** *New Session* from the Results: Setup again, with the same Playlist and settings, and no Player. */
   v.object({ type: v.literal('newSession') }),
+  /**
+   * The Host taps a Guess on the current Reveal to flip its Judgement between right and wrong. It
+   * names the Round, so a tap that crossed the next Round's start overrules nothing, and the Player
+   * by Nickname, which is unique in the Session; the Host Console never sees tokens.
+   */
+  v.object({
+    type: v.literal('overruleGuess'),
+    round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    nickname: v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
+    field: v.picklist(GUESS_FIELDS),
+  }),
   /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
   v.object({
     type: v.literal('trackPlaying'),
@@ -117,6 +128,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   endSession: 'host',
   showResults: 'host',
   newSession: 'host',
+  overruleGuess: 'host',
   joinSession: 'play',
   draftGuess: 'play',
   sendGuess: 'play',

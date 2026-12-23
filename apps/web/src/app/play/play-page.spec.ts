@@ -356,12 +356,14 @@ describe('the Player Controller', () => {
               guesses: { title: { status: 'sent', text: 'Midnight' }, artist: null },
               judgements: { title: 'wrong', artist: 'passed' },
               score: { points: 0, grade: 'missed' },
+              hostCalls: { title: false, artist: false },
             },
             {
               nickname: 'Bob',
               guesses: { title: { status: 'passed' }, artist: { status: 'sent', text: 'Luna' } },
               judgements: { title: 'passed', artist: 'right' },
               score: { points: 3, grade: 'great' },
+              hostCalls: { title: false, artist: false },
             },
           ],
         });
@@ -384,6 +386,32 @@ describe('the Player Controller', () => {
       });
     });
 
+    it('tags each Guess the Host overruled “Host call”', () => {
+      receive({
+        ...ROUND,
+        phase: 'reveal',
+        reveal: { title: 'Midnight Arcade', artists: ['Luna Vega'], coverUrl: null },
+        yourGuesses: { title: null, artist: { status: 'sent', text: 'Luna V' } },
+        revealedGuesses: [
+          {
+            nickname: 'Alice',
+            guesses: { title: null, artist: { status: 'sent', text: 'Luna V' } },
+            judgements: { title: 'passed', artist: 'wrong' },
+            score: { points: 0, grade: 'missed' },
+            hostCalls: { title: false, artist: true },
+          },
+        ],
+        yourStanding: { points: 0, rank: 1 },
+      });
+
+      expect(
+        [...page().querySelectorAll('[data-revealed-guesses] [data-host-call]')].map((tag) => [
+          tag.closest('[data-field]')?.getAttribute('data-field'),
+          tag.textContent?.trim(),
+        ]),
+      ).toEqual([['artist', 'Host call']]);
+    });
+
     it('shows the Player their points, grade and rank at the Reveal', () => {
       receive({
         ...ROUND,
@@ -396,6 +424,7 @@ describe('the Player Controller', () => {
             guesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
             judgements: { title: 'right', artist: 'passed' },
             score: { points: 2, grade: 'good' },
+            hostCalls: { title: false, artist: false },
           },
         ],
         yourStanding: { points: 7, rank: 2 },

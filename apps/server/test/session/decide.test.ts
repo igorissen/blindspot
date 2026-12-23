@@ -1212,12 +1212,14 @@ describe('decide', () => {
               guesses: { title: null, artist: null },
               judgements: null,
               score: null,
+              hostCalls: { title: false, artist: false },
             },
             {
               nickname: 'Bob',
               guesses: { title: null, artist: null },
               judgements: null,
               score: null,
+              hostCalls: { title: false, artist: false },
             },
           ],
         });
@@ -1241,12 +1243,14 @@ describe('decide', () => {
             },
             judgements: null,
             score: null,
+            hostCalls: { title: false, artist: false },
           },
           {
             nickname: 'Bob',
             guesses: { title: null, artist: { status: 'sent', text: 'Bob artist' } },
             judgements: null,
             score: null,
+            hostCalls: { title: false, artist: false },
           },
         ]);
       });
@@ -2558,6 +2562,185 @@ describe('decide', () => {
 
         expect(decide(state, { type: 'newSession' }, 70_000)).toEqual({ state, effects: [] });
       });
+    });
+  });
+
+  describe('overruling a Guess', () => {
+    /**
+     * A Session of two tracks, t1 then t2, with Alice (tok-1) and Bob (tok-2) in its first Round,
+     * revealed at 20 s: Alice sent "Yesterday" for the title at 10 s and passed the artist, and Bob
+     * sent the right title at 11 s.
+     */
+    function revealed(): SessionState {
+      const two: LoadedPlaylist = {
+        id: 'two',
+        name: 'Two',
+        items: [playable('t1'), playable('t2')],
+      };
+      const commands: [number, SessionCommand][] = [
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+        [3_000, { type: 'startRound' }],
+        [4_000, { type: 'trackPlaying', round: 1 }],
+        [10_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Yesterday' }],
+        [10_500, { type: 'passGuess', token: 'tok-1', field: 'artist' }],
+        [11_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text: 'Track t1' }],
+        [20_000, { type: 'endRound' }],
+      ];
+      return commands.reduce(
+        (state, [now, command]) => decide(state, command, now).state,
+        loaded(two),
+      );
+    }
+
+    const overrule = (nickname: string, field: GuessField, round = 1): SessionCommand => ({
+      type: 'overruleGuess',
+      round,
+      nickname,
+      field,
+    });
+
+    /** Each Player's Judgements, Round score and Host calls, as the Host Console shows them. */
+    function hostGuesses(state: SessionState) {
+      return snapshotFor(state, 'host', CONTEXT).round?.guesses.map(
+        ({ nickname, judgements, score, hostCalls }) => ({
+          nickname,
+          judgements,
+          score,
+          hostCalls,
+        }),
+      );
+    }
+
+    it('flips a wrong Guess to right, and rescores the Round with the speed bonus it now earns', () => {
+      const { state, effects } = decide(revealed(), overrule('Alice', 'title'), 25_000);
+
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+      expect(hostGuesses(state)).toEqual([
+        {
+          nickname: 'Alice',
+          judgements: { title: 'right', artist: 'passed' },
+          score: { points: 3, grade: 'great' },
+          hostCalls: { title: true, artist: false },
+        },
+        {
+          nickname: 'Bob',
+          judgements: { title: 'right', artist: 'passed' },
+          score: { points: 2, grade: 'good' },
+          hostCalls: { title: false, artist: false },
+        },
+      ]);
+    });
+
+    it('flips a right Guess to wrong, and the Board’s Standings and each Player’s rank follow', () => {
+      const { state } = decide(revealed(), overrule('Bob', 'title'), 25_000);
+
+      expect(snapshotFor(state, 'board', CONTEXT).standings).toEqual([
+        { nickname: 'Alice', color: PLAYER_COLORS[0], points: 0, rank: 1, isNew: false },
+        { nickname: 'Bob', color: PLAYER_COLORS[1], points: 0, rank: 1, isNew: false },
+      ]);
+      expect(snapshotFor(state, 'board', CONTEXT).revealedGuesses?.[1]).toMatchObject({
+        nickname: 'Bob',
+        judgements: { title: 'wrong', artist: 'passed' },
+        score: { points: 0, grade: 'missed' },
+        hostCalls: { title: true, artist: false },
+      });
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourStanding).toEqual({
+        points: 0,
+        rank: 1,
+      });
+    });
+
+    it('flips an auto-submitted Guess to right for its point alone: it earns no Speed Bonus, nor takes one', () => {
+      const commands: [number, SessionCommand][] = [
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
+        [3_000, { type: 'startRound' }],
+        [4_000, { type: 'trackPlaying', round: 1 }],
+        [10_000, { type: 'draftGuess', token: 'tok-1', field: 'title', text: 'Track one' }],
+        [11_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text: 'Track t1' }],
+        [20_000, { type: 'endRound' }],
+        [25_000, overrule('Alice', 'title')],
+      ];
+      const state = commands.reduce(
+        (before, [now, command]) => decide(before, command, now).state,
+        loaded({ id: 'two', name: 'Two', items: [playable('t1'), playable('t2')] }),
+      );
+
+      expect(hostGuesses(state)?.map(({ nickname, score }) => [nickname, score])).toEqual([
+        ['Alice', { points: 1, grade: 'good' }],
+        ['Bob', { points: 3, grade: 'great' }],
+      ]);
+    });
+
+    it('flips a Guess on the last Reveal, reached by ending the Session: the final Standings follow', () => {
+      const ended = decide(revealed(), { type: 'endSession' }, 22_000).state;
+
+      const overruled = decide(ended, overrule('Bob', 'title'), 25_000).state;
+      const results = decide(overruled, { type: 'showResults' }, 26_000).state;
+
+      expect(snapshotFor(results, 'host', CONTEXT).standings).toEqual([
+        { nickname: 'Alice', points: 0, rank: 1 },
+        { nickname: 'Bob', points: 0, rank: 1 },
+      ]);
+    });
+
+    it('puts the Judgement back and drops the Host call when the Host flips it again', () => {
+      const before = revealed();
+      const twice = [overrule('Alice', 'title'), overrule('Alice', 'title')].reduce(
+        (state, command, index) => decide(state, command, 25_000 + index * 1_000).state,
+        before,
+      );
+
+      expect(hostGuesses(twice)).toEqual(hostGuesses(before));
+    });
+
+    it.each<[string, () => SessionState, SessionCommand]>([
+      ['a passed Guess', revealed, overrule('Alice', 'artist')],
+      ['an unknown Nickname', revealed, overrule('Zoe', 'title')],
+      ['another Round than the one revealed', revealed, overrule('Alice', 'title', 2)],
+      [
+        'a Player who joined during the Round',
+        () =>
+          decide(revealed(), { type: 'joinSession', nickname: 'Carol', token: 'tok-3' }, 21_000)
+            .state,
+        overrule('Carol', 'title'),
+      ],
+      [
+        'the last Reveal once the next Round has started',
+        () => decide(revealed(), { type: 'startRound' }, 30_000).state,
+        overrule('Alice', 'title'),
+      ],
+      [
+        'the Round before the Reveal',
+        () =>
+          [
+            { type: 'startRound' },
+            { type: 'trackPlaying', round: 2 },
+            { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Nope' },
+          ].reduce(
+            (state, command, index) =>
+              decide(state, command as SessionCommand, 30_000 + index * 1_000).state,
+            revealed(),
+          ),
+        overrule('Alice', 'title', 2),
+      ],
+      [
+        'the Results',
+        () =>
+          [{ type: 'endSession' }, { type: 'showResults' }].reduce(
+            (state, command, index) =>
+              decide(state, command as SessionCommand, 30_000 + index * 1_000).state,
+            revealed(),
+          ),
+        overrule('Alice', 'title'),
+      ],
+    ])('overrules nothing for %s', (_, before, command) => {
+      const state = before();
+
+      expect(decide(state, command, 60_000)).toEqual({ state, effects: [] });
     });
   });
 });

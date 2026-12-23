@@ -117,6 +117,14 @@ export interface Round {
   drafts: RoundDraft[];
   /** How each Player taking part's Guesses are judged, by token: `null` until the Reveal judges them. */
   judgements: Record<PlayerToken, PlayerJudgements> | null;
+  /** The Guesses the Host overruled at the Reveal, whose Judgement is flipped: tagged "Host call". */
+  hostCalls: HostCall[];
+}
+
+/** A Guess the Host overruled: the field of the Player behind `token`. */
+export interface HostCall {
+  token: PlayerToken;
+  field: GuessField;
 }
 
 /**
@@ -325,6 +333,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return showResults(state);
     case 'newSession':
       return newSession(state);
+    case 'overruleGuess':
+      return overruleGuess(state, command.round, command.nickname, command.field);
     case 'joinSession':
       return join(state, command.nickname, command.token);
     case 'playerConnected':
@@ -378,6 +388,7 @@ function startRound(state: SessionState): Decision {
         guesses: [],
         drafts: [],
         judgements: null,
+        hostCalls: [],
       },
     },
     effects: [{ type: 'playTrack', trackId: track.id, offsetMs: startMs }, BROADCAST],
@@ -477,6 +488,45 @@ function endSession(state: SessionState, now: number): Decision {
 function showResults(state: SessionState): Decision {
   if (state.phase !== 'reveal' || tracksLeft(state) > 0) return { state, effects: [] };
   return { state: { ...state, phase: 'results' }, effects: [BROADCAST] };
+}
+
+/**
+ * Flips the Judgement of one Guess on the current Reveal between right and wrong, when the Host
+ * taps it, and rescores the Round: its Points, Speed Bonuses and Grades, and so the Standings. A second
+ * flip puts the Judgement back and drops its "Host call" tag. A passed Guess can't be flipped, and
+ * a Round is locked once the next one starts, or the Results show.
+ */
+function overruleGuess(
+  state: SessionState,
+  roundNumber: number,
+  nickname: string,
+  field: GuessField,
+): Decision {
+  const { phase, round, players } = state;
+  const token = players.find((player) => player.nickname === nickname)?.token;
+  if (phase !== 'reveal' || round?.number !== roundNumber || token === undefined) {
+    return { state, effects: [] };
+  }
+  const judged = round.judgements?.[token];
+  if (!judged || judged[field] === 'passed') return { state, effects: [] };
+  const judgements = {
+    ...round.judgements,
+    [token]: { ...judged, [field]: judged[field] === 'right' ? 'wrong' : 'right' },
+  };
+  const hostCalls = isHostCall(round, token, field)
+    ? round.hostCalls.filter((call) => call.token !== token || call.field !== field)
+    : [...round.hostCalls, { token, field }];
+  const rescored: RoundScores = { round: roundNumber, byPlayer: scoreRound(round, judgements) };
+  return {
+    state: {
+      ...state,
+      round: { ...round, judgements, hostCalls },
+      roundScores: state.roundScores.map((scores) =>
+        scores.round === roundNumber ? rescored : scores,
+      ),
+    },
+    effects: [BROADCAST],
+  };
 }
 
 /**
@@ -648,6 +698,11 @@ function openRound(
 /** Whether the Player behind `token` already sent or passed `field` in `round`. */
 function isLocked(round: Round, token: PlayerToken, field: GuessField): boolean {
   return round.guesses.some((made) => made.token === token && made.field === field);
+}
+
+/** Whether the Host overruled the Guess the Player behind `token` made for `field` in `round`. */
+export function isHostCall(round: Round, token: PlayerToken, field: GuessField): boolean {
+  return round.hostCalls.some((call) => call.token === token && call.field === field);
 }
 
 /** Whether `token` belongs to a Player of the Session. */
