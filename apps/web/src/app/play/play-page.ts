@@ -19,7 +19,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * localStorage so a reload reconnects the Player (ADR 0004). During a Round it
  * counts down and, once the track plays, offers the "Stacked" layout of the
  * dance-party canvas (#13): a Title field above an Artist field, each with its
- * own Send and Pass, locked once either is used. At the Reveal it shows the
+ * own Send and Pass, locked once either is used. What the Player types goes to the server as a
+ * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
  * track and every Player's Guesses.
  */
 @Component({
@@ -173,8 +174,13 @@ export default class PlayPage {
     });
   }
 
+  /**
+   * Keeps what the Player typed in `field` and sends it to the server as a draft, so their last
+   * draft is auto-submitted if the Round ends before they send it, even if the phone is offline then.
+   */
   protected setDraft(field: GuessField, text: string): void {
     this.drafts.update((drafts) => ({ ...drafts, [field]: text }));
+    this.session.send({ type: 'draftGuess', field, text });
   }
 
   /** Sends the typed Guess for `field`, which locks it. The server trims it. */
@@ -190,7 +196,10 @@ export default class PlayPage {
     void this.guess(field, { type: 'passGuess', field });
   }
 
-  private async guess(field: GuessField, command: GuessCommand): Promise<void> {
+  private async guess(
+    field: GuessField,
+    command: Exclude<GuessCommand, { type: 'draftGuess' }>,
+  ): Promise<void> {
     this.guessError.set(undefined);
     this.pending.update((pending) => ({ ...pending, [field]: true }));
     try {

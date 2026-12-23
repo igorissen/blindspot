@@ -237,6 +237,20 @@ describe('the Player Controller', () => {
         });
       });
 
+      it('sends each field’s draft as the Player types, so time running out still counts it', () => {
+        receive(GUESSING);
+
+        type('title', 'Mid');
+        type('title', 'Midnight');
+        type('artist', 'Luna');
+
+        expect(socket.sent).toEqual([
+          { type: 'draftGuess', field: 'title', text: 'Mid' },
+          { type: 'draftGuess', field: 'title', text: 'Midnight' },
+          { type: 'draftGuess', field: 'artist', text: 'Luna' },
+        ]);
+      });
+
       it('sends a Guess when the Player presses Enter in its field', () => {
         receive(GUESSING);
 
