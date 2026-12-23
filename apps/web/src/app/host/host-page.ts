@@ -547,8 +547,14 @@ export default class HostPage {
   });
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly startRoundError = signal<string | undefined>(undefined);
-  /** Whether the settings drawer is open: it stays open across phases, and closes on Esc. */
-  protected readonly settingsOpen = signal(false);
+  /**
+   * Whether the settings drawer is open: it opens on arriving in Setup, beside the Playlist picker,
+   * and closes on leaving it; otherwise it stays as the Host leaves it, and closes on Esc.
+   */
+  protected readonly settingsOpen = linkedSignal({
+    source: computed(() => this.snapshot()?.phase === 'setup'),
+    computation: (inSetup) => inSetup,
+  });
   /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
   protected readonly confirmingEnd = signal(false);
   /** Why the server refused *Final results*, shown beside the button. */
@@ -644,7 +650,10 @@ export default class HostPage {
     }
   });
   private readonly audio = inject(HOST_AUDIO);
-  /** The audio's volume, from 0 to 100: full on a first visit, then as the Host last left it. */
+  /**
+   * The volume of the track and the winner sound, from 0 to 100: full on a first visit, then as the
+   * Host last left it.
+   */
   protected readonly volume = signal(storedVolume());
   private readonly winnerSound = inject(WINNER_SOUND);
 
@@ -688,7 +697,12 @@ export default class HostPage {
   private playlistToRestore = loadHostPreferences().playlistId;
 
   constructor() {
-    this.audio.setVolume(this.volume() / 100);
+    // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
+    effect(() => {
+      const volume = this.volume() / 100;
+      this.audio.setVolume(volume);
+      this.winnerSound.setVolume(volume);
+    });
 
     // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
     let reportedRound = 0;
@@ -754,10 +768,9 @@ export default class HostPage {
     if (link) this.session.send({ type: 'pickPlaylistLink', link });
   }
 
-  /** Sets the audio's volume, from 0 to 100, and remembers it for the next visit. */
+  /** Sets the room's volume, from 0 to 100, and remembers it for the next visit. */
   protected setVolume(volume: number): void {
     this.volume.set(volume);
-    this.audio.setVolume(volume / 100);
     saveHostPreferences({ volume });
   }
 

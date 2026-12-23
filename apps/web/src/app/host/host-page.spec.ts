@@ -12,6 +12,12 @@ import { WINNER_SOUND, type WinnerSound } from './winner-sound';
 class RecordingWinnerSound implements WinnerSound {
   unlocks = 0;
   plays = 0;
+  /** Every volume set, from 0 to 1, oldest first. */
+  readonly volumes: number[] = [];
+
+  setVolume(volume: number): void {
+    this.volumes.push(volume);
+  }
 
   unlock(): void {
     this.unlocks++;
@@ -1194,12 +1200,37 @@ describe('the Host Console', () => {
   describe('the settings drawer', () => {
     const drawer = () => page().querySelector('#settings-drawer');
 
-    it('is closed until the Host opens it', () => {
+    it('is open in Setup, beside the Playlist picker', () => {
       receive(LISTED);
+
+      expect(button('Settings').getAttribute('aria-expanded')).toBe('true');
+      expect(input('Round length')).toBeTruthy();
+    });
+
+    it('closes once the Session starts, and opens again back in Setup', () => {
+      receive(LOADED);
+      receive({ ...LOADED, phase: 'joining' });
+      expect(drawer()).toBeNull();
+
+      receive(LOADED);
+      expect(drawer()).not.toBeNull();
+    });
+
+    it('is closed in the other phases until the Host opens it', () => {
+      receive({ ...LOADED, phase: 'round' });
 
       expect(drawer()).toBeNull();
       expect(button('Settings').getAttribute('aria-expanded')).toBe('false');
       expect(() => input('Round length')).toThrow();
+    });
+
+    it('stays closed in Setup once the Host closes it', () => {
+      receive(LISTED);
+      click('Settings');
+
+      receive(LOADED);
+
+      expect(drawer()).toBeNull();
     });
 
     it.each(['setup', 'joining', 'round', 'reveal', 'voided', 'results'] as const)(
@@ -1207,7 +1238,7 @@ describe('the Host Console', () => {
       (phase) => {
         receive({ ...LOADED, phase });
 
-        click('Settings');
+        openSettings();
 
         expect(button('Settings').getAttribute('aria-expanded')).toBe('true');
         expect(drawer()?.textContent).toContain('Changes apply from the next Round');
@@ -1216,7 +1247,7 @@ describe('the Host Console', () => {
     );
 
     it('closes on a second click, and on Esc', () => {
-      receive(LISTED);
+      receive({ ...LOADED, phase: 'joining' });
       click('Settings');
       click('Settings');
       expect(drawer()).toBeNull();
@@ -1417,32 +1448,39 @@ describe('the Host Console', () => {
       expect([volume.type, volume.min, volume.max]).toEqual(['range', '0', '100']);
     });
 
+    /** Moves the volume slider to `percent`, as the Host would. */
+    function slide(percent: string) {
+      const volume = input('Volume');
+      volume.value = percent;
+      volume.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
     it('starts at full volume on a first visit', () => {
       expect(input('Volume').value).toBe('100');
       expect(audio.volumes).toEqual([1]);
+      expect(winnerSound.volumes).toEqual([1]);
     });
 
-    it('sets the audio’s volume as the Host moves the slider, without pausing anything', () => {
+    it('sets the track’s and the winner sound’s volume as the Host moves the slider, without pausing anything', () => {
       receive({ ...LOADED, phase: 'round' });
-      const volume = input('Volume');
       const sent = socket.sent.length;
 
-      volume.value = '40';
-      volume.dispatchEvent(new Event('input'));
+      slide('40');
 
       expect(audio.volumes.at(-1)).toBe(0.4);
+      expect(winnerSound.volumes.at(-1)).toBe(0.4);
       expect(socket.sent).toHaveLength(sent);
     });
 
     it('keeps the volume after a reload', () => {
-      const volume = input('Volume');
-      volume.value = '25';
-      volume.dispatchEvent(new Event('input'));
+      slide('25');
 
       open();
 
       expect(input('Volume').value).toBe('25');
       expect(audio.volumes).toEqual([0.25]);
+      expect(winnerSound.volumes).toEqual([0.25]);
     });
   });
 
