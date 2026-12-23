@@ -10,7 +10,9 @@ export function judge(field: GuessField, guess: Guess | null, track: Track): Jud
   if (!guess || guess.status === 'passed') return 'passed';
   const answers = field === 'title' ? titleAnswers(track.title) : track.artists.map(normalize);
   const text = normalize(guess.text);
-  return answers.some((answer) => answer !== '' && edits(text, answer) <= allowedEdits(answer))
+  return answers.some(
+    (answer) => answer !== '' && editDistance(text, answer) <= allowedEdits(answer),
+  )
     ? 'right'
     : 'wrong';
 }
@@ -26,7 +28,7 @@ function allowedEdits(answer: string): number {
  * How many single-character insertions, deletions, substitutions or swaps of two neighbours turn
  * `from` into `to` (optimal string alignment distance): "Jdue" is one typo away from "Jude".
  */
-function edits(from: string, to: string): number {
+function editDistance(from: string, to: string): number {
   const a = [...from];
   const b = [...to];
   const distance = Array.from({ length: a.length + 1 }, (_, i) =>
@@ -49,7 +51,7 @@ function edits(from: string, to: string): number {
 }
 
 /**
- * The normalized forms a Title Guess may match: the full title, and the title without its
+ * The normalized forms a Guess of the title may match: the full title, and the title without its
  * brackets, ` - …` suffix and "feat." credit, such as "(Remastered 2015)" or " - Live".
  */
 function titleAnswers(title: string): string[] {

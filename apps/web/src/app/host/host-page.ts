@@ -14,7 +14,8 @@ import {
   type StartPosition,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel, JUDGEMENT_MARKS } from '../session/guess-fields';
+import { JudgementMark } from '../session/judgement-mark';
+import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
@@ -29,7 +30,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
  */
 @Component({
   selector: 'bs-host-page',
-  imports: [NgTemplateOutlet],
+  imports: [JudgementMark, NgTemplateOutlet],
   template: `
     <h1>Host Console</h1>
     @if (session.closedMessage(); as message) {
@@ -233,13 +234,7 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                     <td [attr.data-field]="field">
                       {{ label(player.guesses[field]) }}
                       @if (player.judgements; as judged) {
-                        <span
-                          class="judgement"
-                          role="img"
-                          [attr.data-judgement]="judged[field]"
-                          [attr.aria-label]="marks[judged[field]].name"
-                          >{{ marks[judged[field]].symbol }}</span
-                        >
+                        <bs-judgement-mark [judgement]="judged[field]" />
                       }
                     </td>
                   }
@@ -312,14 +307,6 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
     [data-guesses] [data-field] {
       border-bottom: 3px solid var(--field-color);
     }
-
-    [data-judgement='right'] {
-      color: #2bffb0;
-    }
-
-    [data-judgement='wrong'] {
-      color: #ff4040;
-    }
   `,
 })
 export default class HostPage {
@@ -350,7 +337,6 @@ export default class HostPage {
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly label = guessLabel;
-  protected readonly marks = JUDGEMENT_MARKS;
   /** Every Player's Guesses in the current Round, in join order. */
   protected readonly guesses = computed(() => this.snapshot()?.round?.guesses ?? []);
   protected readonly maxPlaylistLinkLength = MAX_PLAYLIST_LINK_LENGTH;

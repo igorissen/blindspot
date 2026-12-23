@@ -1475,7 +1475,7 @@ describe('decide', () => {
       ['Beatles', ['The Beatles'], 'right'],
       ['Simon and Garfunkel', ['Simon & Garfunkel'], 'right'],
       ['ACDC', ['AC/DC'], 'right'],
-      // Typos, by the length of the artist guessed
+      // Typos, by the length of the credited artist
       ['Daft Pnuk', ['Daft Punk'], 'right'],
       ['Draft Punks', ['Daft Punk'], 'right'],
       ['Adel', ['Adele'], 'right'],

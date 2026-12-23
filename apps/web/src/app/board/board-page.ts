@@ -3,7 +3,8 @@ import { Component, computed, effect, signal } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
 import { toDataURL } from 'qrcode';
 import { clockOffsetOf, injectCountdown } from '../session/countdown';
-import { GUESS_FIELD_NAMES, guessLabel, JUDGEMENT_MARKS } from '../session/guess-fields';
+import { JudgementMark } from '../session/judgement-mark';
+import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
@@ -29,7 +30,7 @@ const ROOMY_PLAYER_COUNT = 6;
  */
 @Component({
   selector: 'bs-board-page',
-  imports: [NgTemplateOutlet, OnBeat, StageBackdrop],
+  imports: [JudgementMark, NgTemplateOutlet, OnBeat, StageBackdrop],
   template: `
     <ng-template #title>
       <p aria-hidden="true" class="title" [bsOnBeat]="clockOffset()">BLIND<br />SPOT</p>
@@ -163,13 +164,7 @@ const ROOMY_PLAYER_COUNT = 6;
                       <span class="visually-hidden">{{ fieldNames[field] }}: </span
                       >{{ label(player.guesses[field]) }}
                       @if (player.judgements; as judged) {
-                        <span
-                          class="judgement"
-                          role="img"
-                          [attr.data-judgement]="judged[field]"
-                          [attr.aria-label]="marks[judged[field]].name"
-                          >{{ marks[judged[field]].symbol }}</span
-                        >
+                        <bs-judgement-mark [judgement]="judged[field]" />
                       }
                     </span>
                   }
@@ -576,14 +571,9 @@ const ROOMY_PLAYER_COUNT = 6;
       color: var(--field-color);
     }
 
-    /* Right glows mint and wrong red, whatever the field's color; a passed mark keeps it. */
+    /* On the TV a right mark glows. */
     .judgement[data-judgement='right'] {
-      color: #2bffb0;
-      text-shadow: 0 0 calc(12 * var(--px)) #2bffb0;
-    }
-
-    .judgement[data-judgement='wrong'] {
-      color: #ff4040;
+      text-shadow: 0 0 calc(12 * var(--px)) var(--right-color);
     }
 
     /* A passed or empty field: no text to read, so it steps back. */
@@ -685,7 +675,6 @@ export default class BoardPage {
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly label = guessLabel;
-  protected readonly marks = JUDGEMENT_MARKS;
   /** The letter on a Player's avatar. */
   protected readonly initial = initialOf;
   /** The server's clock minus this browser's, so animations follow the server's beat. */

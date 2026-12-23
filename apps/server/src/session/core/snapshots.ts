@@ -54,7 +54,7 @@ const PROJECTIONS: {
     race: race(state),
     reveal: revealed(state),
     revealedGuesses: revealedGuesses(state, (round, player) => ({
-      ...namedGuesses('reveal', round, player),
+      ...judgedGuesses(round, player),
       color: player.color,
     })),
   }),
@@ -66,9 +66,7 @@ const PROJECTIONS: {
     reveal: revealed(state),
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
     yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
-    revealedGuesses: revealedGuesses(state, (round, player) =>
-      namedGuesses('reveal', round, player),
-    ),
+    revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(round, player)),
   }),
 };
 
@@ -121,7 +119,9 @@ function hostRound(phase: Phase, round: Round, players: Player[]): HostSnapshot[
   return {
     ...roundTimer(round),
     track: trackDetails(round),
-    guesses: takingPart(round, players).map((player) => namedGuesses(phase, round, player)),
+    guesses: takingPart(round, players).map((player) =>
+      phase === 'reveal' ? judgedGuesses(round, player) : namedGuesses(round, player),
+    ),
   };
 }
 
@@ -130,12 +130,18 @@ function takingPart(round: Round, players: Player[]): Player[] {
   return players.filter(({ token }) => round.playerTokens.includes(token));
 }
 
-/** A Player's Guesses in `round`, judged against its track only at the Reveal (#42). */
-function namedGuesses(phase: Phase, round: Round, { token, nickname }: Player): NamedGuesses {
-  const guesses = guessesOf(round, token);
-  const judgements: PlayerJudgements | null =
-    phase === 'reveal' ? byField((field) => judge(field, guesses[field], round.track)) : null;
-  return { nickname, guesses, judgements };
+/** A Player's Guesses in `round`, not judged yet: only the Reveal judges them (#42). */
+function namedGuesses(round: Round, { token, nickname }: Player): NamedGuesses {
+  return { nickname, guesses: guessesOf(round, token), judgements: null };
+}
+
+/** A Player's Guesses in `round` as the Reveal shows them, each judged against its track. */
+function judgedGuesses(round: Round, player: Player): NamedGuesses {
+  const named = namedGuesses(round, player);
+  const judgements: PlayerJudgements = byField((field) =>
+    judge(field, named.guesses[field], round.track),
+  );
+  return { ...named, judgements };
 }
 
 /**
