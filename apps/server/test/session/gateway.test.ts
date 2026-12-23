@@ -87,6 +87,7 @@ describe('the Session gateway', () => {
         playlist: null,
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
         players: [],
+        round: null,
       },
     ]);
   });
@@ -100,6 +101,8 @@ describe('the Session gateway', () => {
         serverNow: server.clock.now(),
         joinUrl: TEST_JOIN_URL,
         players: [],
+        round: null,
+        reveal: null,
       },
     ]);
   });
@@ -107,7 +110,9 @@ describe('the Session gateway', () => {
   it('sends the Player Controller a snapshot of the Session in Setup on connect', async () => {
     const { snapshots } = await server.connect('play');
 
-    expect(snapshots).toEqual([{ phase: 'setup', serverNow: server.clock.now(), you: null }]);
+    expect(snapshots).toEqual([
+      { phase: 'setup', serverNow: server.clock.now(), you: null, round: null, reveal: null },
+    ]);
   });
 
   it('refuses a connection that names no known display', async () => {
@@ -320,14 +325,17 @@ describe('the Session gateway', () => {
         playlist: { status: 'loaded', id: 'party', name: 'Party', loadedCount: 2, skippedCount: 2 },
         settings: { roundLengthSeconds: 30, startPosition: 'start', fixedOffsetSeconds: 30 },
         players: [],
+        round: null,
       },
       {
         phase: 'joining',
         serverNow,
         joinUrl: TEST_JOIN_URL,
         players: [],
+        round: null,
+        reveal: null,
       },
-      { phase: 'joining', serverNow, you: null },
+      { phase: 'joining', serverNow, you: null, round: null, reveal: null },
     ]);
   });
 
@@ -619,6 +627,138 @@ describe('the Session gateway', () => {
         (s) => s.players.length === 1 && !s.players[0].online,
       );
       expect(offline.players).toEqual([{ nickname: 'Alice', online: false }]);
+    });
+  });
+
+  describe('a Round', () => {
+    /** One playable track, so the shuffle can only pick it: 200 s long, by two artists. */
+    const solo = () =>
+      new FakeMusicSource([
+        {
+          id: 'solo',
+          name: 'Solo',
+          items: [
+            {
+              kind: 'track',
+              id: 'only-track',
+              title: 'Secret Song',
+              artists: ['Hidden Band', 'Masked Guest'],
+              durationMs: 200_000,
+            },
+          ],
+        },
+      ]);
+
+    /** A Session in Joining with Alice in, from a Host Console, a Board and Alice's Controller. */
+    async function joined() {
+      await server.close();
+      server = await startTestServer({ music: solo() });
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'solo' });
+      await host.snapshotWhere(loadedParty);
+      await send(host, {
+        type: 'setRoundSettings',
+        settings: { roundLengthSeconds: 30, startPosition: 'fixed', fixedOffsetSeconds: 45 },
+      });
+      await send(host, { type: 'startSession' });
+      const board = await server.connect('board');
+      const player = await server.connect('play');
+      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      await player.snapshotWhere((snapshot) => snapshot.you !== null);
+      return { host, board, player };
+    }
+
+    it('plays the track at the start position, and starts the timer only once the Host Console reports it playing', async () => {
+      const { host, board, player } = await joined();
+
+      expect(await send(host, { type: 'startRound' })).toEqual({ ok: true });
+      const started = await board.snapshotWhere((snapshot) => snapshot.phase === 'round');
+      expect(started.round).toEqual({ number: 1, roundEndsAt: null });
+      expect(server.music.plays).toEqual([{ trackId: 'only-track', offsetMs: 45_000 }]);
+
+      server.clock.advance(800);
+      const playingAt = server.clock.now();
+      expect(await send(host, { type: 'trackPlaying', round: 1 })).toEqual({ ok: true });
+
+      const timed = (snapshot: { round: { roundEndsAt: number | null } | null }) =>
+        snapshot.round?.roundEndsAt != null;
+      for (const display of [host, board, player] as TestDisplay<Display>[]) {
+        const snapshot = await display.snapshotWhere(timed);
+        expect(snapshot.round?.roundEndsAt).toBe(playingAt + 30_000);
+        expect(snapshot.serverNow).toBe(playingAt);
+      }
+    });
+
+    /** Starts the first Round and reports its track playing. */
+    async function playing() {
+      const displays = await joined();
+      await send(displays.host, { type: 'startRound' });
+      await send(displays.host, { type: 'trackPlaying', round: 1 });
+      return displays;
+    }
+
+    const revealed = (snapshot: { phase: string }) => snapshot.phase === 'reveal';
+
+    it('reveals the track on the Board and the Player Controllers once the timer runs out', async () => {
+      const { board, player } = await playing();
+
+      server.clock.advance(29_999);
+      expect(board.snapshots.at(-1)?.phase).toBe('round');
+      server.clock.advance(1);
+
+      const reveal = {
+        title: 'Secret Song',
+        artists: ['Hidden Band', 'Masked Guest'],
+        coverUrl: null,
+      };
+      expect((await board.snapshotWhere(revealed)).reveal).toEqual(reveal);
+      expect((await player.snapshotWhere(revealed)).reveal).toEqual(reveal);
+      expect(server.music.pauses).toBe(1);
+    });
+
+    it('reveals the track when the Host ends the Round early, and the timeout then changes nothing', async () => {
+      const { host, board } = await playing();
+      server.clock.advance(10_000);
+
+      expect(await send(host, { type: 'endRound' })).toEqual({ ok: true });
+      await board.snapshotWhere(revealed);
+      expect(server.music.pauses).toBe(1);
+      const count = board.snapshots.length;
+      server.clock.advance(60_000);
+
+      await send(host, { type: 'listPlaylists' }); // a round trip, so a late broadcast would have arrived
+      expect(board.snapshots.slice(count).map(({ phase }) => phase)).not.toContain('round');
+      expect(board.snapshots.at(-1)?.phase).toBe('reveal');
+    });
+
+    it('never sends the Board or a Player Controller anything of the track before the Reveal', async () => {
+      const { board, player } = await playing();
+      server.clock.advance(30_000);
+      await board.snapshotWhere(revealed);
+      await player.snapshotWhere(revealed);
+
+      const beforeReveal = [...board.snapshots, ...player.snapshots].filter(
+        (snapshot) => !revealed(snapshot),
+      );
+      expect(beforeReveal.length).toBeGreaterThan(2);
+      for (const snapshot of beforeReveal) {
+        expect(JSON.stringify(snapshot)).not.toMatch(
+          /only-track|Secret Song|Hidden Band|Masked Guest/,
+        );
+      }
+    });
+
+    it('refuses the first Round while no Player has joined', async () => {
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+      await host.snapshotWhere(loadedParty);
+      await send(host, { type: 'startSession' });
+
+      expect(await send(host, { type: 'startRound' })).toEqual({
+        ok: false,
+        error: 'Wait for at least one Player to join before the first Round.',
+      });
+      expect(server.music.plays).toEqual([]);
     });
   });
 });

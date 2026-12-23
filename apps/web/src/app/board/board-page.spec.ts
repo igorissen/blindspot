@@ -16,6 +16,8 @@ const SETUP: BoardSnapshot = {
   serverNow: 0,
   joinUrl: 'http://192.168.1.5:8888/play',
   players: [],
+  round: null,
+  reveal: null,
 };
 
 /** A Board snapshot in Joining with no Players yet, as the server would send it. */
@@ -33,9 +35,10 @@ const WITH_PLAYERS: BoardSnapshot = {
 describe('the Board', () => {
   let fixture: ComponentFixture<BoardPage>;
   let socket: FakeSessionSocket;
+  let sockets: ReturnType<typeof fakeSessionSockets>;
 
   beforeEach(() => {
-    const sockets = fakeSessionSockets();
+    sockets = fakeSessionSockets();
     TestBed.configureTestingModule({
       providers: [{ provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory }],
     });
@@ -142,6 +145,63 @@ describe('the Board', () => {
       expect(delay).toBe('-200ms');
       expect(avatars()[0].style.animationDelay).toBe(delay);
       expect(avatars()[2].style.animationDelay).toBe('-900ms');
+    });
+  });
+
+  describe('a Round', () => {
+    /** The first Round, 30 s left on the server's clock. */
+    const ROUND: BoardSnapshot = {
+      ...WITH_PLAYERS,
+      phase: 'round',
+      serverNow: 1_000,
+      round: { number: 1, roundEndsAt: 31_000 },
+    };
+    const countdown = () => page().querySelector('[data-countdown]')?.textContent?.trim();
+
+    afterEach(() => vi.useRealTimers());
+
+    it('shows a central countdown to the end of the Round on the server’s clock', () => {
+      vi.useFakeTimers({ now: 500_000 });
+      fixture = TestBed.createComponent(BoardPage);
+      fixture.detectChanges();
+      socket = sockets.opened.at(-1)!;
+      emit(SNAPSHOT_EVENT, ROUND);
+      expect(countdown()).toBe('30');
+
+      vi.advanceTimersByTime(25_000);
+      fixture.detectChanges();
+
+      expect(countdown()).toBe('5');
+      expect(page().querySelector('[data-join-qr]')).toBeNull();
+    });
+
+    it('says to get ready while the track starts, before the countdown', () => {
+      emit(SNAPSHOT_EVENT, { ...ROUND, round: { number: 1, roundEndsAt: null } });
+
+      expect(page().textContent).toContain('Get ready');
+      expect(countdown()).toBeUndefined();
+      expect(page().querySelector('[data-phase]')?.textContent).toBe('Round');
+    });
+
+    it('shows the cover, title and every credited artist at the Reveal', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        phase: 'reveal',
+        reveal: {
+          title: 'Midnight Arcade',
+          artists: ['The Pixel Hearts', 'Luna Vega'],
+          coverUrl: 'https://covers.example/midnight.jpg',
+        },
+      });
+
+      const reveal = page().querySelector('[data-reveal]');
+      expect(reveal?.textContent).toContain('Midnight Arcade');
+      expect(reveal?.textContent).toContain('The Pixel Hearts');
+      expect(reveal?.textContent).toContain('Luna Vega');
+      expect(reveal?.querySelector('img')?.getAttribute('src')).toBe(
+        'https://covers.example/midnight.jpg',
+      );
+      expect(countdown()).toBeUndefined();
     });
   });
 });

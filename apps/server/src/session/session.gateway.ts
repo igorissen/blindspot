@@ -30,7 +30,8 @@ import type { Server, Socket } from 'socket.io';
 import * as v from 'valibot';
 import { stackOf } from '../errors.js';
 import { MUSIC_SOURCE, type MusicSource, MusicSourceError } from '../music/music-source.js';
-import type { JoinRefusal, SessionCommand } from './core/session.js';
+import { CLOCK, type Clock } from './clock.js';
+import type { Refusal, SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
 import { isLoopback } from './loopback.js';
 import { SessionStore } from './session.store.js';
@@ -46,6 +47,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private readonly playSockets = new Map<Socket, PlayerToken | undefined>();
   /** The sockets holding each Player token open: a Player is online while at least one holds it. */
   private readonly tokenSockets = new Map<PlayerToken, Set<Socket>>();
+  /** Cancels the Round timeout scheduled last: only one Round runs at a time. */
+  private cancelTimeout: (() => void) | undefined;
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
@@ -78,6 +81,32 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             }),
           ),
         ),
+      playTrack: ({ trackId, offsetMs }) => {
+        // A track that fails to play is skipped by a later ticket (#55): for now it is logged.
+        this.music
+          .play(trackId, offsetMs)
+          .catch((error: unknown) =>
+            this.logger.error(`The music source failed to play track ${trackId}`, stackOf(error)),
+          );
+      },
+      pauseAudio: () => {
+        this.music
+          .pause()
+          .catch((error: unknown) =>
+            this.logger.error('The music source failed to pause', stackOf(error)),
+          );
+      },
+      scheduleTimeout: ({ round, delayMs }) => {
+        this.cancelTimeout?.();
+        this.cancelTimeout = this.clock.schedule(delayMs, () => {
+          this.cancelTimeout = undefined;
+          try {
+            this.dispatch({ type: 'roundTimedOut', round });
+          } catch (error) {
+            this.logger.error(`The timeout of Round ${round} failed`, stackOf(error));
+          }
+        });
+      },
     },
     this.logger,
   );
@@ -85,6 +114,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   constructor(
     @Inject(SessionStore) private readonly store: SessionStore,
     @Inject(MUSIC_SOURCE) private readonly music: MusicSource,
+    @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
   handleConnection(socket: Socket): void {
@@ -182,8 +212,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       if (command.output.type === 'joinSession') {
         return this.handleJoin(socket, command.output.nickname);
       }
-      this.dispatch(command.output);
-      return { ok: true };
+      const refusal = this.dispatch(command.output);
+      return refusal ? { ok: false, error: refusalMessage(refusal) } : { ok: true };
     } catch (error) {
       this.logger.error(`The ${command.output.type} command failed`, stackOf(error));
       return { ok: false, error: 'The server could not carry out this command.' };
@@ -203,7 +233,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     }
     const token = randomUUID();
     const { effects, refusal } = this.store.dispatch({ type: 'joinSession', nickname, token });
-    if (refusal) return { ok: false, error: joinRefusalMessage(refusal) };
+    if (refusal) return { ok: false, error: refusalMessage(refusal) };
     this.playSockets.set(socket, token);
     // The join already added the Player online; just track the socket for disconnect.
     this.tokenSockets.set(token, new Set([socket]));
@@ -217,9 +247,11 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     return !isLaptopDisplay(display) || this.laptopSockets.get(display) === socket;
   }
 
-  /** Applies a command from a display or an adapter, then carries out its effects. */
-  private dispatch(command: SessionCommand): void {
-    this.effects.run(this.store.dispatch(command).effects);
+  /** Applies a command from a display or an adapter, then carries out its effects. Returns why the core refused it, if it did. */
+  private dispatch(command: SessionCommand): Refusal | undefined {
+    const { effects, refusal } = this.store.dispatch(command);
+    this.effects.run(effects);
+    return refusal;
   }
 
   /** Feeds the core the command an adapter reports once its work is done. A failure is logged, never left unhandled. */
@@ -262,9 +294,11 @@ interface ConnectedDisplay {
   display: Display;
 }
 
-/** The message a refused join shows the Player, worded for a person to read. */
-function joinRefusalMessage(reason: JoinRefusal): string {
+/** The message a refused command shows its display, worded for a person to read. */
+function refusalMessage(reason: Refusal): string {
   switch (reason) {
+    case 'noPlayers':
+      return 'Wait for at least one Player to join before the first Round.';
     case 'setup':
       return 'The Session is not open yet.';
     case 'full':

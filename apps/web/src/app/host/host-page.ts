@@ -1,4 +1,5 @@
-import { Component, computed, effect, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
@@ -11,17 +12,21 @@ import {
   START_POSITIONS,
   type StartPosition,
 } from '@blindspot/shared';
+import { injectCountdown } from '../session/countdown';
 import { phaseLabel } from '../session/phase-label';
 import { injectSession } from '../session/session-socket';
+import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session, and the Round settings can change at any time.
+ * From Joining it starts the first Round, and it always shows the current track.
  */
 @Component({
   selector: 'bs-host-page',
+  imports: [NgTemplateOutlet],
   template: `
     <h1>Host Console</h1>
     @if (session.closedMessage(); as message) {
@@ -152,9 +157,67 @@ import { loadHostPreferences, saveHostPreferences } from './host-preferences';
                   </div>
                 }
               </div>
+              @if (snapshot.players.length === 0) {
+                <p id="start-round-hint">Waiting for a Player to join.</p>
+              }
+              <button
+                type="button"
+                [disabled]="snapshot.players.length === 0"
+                [attr.aria-describedby]="snapshot.players.length === 0 ? 'start-round-hint' : null"
+                (click)="startRound()"
+              >
+                Start Round
+              </button>
+              @if (startRoundError(); as error) {
+                <p role="alert">{{ error }}</p>
+              }
             </section>
           }
+          @case ('round') {
+            @if (snapshot.round; as round) {
+              <section aria-labelledby="round">
+                <h2 id="round">Round {{ round.number }}</h2>
+                @if (countdown() !== null) {
+                  <p>
+                    <span data-countdown>{{ countdown() }}</span> s left
+                  </p>
+                } @else {
+                  <p>Starting the track…</p>
+                }
+                <ng-container
+                  [ngTemplateOutlet]="trackDetails"
+                  [ngTemplateOutletContext]="{ $implicit: round.track }"
+                />
+                <button type="button" (click)="session.send({ type: 'endRound' })">
+                  End Round early
+                </button>
+              </section>
+            }
+          }
+          @case ('reveal') {
+            @if (snapshot.round; as round) {
+              <section aria-labelledby="reveal">
+                <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
+                <ng-container
+                  [ngTemplateOutlet]="trackDetails"
+                  [ngTemplateOutletContext]="{ $implicit: round.track }"
+                />
+              </section>
+            }
+          }
         }
+
+        <ng-template #trackDetails let-track>
+          <figure data-track>
+            @if (track.coverUrl) {
+              <img [src]="track.coverUrl" alt="" width="160" height="160" />
+            }
+            <figcaption>
+              <strong>{{ track.title }}</strong>
+              <span>{{ track.artists.join(', ') }}</span>
+            </figcaption>
+          </figure>
+        </ng-template>
 
         <fieldset>
           <legend>Round settings</legend>
@@ -209,6 +272,9 @@ export default class HostPage {
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
   protected readonly menuOpen = signal(false);
+  protected readonly countdown = injectCountdown(this.snapshot);
+  protected readonly startRoundError = signal<string | undefined>(undefined);
+  private readonly audio = inject(HOST_AUDIO);
 
   protected readonly listedPlaylists = computed(() => {
     const playlists = this.snapshot()?.playlists;
@@ -243,6 +309,22 @@ export default class HostPage {
   private playlistToRestore = loadHostPreferences().playlistId;
 
   constructor() {
+    // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
+    let reportedRound = 0;
+    effect(() => {
+      const snapshot = this.snapshot();
+      const round = snapshot?.round;
+      if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
+      if (round.number <= reportedRound) return;
+      const { number } = round;
+      reportedRound = number;
+      this.audio.whenPlaying(number).then(
+        () => this.session.send({ type: 'trackPlaying', round: number }),
+        // Wait again on the next snapshot: skipping a track that never plays comes with #55.
+        () => (reportedRound = number - 1),
+      );
+    });
+
     let askedForPlaylists = false;
     effect(() => {
       const snapshot = this.snapshot();
@@ -314,6 +396,14 @@ export default class HostPage {
       case 'loaded':
         return `${playlist.loadedCount} tracks loaded, ${playlist.skippedCount} skipped`;
     }
+  }
+
+  /** Unlocks audio within the Host's click, then starts the Round; a refusal shows beside the button. */
+  protected async startRound(): Promise<void> {
+    this.audio.unlock();
+    this.startRoundError.set(undefined);
+    const ack = await this.session.sendWithAck({ type: 'startRound' });
+    if (!ack.ok) this.startRoundError.set(ack.error);
   }
 
   protected backToSetup(): void {

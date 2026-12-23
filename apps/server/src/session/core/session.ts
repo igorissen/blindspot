@@ -14,7 +14,8 @@ import {
   type RoundSettings,
 } from '@blindspot/shared';
 import type { LoadedPlaylist, Track } from '../../music/music-source.js';
-import { shuffle } from './shuffle.js';
+import { roundStartMs } from './round-start.js';
+import { draw, shuffle } from './shuffle.js';
 
 /**
  * The Session core (ADR 0003): plain TypeScript with no clock, timers or I/O.
@@ -46,6 +47,21 @@ export interface SessionState {
   seed: number;
   /** The Players who joined, in join order. */
   players: Player[];
+  /** The Round playing or last revealed, `null` before the first Round. */
+  round: Round | null;
+}
+
+/** One Round: its track, and the timing it was started with. */
+export interface Round {
+  /** 1 for the first Round of the Session. */
+  number: number;
+  track: Track;
+  /** Where in the track it plays from, in milliseconds. */
+  startMs: number;
+  /** Read from the settings when the Round starts, so a change applies from the next Round. */
+  lengthMs: number;
+  /** When the Round times out: `null` until the Host Console reports its track playing. */
+  endsAt: number | null;
 }
 
 /** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
@@ -63,7 +79,9 @@ export type AdapterCommand =
   | { type: 'playlistLoaded'; reference: string; playlist: LoadedPlaylist }
   | { type: 'playlistLoadFailed'; reference: string; error: string }
   | { type: 'playerConnected'; token: PlayerToken }
-  | { type: 'playerDisconnected'; token: PlayerToken };
+  | { type: 'playerDisconnected'; token: PlayerToken }
+  /** The timeout a `scheduleTimeout` effect asked for, for `round`. */
+  | { type: 'roundTimedOut'; round: number };
 
 /**
  * A command the core decides on. `joinSession` carries the token the gateway
@@ -78,6 +96,9 @@ export type SessionCommand =
 /** Why a join was refused, for the gateway to word into a message. */
 export type JoinRefusal = 'setup' | 'full' | 'taken' | 'invalid';
 
+/** Why a command was refused, for the gateway to word into a message: a join, or a first Round with no Player. */
+export type Refusal = JoinRefusal | 'noPlayers';
+
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
   | { type: 'broadcast' }
@@ -87,13 +108,19 @@ export type Effect =
    * Load one Playlist from the music source by `reference`, a listed Playlist's id or a pasted link,
    * then report back with `playlistLoaded` or `playlistLoadFailed`.
    */
-  | { type: 'loadPlaylist'; reference: string };
+  | { type: 'loadPlaylist'; reference: string }
+  /** Play a track on the Host Console from `offsetMs` into it. */
+  | { type: 'playTrack'; trackId: string; offsetMs: number }
+  /** Pause the music on the Host Console (ADR 0002). */
+  | { type: 'pauseAudio' }
+  /** Report back with `roundTimedOut` for `round` once `delayMs` has passed. */
+  | { type: 'scheduleTimeout'; round: number; delayMs: number };
 
 export interface Decision {
   state: SessionState;
   effects: Effect[];
-  /** Why a join was refused, for the gateway to answer the Player Controller with. Absent otherwise. */
-  refusal?: JoinRefusal;
+  /** Why the command was refused, for the gateway to answer its display with. Absent otherwise. */
+  refusal?: Refusal;
 }
 
 /** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
@@ -106,13 +133,13 @@ export function initialSession(seed: number): SessionState {
     settings: DEFAULT_ROUND_SETTINGS,
     seed,
     players: [],
+    round: null,
   };
 }
 
 const BROADCAST: Effect = { type: 'broadcast' };
 
 export function decide(state: SessionState, command: SessionCommand, now: number): Decision {
-  void now; // No rule needs the time yet: Round timing will.
   switch (command.type) {
     case 'listPlaylists':
       return {
@@ -169,6 +196,14 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'setRoundSettings':
       // Allowed in every phase: the settings apply from the next Round.
       return { state: { ...state, settings: command.settings }, effects: [BROADCAST] };
+    case 'startRound':
+      return startRound(state);
+    case 'trackPlaying':
+      return startTimer(state, command.round, now);
+    case 'roundTimedOut':
+      return state.round?.number === command.round ? endRound(state) : { state, effects: [] };
+    case 'endRound':
+      return endRound(state);
     case 'joinSession':
       return join(state, command.nickname, command.token);
     case 'playerConnected':
@@ -176,6 +211,47 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'playerDisconnected':
       return setOnline(state, command.token, false);
   }
+}
+
+/** Starts the first Round from Joining: its track plays from the clamped start position. */
+function startRound(state: SessionState): Decision {
+  if (state.phase !== 'joining') return { state, effects: [] };
+  if (state.players.length === 0) return refuse(state, 'noPlayers');
+  const number = 1;
+  const track = state.tracks[number - 1];
+  const { random, seed } = draw(state.seed);
+  const startMs = roundStartMs(state.settings, track.durationMs, random);
+  const lengthMs = state.settings.roundLengthSeconds * 1_000;
+  return {
+    state: {
+      ...state,
+      phase: 'round',
+      seed,
+      round: { number, track, startMs, lengthMs, endsAt: null },
+    },
+    effects: [{ type: 'playTrack', trackId: track.id, offsetMs: startMs }, BROADCAST],
+  };
+}
+
+/**
+ * Starts the Round's timer at the first "playing" report for it (ADR 0002), and
+ * schedules its timeout. A later report, or one for another Round, changes nothing.
+ */
+function startTimer(state: SessionState, number: number, now: number): Decision {
+  const { phase, round } = state;
+  if (phase !== 'round' || round?.number !== number || round.endsAt !== null) {
+    return { state, effects: [] };
+  }
+  return {
+    state: { ...state, round: { ...round, endsAt: now + round.lengthMs } },
+    effects: [{ type: 'scheduleTimeout', round: number, delayMs: round.lengthMs }, BROADCAST],
+  };
+}
+
+/** Ends the Round and reveals its track: on timeout, or early when the Host asks. The music pauses (ADR 0002). */
+function endRound(state: SessionState): Decision {
+  if (state.phase !== 'round') return { state, effects: [] };
+  return { state: { ...state, phase: 'reveal' }, effects: [{ type: 'pauseAudio' }, BROADCAST] };
 }
 
 /** Loads the Playlist the Host picked by `reference`, a listed Playlist's id or a pasted link. Locked after Setup. */
@@ -222,7 +298,7 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
 }
 
-function refuse(state: SessionState, refusal: JoinRefusal): Decision {
+function refuse(state: SessionState, refusal: Refusal): Decision {
   return { state, effects: [], refusal };
 }
 

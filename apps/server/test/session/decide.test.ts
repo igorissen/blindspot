@@ -30,7 +30,13 @@ const PLAYLISTS: PlaylistSummary[] = [
 ];
 
 function track(id: string): Track {
-  return { id, title: `Track ${id}`, artists: ['Band'], durationMs: 200_000, coverUrl: null };
+  return {
+    id,
+    title: `Track ${id}`,
+    artists: ['Band', 'Guest'],
+    durationMs: 200_000,
+    coverUrl: `https://covers.example/${id}.jpg`,
+  };
 }
 
 function playable(id: string): PlaylistItem {
@@ -573,8 +579,188 @@ describe('decide', () => {
             { nickname: 'Alice', color: '#FF2E93' },
             { nickname: 'Bob', color: '#1FE5FF' },
           ],
+          round: null,
+          reveal: null,
         });
       });
+    });
+  });
+
+  describe('a Round', () => {
+    const join = (nickname: string, token: string): SessionCommand => ({
+      type: 'joinSession',
+      nickname,
+      token,
+    });
+    /** Joining with Alice in, the Playlist shuffled, and `settings` set. */
+    const ready = (settings?: RoundSettings) => {
+      const started = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+      const joined = decide(started, join('Alice', 'tok-1'), 2_000).state;
+      return settings
+        ? decide(joined, { type: 'setRoundSettings', settings }, 2_500).state
+        : joined;
+    };
+
+    it('plays the first shuffled track from its start when the Host starts the first Round', () => {
+      const before = ready();
+      const { state, effects } = decide(before, { type: 'startRound' }, 3_000);
+
+      expect(state.phase).toBe('round');
+      expect(effects).toEqual([
+        { type: 'playTrack', trackId: before.tracks[0].id, offsetMs: 0 },
+        { type: 'broadcast' },
+      ]);
+    });
+
+    it('starts at the fixed offset, pulled back so the 200 s track outlasts a 90 s Round', () => {
+      const before = ready({
+        roundLengthSeconds: 90,
+        startPosition: 'fixed',
+        fixedOffsetSeconds: 120,
+      });
+      const { effects } = decide(before, { type: 'startRound' }, 3_000);
+
+      expect(effects).toContainEqual({
+        type: 'playTrack',
+        trackId: before.tracks[0].id,
+        offsetMs: 110_000,
+      });
+    });
+
+    it('refuses the first Round while no Player has joined', () => {
+      const before = decide(loaded(TEN), { type: 'startSession' }, 1_000).state;
+      const { state, effects, refusal } = decide(before, { type: 'startRound' }, 3_000);
+
+      expect(state).toBe(before);
+      expect(effects).toEqual([]);
+      expect(refusal).toBe('noPlayers');
+    });
+
+    /** The first Round started at 3 s, its track not playing yet. */
+    const starting = (settings?: RoundSettings) =>
+      decide(ready(settings), { type: 'startRound' }, 3_000).state;
+
+    it('has no end time until the Host Console reports the track playing', () => {
+      expect(snapshotFor(starting(), 'host', CONTEXT).round?.roundEndsAt).toBeNull();
+    });
+
+    it('starts the timer when the Host Console reports the track playing, and schedules the timeout', () => {
+      const settings: RoundSettings = {
+        roundLengthSeconds: 20,
+        startPosition: 'start',
+        fixedOffsetSeconds: 30,
+      };
+      const { state, effects } = decide(
+        starting(settings),
+        { type: 'trackPlaying', round: 1 },
+        3_400,
+      );
+
+      expect(snapshotFor(state, 'board', CONTEXT).round).toEqual({
+        number: 1,
+        roundEndsAt: 23_400,
+      });
+      expect(effects).toEqual([
+        { type: 'scheduleTimeout', round: 1, delayMs: 20_000 },
+        { type: 'broadcast' },
+      ]);
+    });
+
+    it('keeps the timer it started when the Host Console reports playing again', () => {
+      const playing = decide(starting(), { type: 'trackPlaying', round: 1 }, 3_400).state;
+      const { state, effects } = decide(playing, { type: 'trackPlaying', round: 1 }, 9_000);
+
+      expect(state).toBe(playing);
+      expect(effects).toEqual([]);
+    });
+
+    it('ignores a playing report for another Round', () => {
+      const before = starting();
+      const { state, effects } = decide(before, { type: 'trackPlaying', round: 2 }, 3_400);
+
+      expect(state).toBe(before);
+      expect(effects).toEqual([]);
+    });
+
+    /** The first Round, its track playing since 3.4 s. */
+    const playing = () => decide(starting(), { type: 'trackPlaying', round: 1 }, 3_400).state;
+
+    it.each<[string, SessionCommand]>([
+      ['times out', { type: 'roundTimedOut', round: 1 }],
+      ['is ended early by the Host', { type: 'endRound' }],
+    ])('moves to the Reveal when the Round %s, and pauses the music', (_, command) => {
+      const { state, effects } = decide(playing(), command, 33_400);
+
+      expect(state.phase).toBe('reveal');
+      expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+    });
+
+    it('ignores a timeout for another Round', () => {
+      const before = playing();
+      const { state, effects } = decide(before, { type: 'roundTimedOut', round: 2 }, 33_400);
+
+      expect(state).toBe(before);
+      expect(effects).toEqual([]);
+    });
+
+    it('ignores a timeout that arrives after the Host ended the Round early', () => {
+      const ended = decide(playing(), { type: 'endRound' }, 10_000).state;
+      const { state, effects } = decide(ended, { type: 'roundTimedOut', round: 1 }, 33_400);
+
+      expect(state).toBe(ended);
+      expect(effects).toEqual([]);
+    });
+
+    it('ignores endRound outside a Round', () => {
+      const before = ready();
+      const { state, effects } = decide(before, { type: 'endRound' }, 3_000);
+
+      expect(state).toBe(before);
+      expect(effects).toEqual([]);
+    });
+
+    describe('snapshots', () => {
+      it('always shows the Host Console the current track', () => {
+        const state = playing();
+        const { id } = state.tracks[0];
+
+        expect(snapshotFor(state, 'host', CONTEXT).round).toEqual({
+          number: 1,
+          roundEndsAt: 33_400,
+          track: {
+            title: `Track ${id}`,
+            artists: ['Band', 'Guest'],
+            coverUrl: `https://covers.example/${id}.jpg`,
+          },
+        });
+      });
+
+      it.each(['board', 'play'] as const)(
+        'shows the %s the countdown and nothing of the track before the Reveal',
+        (display) => {
+          const state = playing();
+          const snapshot = snapshotFor(state, display, CONTEXT, 'tok-1');
+          const { id, title } = state.tracks[0];
+
+          expect(snapshot.round).toEqual({ number: 1, roundEndsAt: 33_400 });
+          expect(snapshot.reveal).toBeNull();
+          expect(JSON.stringify(snapshot)).not.toMatch(new RegExp(`${id}|${title}|Band|Guest`));
+        },
+      );
+
+      it.each(['board', 'play'] as const)(
+        'shows the %s the cover, title and every credited artist at the Reveal',
+        (display) => {
+          const state = decide(playing(), { type: 'endRound' }, 10_000).state;
+          const { id } = state.tracks[0];
+
+          expect(snapshotFor(state, display, CONTEXT, 'tok-1').reveal).toEqual({
+            title: `Track ${id}`,
+            artists: ['Band', 'Guest'],
+            coverUrl: `https://covers.example/${id}.jpg`,
+          });
+        },
+      );
     });
   });
 });

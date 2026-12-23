@@ -1,11 +1,18 @@
 import { type PlayerSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
 import { PLAYER_TOKEN_KEY, SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import PlayPage from './play-page';
 
-const JOINING: PlayerSnapshot = { phase: 'joining', serverNow: 0, you: null };
-const SETUP: PlayerSnapshot = { phase: 'setup', serverNow: 0, you: null };
+const JOINING: PlayerSnapshot = {
+  phase: 'joining',
+  serverNow: 0,
+  you: null,
+  round: null,
+  reveal: null,
+};
+const SETUP: PlayerSnapshot = { ...JOINING, phase: 'setup' };
 
 describe('the Player Controller', () => {
   let fixture: ComponentFixture<PlayPage>;
@@ -26,6 +33,9 @@ describe('the Player Controller', () => {
     localStorage.clear();
     open();
   });
+
+  // A joined Player's token stays in localStorage: leave none behind for other spec files.
+  afterEach(() => localStorage.clear());
 
   function receive(snapshot: PlayerSnapshot) {
     socket.emit(SNAPSHOT_EVENT, snapshot);
@@ -129,5 +139,57 @@ describe('the Player Controller', () => {
     receive(JOINING);
 
     expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
+  });
+
+  describe('a Round', () => {
+    const ALICE = { nickname: 'Alice', token: 'tok-123' };
+    /** Alice's Controller in the first Round, 30 s left on the server's clock. */
+    const ROUND: PlayerSnapshot = {
+      ...JOINING,
+      phase: 'round',
+      serverNow: 1_000,
+      you: ALICE,
+      round: { number: 1, roundEndsAt: 31_000 },
+    };
+    const countdown = () => page().querySelector('[data-countdown]')?.textContent?.trim();
+
+    afterEach(() => vi.useRealTimers());
+
+    it('counts down to the end of the Round on the server’s clock', () => {
+      vi.useFakeTimers({ now: 500_000 });
+      open();
+      receive(ROUND);
+      expect(countdown()).toBe('30');
+
+      vi.advanceTimersByTime(12_500);
+      fixture.detectChanges();
+
+      expect(countdown()).toBe('18');
+    });
+
+    it('shows no countdown until the track is playing', () => {
+      receive({ ...ROUND, round: { number: 1, roundEndsAt: null } });
+
+      expect(countdown()).toBeUndefined();
+    });
+
+    it('shows the cover, title and every credited artist at the Reveal', () => {
+      receive({
+        ...ROUND,
+        phase: 'reveal',
+        reveal: {
+          title: 'Midnight Arcade',
+          artists: ['The Pixel Hearts', 'Luna Vega'],
+          coverUrl: 'https://covers.example/midnight.jpg',
+        },
+      });
+
+      expect(text()).toContain('Midnight Arcade');
+      expect(text()).toContain('The Pixel Hearts, Luna Vega');
+      expect(page().querySelector('[data-reveal] img')?.getAttribute('src')).toBe(
+        'https://covers.example/midnight.jpg',
+      );
+      expect(countdown()).toBeUndefined();
+    });
   });
 });

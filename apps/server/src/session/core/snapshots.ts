@@ -1,5 +1,8 @@
 import type {
   BoardPlayerSummary,
+  HostSnapshot,
+  RoundTimer,
+  TrackDetails,
   Display,
   OwnPlayer,
   PlayerSummary,
@@ -8,7 +11,7 @@ import type {
   SignIn,
   SnapshotFor,
 } from '@blindspot/shared';
-import type { PickedPlaylist, Player, SessionState } from './session.js';
+import type { PickedPlaylist, Player, Round, SessionState } from './session.js';
 
 /**
  * The full snapshot each display may see (ADR 0003). Each role gets its own
@@ -30,17 +33,22 @@ const PROJECTIONS: {
     playlist: state.playlist && hostPlaylist(state.playlist),
     settings: state.settings,
     players: playerSummaries(state.players),
+    round: state.round && hostRound(state.round),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
     serverNow: now,
     joinUrl,
     players: boardPlayerSummaries(state.players),
+    round: state.round && roundTimer(state.round),
+    reveal: revealed(state),
   }),
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
     serverNow: now,
     you: playerToken ? ownPlayer(state.players, playerToken) : null,
+    round: state.round && roundTimer(state.round),
+    reveal: revealed(state),
   }),
 };
 
@@ -86,4 +94,23 @@ function boardPlayerSummaries(players: Player[]): BoardPlayerSummary[] {
 function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
   const player = players.find((candidate) => candidate.token === token);
   return player ? { nickname: player.nickname, token: player.token } : null;
+}
+
+/** The Round as the Host Console sees it: its countdown and, always, its track. */
+function hostRound(round: Round): HostSnapshot['round'] {
+  return { ...roundTimer(round), track: trackDetails(round) };
+}
+
+/** A Round's countdown, without anything that identifies its track. */
+function roundTimer({ number, endsAt }: Round): RoundTimer {
+  return { number, roundEndsAt: endsAt };
+}
+
+/** The track the Board and Player Controllers may show: only once its Round is revealed. */
+function revealed(state: SessionState): TrackDetails | null {
+  return state.phase === 'reveal' && state.round ? trackDetails(state.round) : null;
+}
+
+function trackDetails({ track: { title, artists, coverUrl } }: Round): TrackDetails {
+  return { title, artists, coverUrl };
 }
