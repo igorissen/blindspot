@@ -326,6 +326,8 @@ function refusalMessage(reason: Refusal): string {
       return 'Guessing is closed: it opens with the track and ends at the Reveal.';
     case 'notJoined':
       return 'Join the Session before you guess.';
+    case 'notInRound':
+      return 'You joined during this Round: you play from the next one.';
     case 'locked':
       return 'You already sent or passed this field.';
   }

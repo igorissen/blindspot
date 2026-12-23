@@ -1,4 +1,5 @@
 import type {
+  BoardNamedGuesses,
   BoardPlayerSummary,
   GuessField,
   HostSnapshot,
@@ -45,7 +46,7 @@ const PROJECTIONS: {
     players: boardPlayerSummaries(state.players),
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
-    revealedGuesses: revealedGuesses(state),
+    revealedGuesses: revealedGuesses(state, boardGuesses),
   }),
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
@@ -54,7 +55,7 @@ const PROJECTIONS: {
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
-    revealedGuesses: revealedGuesses(state),
+    revealedGuesses: revealedGuesses(state, namedGuesses),
   }),
 };
 
@@ -111,15 +112,34 @@ function hostRound(round: Round, players: Player[]): HostSnapshot['round'] {
   };
 }
 
-/** Every Player's Guesses in `round`, in join order. */
-function namedGuesses(round: Round, players: Player[]): NamedGuesses[] {
-  return players.map(({ token, nickname }) => ({ nickname, guesses: guessesOf(round, token) }));
+/** The Players taking part in `round`, in join order. */
+function takingPart(round: Round, players: Player[]): Player[] {
+  return players.filter(({ token }) => round.playerTokens.includes(token));
 }
 
-/** A Player's own Guesses in the current Round, the only Guess text their snapshot carries before the Reveal. */
-function ownGuesses({ round, players }: SessionState, token: PlayerToken): PlayerGuesses | null {
-  if (!round || !players.some((player) => player.token === token)) return null;
-  return guessesOf(round, token);
+/** The Guesses of every Player taking part in `round`, in join order. */
+function namedGuesses(round: Round, players: Player[]): NamedGuesses[] {
+  return takingPart(round, players).map(({ token, nickname }) => ({
+    nickname,
+    guesses: guessesOf(round, token),
+  }));
+}
+
+/** The Guesses the Board reveals: each Player's beside their neon color. */
+function boardGuesses(round: Round, players: Player[]): BoardNamedGuesses[] {
+  return takingPart(round, players).map(({ token, nickname, color }) => ({
+    nickname,
+    color,
+    guesses: guessesOf(round, token),
+  }));
+}
+
+/**
+ * A Player's own Guesses in the current Round, the only Guess text their snapshot carries before
+ * the Reveal; `null` when they take no part in it.
+ */
+function ownGuesses({ round }: SessionState, token: PlayerToken): PlayerGuesses | null {
+  return round?.playerTokens.includes(token) ? guessesOf(round, token) : null;
 }
 
 /** The Guesses the Player behind `token` made in `round`, one per field. */
@@ -139,9 +159,15 @@ function revealed(state: SessionState): TrackDetails | null {
   return state.phase === 'reveal' && state.round ? trackDetails(state.round) : null;
 }
 
-/** Every Player's Guesses, which the Board and Player Controllers may show only once the Round is revealed. */
-function revealedGuesses(state: SessionState): NamedGuesses[] | null {
-  return state.phase === 'reveal' && state.round ? namedGuesses(state.round, state.players) : null;
+/**
+ * Every Guess of the Round, projected for the Board or a Player Controller: they may show them
+ * only once the Round is revealed, so `null` until then.
+ */
+function revealedGuesses<T>(
+  { phase, round, players }: SessionState,
+  project: (round: Round, players: Player[]) => T[],
+): T[] | null {
+  return phase === 'reveal' && round ? project(round, players) : null;
 }
 
 function trackDetails({ track: { title, artists, coverUrl } }: Round): TrackDetails {

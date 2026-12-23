@@ -6,6 +6,7 @@ import {
   type Display,
   type DisplayClosed,
   type HostSnapshot,
+  PLAYER_COLORS,
   type RoundSettings,
 } from '@blindspot/shared';
 import { networkInterfaces } from 'node:os';
@@ -826,6 +827,17 @@ describe('the Session gateway', () => {
         });
       });
 
+      it('refuses a Guess from a Player who joined during the Round', async () => {
+        await bothPlaying();
+        const carol = await server.connect('play');
+        await carol.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Carol' });
+
+        expect(await guess(carol, { type: 'passGuess', field: 'title' })).toEqual({
+          ok: false,
+          error: 'You joined during this Round: you play from the next one.',
+        });
+      });
+
       it('refuses a Send with no text', async () => {
         const { alice } = await bothPlaying();
 
@@ -885,9 +897,13 @@ describe('the Session gateway', () => {
           },
           { nickname: 'Bob', guesses: { title: null, artist: { status: 'passed' } } },
         ];
-        for (const display of [board, alice, bob] as TestDisplay<'board' | 'play'>[]) {
-          expect((await display.snapshotWhere(revealed)).revealedGuesses).toEqual(everyone);
+        for (const phone of [alice, bob]) {
+          expect((await phone.snapshotWhere(revealed)).revealedGuesses).toEqual(everyone);
         }
+        expect((await board.snapshotWhere(revealed)).revealedGuesses).toEqual([
+          { ...everyone[0], color: PLAYER_COLORS[0] },
+          { ...everyone[1], color: PLAYER_COLORS[1] },
+        ]);
       });
     });
 

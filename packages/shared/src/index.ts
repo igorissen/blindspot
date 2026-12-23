@@ -121,6 +121,11 @@ export interface NamedGuesses {
   guesses: PlayerGuesses;
 }
 
+/** One Player's Guesses as the Board reveals them, beside their neon avatar. */
+export interface BoardNamedGuesses extends NamedGuesses {
+  color: PlayerColor;
+}
+
 /** The server's acknowledgement of a command. */
 export type CommandAck = { ok: true } | { ok: false; error: string };
 
@@ -222,7 +227,7 @@ export interface BoardSnapshot extends SnapshotBase {
   /** The track, once the Round is revealed; `null` until then. */
   reveal: TrackDetails | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
-  revealedGuesses: NamedGuesses[] | null;
+  revealedGuesses: BoardNamedGuesses[] | null;
 }
 
 /** The Player a Player Controller belongs to, as only that Controller sees them. */

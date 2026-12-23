@@ -812,6 +812,15 @@ describe('decide', () => {
         expect(decide(before, passGuess('tok-1', 'title'), 33_399).refusal).toBeUndefined();
       });
 
+      it('refuses a Guess from a Player who joined during the Round: they play from the next one', () => {
+        const before = decide(playing(), join('Carol', 'tok-3'), 4_000).state;
+        const { state, effects, refusal } = decide(before, passGuess('tok-3', 'title'), 5_000);
+
+        expect(state).toBe(before);
+        expect(effects).toEqual([]);
+        expect(refusal).toBe('notInRound');
+      });
+
       it('refuses a Guess from a token that is no Player’s', () => {
         const before = playing();
         const { state, effects, refusal } = decide(before, passGuess('tok-x', 'title'), 5_000);
@@ -866,6 +875,20 @@ describe('decide', () => {
         ]);
       });
 
+      it('lists only the Players taking part in the Round, not one who joined during it', () => {
+        const state = decide(guessed(), join('Carol', 'tok-3'), 9_000).state;
+
+        expect(snapshotFor(state, 'host', CONTEXT).round?.guesses.map((p) => p.nickname)).toEqual([
+          'Alice',
+          'Bob',
+        ]);
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-3').yourGuesses).toBeNull();
+        const revealed = decide(state, { type: 'endRound' }, 10_000).state;
+        expect(
+          snapshotFor(revealed, 'board', CONTEXT).revealedGuesses?.map((p) => p.nickname),
+        ).toEqual(['Alice', 'Bob']);
+      });
+
       it('shows a Player only their own Guesses before the Reveal', () => {
         const alice = snapshotFor(guessed(), 'play', CONTEXT, 'tok-1');
         const bob = snapshotFor(guessed(), 'play', CONTEXT, 'tok-2');
@@ -899,7 +922,7 @@ describe('decide', () => {
         (display) => {
           const state = decide(guessed(), { type: 'endRound' }, 10_000).state;
 
-          expect(snapshotFor(state, display, CONTEXT, 'tok-1').revealedGuesses).toEqual([
+          expect(snapshotFor(state, display, CONTEXT, 'tok-1').revealedGuesses).toMatchObject([
             {
               nickname: 'Alice',
               guesses: {
@@ -914,6 +937,20 @@ describe('decide', () => {
           ]);
         },
       );
+
+      it('gives each revealed row on the Board the Player’s neon color', () => {
+        const state = decide(guessed(), { type: 'endRound' }, 10_000).state;
+
+        expect(
+          snapshotFor(state, 'board', CONTEXT).revealedGuesses?.map(({ nickname, color }) => [
+            nickname,
+            color,
+          ]),
+        ).toEqual([
+          ['Alice', PLAYER_COLORS[0]],
+          ['Bob', PLAYER_COLORS[1]],
+        ]);
+      });
 
       it.each(['board', 'play'] as const)(
         'shows the %s the countdown and nothing of the track before the Reveal',
