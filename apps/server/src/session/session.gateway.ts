@@ -1,10 +1,12 @@
 import {
   COMMAND_EVENT,
+  type Command,
   type CommandAck,
   DISPLAY_CLOSED_EVENT,
   DISPLAY_NAMES,
   type Display,
   type DisplayClosed,
+  type DraftCommand,
   type GuessCommand,
   isLaptopDisplay,
   LAPTOP_DISPLAYS,
@@ -53,6 +55,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
+      pushToPlayer: ({ token }) => this.pushToPlayer(token),
       listPlaylists: () =>
         this.reportBack(
           this.music.listPlaylists().then(
@@ -213,7 +216,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       if (command.output.type === 'joinSession') {
         return this.handleJoin(socket, command.output.nickname);
       }
-      if (command.output.type === 'sendGuess' || command.output.type === 'passGuess') {
+      if (isFieldCommand(command.output)) {
         return this.handleGuess(socket, command.output);
       }
       const refusal = this.dispatch(command.output);
@@ -246,10 +249,10 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   /**
-   * Sends or passes a Guess for the Player whose token `socket` holds: the core decides whether
+   * Drafts, sends or passes a Guess for the Player whose token `socket` holds: the core decides whether
    * the field is open, and the Player is named by the token, never by anything the phone sends.
    */
-  private handleGuess(socket: Socket, command: GuessCommand): CommandAck {
+  private handleGuess(socket: Socket, command: FieldCommand): CommandAck {
     const token = this.playSockets.get(socket);
     if (!token) return { ok: false, error: refusalMessage('notJoined') };
     const refusal = this.dispatch({ ...command, token });
@@ -295,6 +298,12 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     }
   }
 
+  /** Sends the Player behind `token` their snapshot, on every Controller holding it open. */
+  private pushToPlayer(token: PlayerToken): void {
+    const snapshot = this.snapshotFor('play', token);
+    for (const socket of this.tokenSockets.get(token) ?? []) socket.emit(SNAPSHOT_EVENT, snapshot);
+  }
+
   private snapshotFor<D extends Display>(display: D, playerToken?: PlayerToken): SnapshotFor[D] {
     return this.store.snapshotFor(display, this.music.signIn(), playerToken);
   }
@@ -307,6 +316,20 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 /** What the gateway keeps on a socket once its display is admitted. */
 interface ConnectedDisplay {
   display: Display;
+}
+
+/** A Player Controller command on one Guess field, which the gateway names the Player of by token. */
+type FieldCommand = GuessCommand | DraftCommand;
+
+/** Every `FieldCommand` type: a command added to `FieldCommand` without its type here fails to compile. */
+const FIELD_COMMAND_TYPES: Readonly<Record<FieldCommand['type'], true>> = {
+  draftGuess: true,
+  sendGuess: true,
+  passGuess: true,
+};
+
+function isFieldCommand(command: Command): command is FieldCommand {
+  return command.type in FIELD_COMMAND_TYPES;
 }
 
 /** The message a refused command shows its display, worded for a person to read. */

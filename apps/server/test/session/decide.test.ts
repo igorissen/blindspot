@@ -753,6 +753,7 @@ describe('decide', () => {
             field: 'title',
             guess: { status: 'sent', text: 'Track t1' },
             receivedAt: 7_600,
+            autoSubmitted: false,
           },
         ]);
         expect(effects).toEqual([{ type: 'broadcast' }]);
@@ -829,6 +830,150 @@ describe('decide', () => {
         expect(state).toBe(before);
         expect(effects).toEqual([]);
         expect(refusal).toBe('notJoined');
+      });
+    });
+
+    const draftGuess = (token: string, field: GuessField, text: string): SessionCommand => ({
+      type: 'draftGuess',
+      token,
+      field,
+      text,
+    });
+
+    describe('drafts and auto-submit', () => {
+      it('keeps a draft and pushes it to the Player’s own Controller, so a reload restores it', () => {
+        const { state, refusal, effects } = decide(
+          playing(),
+          draftGuess('tok-1', 'title', ' Trac '),
+          5_000,
+        );
+
+        expect(refusal).toBeUndefined();
+        expect(effects).toEqual([{ type: 'pushToPlayer', token: 'tok-1' }]);
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourDrafts).toEqual({
+          title: 'Trac',
+          artist: '',
+        });
+      });
+
+      it('shows no one else a Player’s draft before the Reveal', () => {
+        const drafted = decide(playing(), draftGuess('tok-1', 'title', 'Alice-draft'), 5_000).state;
+        const bob = snapshotFor(drafted, 'play', CONTEXT, 'tok-2');
+
+        expect(bob.yourDrafts).toEqual({ title: '', artist: '' });
+        for (const snapshot of [
+          bob,
+          snapshotFor(drafted, 'board', CONTEXT),
+          snapshotFor(drafted, 'host', CONTEXT),
+        ]) {
+          expect(JSON.stringify(snapshot)).not.toContain('Alice-draft');
+        }
+      });
+
+      it('carries no drafts outside a Round, nor for a Player not taking part', () => {
+        const drafted = decide(playing(), draftGuess('tok-1', 'title', 'Track'), 5_000).state;
+        const revealed = decide(drafted, { type: 'endRound' }, 6_000).state;
+        const joinedLate = decide(drafted, join('Carol', 'tok-3'), 5_500).state;
+
+        expect(snapshotFor(ready(), 'play', CONTEXT, 'tok-1').yourDrafts).toBeNull();
+        expect(snapshotFor(revealed, 'play', CONTEXT, 'tok-1').yourDrafts).toBeNull();
+        expect(snapshotFor(joinedLate, 'play', CONTEXT, 'tok-3').yourDrafts).toBeNull();
+      });
+
+      it.each<[string, SessionCommand, number]>([
+        // The timeout is handled a little after the Round's end: the Guess is timed at the end.
+        ['times out', { type: 'roundTimedOut', round: 1 }, 33_450],
+        ['is ended early by the Host', { type: 'endRound' }, 20_000],
+      ])(
+        'submits each open field’s last draft, timed at the Round’s end, when the Round %s',
+        (_, end, now) => {
+          const drafted = [
+            draftGuess('tok-1', 'title', 'Trac'),
+            draftGuess('tok-1', 'title', 'Track t1'),
+            draftGuess('tok-2', 'artist', 'Band'),
+          ].reduce((state, command) => decide(state, command, 5_000).state, playing());
+
+          const { state } = decide(drafted, end, now);
+          const endedAt = Math.min(now, 33_400);
+
+          expect(state.round?.guesses).toEqual([
+            {
+              token: 'tok-1',
+              field: 'title',
+              guess: { status: 'sent', text: 'Track t1' },
+              receivedAt: endedAt,
+              autoSubmitted: true,
+            },
+            {
+              token: 'tok-2',
+              field: 'artist',
+              guess: { status: 'sent', text: 'Band' },
+              receivedAt: endedAt,
+              autoSubmitted: true,
+            },
+          ]);
+        },
+      );
+
+      it('leaves a field the Player sent or passed as they made it', () => {
+        const made = [
+          draftGuess('tok-1', 'title', 'Track t1'),
+          sendGuess('tok-1', 'title', 'Track t1 (live)'),
+          draftGuess('tok-1', 'artist', 'Band'),
+          passGuess('tok-1', 'artist'),
+        ].reduce((state, command) => decide(state, command, 5_000).state, playing());
+
+        const { state } = decide(made, { type: 'endRound' }, 20_000);
+
+        expect(
+          state.round?.guesses.map(({ field, guess, autoSubmitted }) => [
+            field,
+            guess,
+            autoSubmitted,
+          ]),
+        ).toEqual([
+          ['title', { status: 'sent', text: 'Track t1 (live)' }, false],
+          ['artist', { status: 'passed' }, false],
+        ]);
+      });
+
+      it('submits nothing for an empty draft, nor one the Player cleared', () => {
+        const drafted = [
+          draftGuess('tok-1', 'title', 'Track t1'),
+          draftGuess('tok-1', 'title', ''),
+          draftGuess('tok-2', 'title', '   '),
+        ].reduce((state, command) => decide(state, command, 5_000).state, playing());
+
+        const { state } = decide(drafted, { type: 'endRound' }, 20_000);
+
+        expect(state.round?.guesses).toEqual([]);
+      });
+
+      it('refuses a draft for a field already locked', () => {
+        const locked = decide(playing(), passGuess('tok-1', 'title'), 5_000).state;
+        const { state, refusal } = decide(locked, draftGuess('tok-1', 'title', 'Track'), 6_000);
+
+        expect(state).toBe(locked);
+        expect(refusal).toBe('locked');
+      });
+
+      it.each<[string, () => SessionState]>([
+        ['before the track plays', () => starting()],
+        ['at the Reveal', () => decide(playing(), { type: 'endRound' }, 10_000).state],
+      ])('refuses a draft %s: guessing is closed', (_, before) => {
+        const closed = before();
+        const { state, refusal } = decide(closed, draftGuess('tok-1', 'title', 'Track'), 12_000);
+
+        expect(state).toBe(closed);
+        expect(refusal).toBe('guessingClosed');
+      });
+
+      it('refuses a draft from a Player who joined during the Round', () => {
+        const before = decide(playing(), join('Carol', 'tok-3'), 4_000).state;
+
+        expect(decide(before, draftGuess('tok-3', 'title', 'Track'), 5_000).refusal).toBe(
+          'notInRound',
+        );
       });
     });
 

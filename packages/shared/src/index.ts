@@ -22,8 +22,11 @@ export type DisplayAuth = InferOutput<typeof DisplayAuthSchema>;
 /** The commands a display sends on the `command` event. */
 export type Command = InferOutput<typeof CommandSchema>;
 
-/** A Player Controller's Send or Pass of one Guess field. */
+/** A Player Controller's Send or Pass of one Guess field, which locks it. */
 export type GuessCommand = Extract<Command, { type: 'sendGuess' | 'passGuess' }>;
+
+/** A Player Controller's Draft of one Guess field: what the Player has typed in it so far. */
+export type DraftCommand = Extract<Command, { type: 'draftGuess' }>;
 
 /**
  * How each Round plays: its length, and where in the track it starts. The Host
@@ -114,6 +117,9 @@ export type Guess = { status: 'sent'; text: string } | { status: 'passed' };
 
 /** A Player's Guesses in a Round, one per field: `null` while that field is still open. */
 export type PlayerGuesses = Record<GuessField, Guess | null>;
+
+/** What a Player has typed and not sent in each field of a Round: empty when nothing. */
+export type PlayerDrafts = Record<GuessField, string>;
 
 /** One Player's Guesses in a Round, by Nickname. */
 export interface NamedGuesses {
@@ -264,6 +270,11 @@ export interface PlayerSnapshot extends SnapshotBase {
   reveal: TrackDetails | null;
   /** This Player's own Guesses in the current Round; `null` before their first Round. */
   yourGuesses: PlayerGuesses | null;
+  /**
+   * This Player's own Drafts while a Round they take part in is on, so a reload restores what they
+   * typed; `null` in every other phase. No other display ever sees them.
+   */
+  yourDrafts: PlayerDrafts | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */
   revealedGuesses: NamedGuesses[] | null;
 }

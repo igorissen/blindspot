@@ -5,6 +5,7 @@ import {
   type GuessField,
   MAX_GUESS_LENGTH,
   NICKNAME_LIMITS,
+  type PlayerDrafts,
   type PlayerGuesses,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
@@ -19,7 +20,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * localStorage so a reload reconnects the Player (ADR 0004). During a Round it
  * counts down and, once the track plays, offers the "Stacked" layout of the
  * dance-party canvas (#13): a Title field above an Artist field, each with its
- * own Send and Pass, locked once either is used. At the Reveal it shows the
+ * own Send and Pass, locked once either is used. What the Player types goes to the server as a
+ * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
  * track and every Player's Guesses.
  */
 @Component({
@@ -148,10 +150,17 @@ export default class PlayPage {
   protected readonly fieldNames = GUESS_FIELD_NAMES;
   protected readonly maxGuessLength = MAX_GUESS_LENGTH;
   protected readonly label = guessLabel;
-  /** What the Player has typed in each field and not sent yet, emptied when a new Round starts. */
-  protected readonly drafts = linkedSignal<number | undefined, Record<GuessField, string>>({
+  /**
+   * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the
+   * server kept, so a reload mid-Round restores them; a later snapshot never overwrites typing.
+   */
+  protected readonly drafts = linkedSignal<number | undefined, PlayerDrafts>({
     source: () => this.snapshot()?.round?.number,
-    computation: () => perField(''),
+    // The source is read on every snapshot, not only when the Round number changes: keep typing.
+    computation: (round, previous) =>
+      previous && previous.source === round
+        ? previous.value
+        : (this.snapshot()?.yourDrafts ?? perField('')),
   });
   /** The fields whose Send or Pass awaits the server's answer, so a double tap sends once. */
   protected readonly pending = signal(perField(false));
@@ -173,8 +182,13 @@ export default class PlayPage {
     });
   }
 
+  /**
+   * Keeps what the Player typed in `field` and sends it to the server as a draft, so their last
+   * draft is auto-submitted if the Round ends before they send it, even if the phone is offline then.
+   */
   protected setDraft(field: GuessField, text: string): void {
     this.drafts.update((drafts) => ({ ...drafts, [field]: text }));
+    this.session.send({ type: 'draftGuess', field, text });
   }
 
   /** Sends the typed Guess for `field`, which locks it. The server trims it. */

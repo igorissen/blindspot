@@ -121,6 +121,7 @@ describe('the Session gateway', () => {
         round: null,
         reveal: null,
         yourGuesses: null,
+        yourDrafts: null,
         revealedGuesses: null,
       },
     ]);
@@ -355,6 +356,7 @@ describe('the Session gateway', () => {
         round: null,
         reveal: null,
         yourGuesses: null,
+        yourDrafts: null,
         revealedGuesses: null,
       },
     ]);
@@ -859,8 +861,9 @@ describe('the Session gateway', () => {
         });
       });
 
-      it('never sends a Player another Player’s Guess text, nor the Board any, before the Reveal', async () => {
-        const { board, alice, bob } = await bothPlaying();
+      it('never sends a Player another Player’s Guess or Draft text, nor the Board any, before the Reveal', async () => {
+        const { host, board, alice, bob } = await bothPlaying();
+        await guess(bob, { type: 'draftGuess', field: 'title', text: 'Bob-title-draft' });
         await guess(alice, { type: 'sendGuess', field: 'title', text: 'Alice-title-guess' });
         await guess(bob, { type: 'sendGuess', field: 'artist', text: 'Bob-artist-guess' });
         await guess(alice, { type: 'sendGuess', field: 'artist', text: 'Alice-artist-guess' });
@@ -884,6 +887,10 @@ describe('the Session gateway', () => {
         for (const snapshot of beforeReveal(board.snapshots)) {
           expect(snapshot).not.toMatch(/Alice-|Bob-/);
         }
+        expect(bob.snapshots.some((s) => s.yourDrafts?.title === 'Bob-title-draft')).toBe(true);
+        for (const snapshot of beforeReveal(host.snapshots)) {
+          expect(snapshot).not.toContain('Bob-title-draft');
+        }
       });
 
       it('lists every Player’s Guesses on the Board and the phones at the Reveal', async () => {
@@ -906,6 +913,40 @@ describe('the Session gateway', () => {
           { ...everyone[0], color: PLAYER_COLORS[0] },
           { ...everyone[1], color: PLAYER_COLORS[1] },
         ]);
+      });
+      it('pushes a Draft only to its Player’s Controllers: no other display is sent a snapshot', async () => {
+        const { host, board, alice, bob } = await bothPlaying();
+        const bobsToken = (await bob.snapshotWhere((s) => s.you !== null)).you?.token;
+        const bobsOtherTab = await server.connect('play', bobsToken);
+        const others = [host, board, alice] as TestDisplay<Display>[];
+        const before = others.map((display) => display.snapshots.length);
+
+        await guess(bob, { type: 'draftGuess', field: 'title', text: 'Secret' });
+
+        for (const phone of [bob, bobsOtherTab]) {
+          await phone.snapshotWhere((s) => s.yourDrafts?.title === 'Secret');
+        }
+        // A refused command is a round trip on each socket: a push sent before it has arrived.
+        for (const display of others) {
+          await display.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'X' });
+        }
+        expect(others.map((display) => display.snapshots.length)).toEqual(before);
+      });
+
+      it('submits a Player’s last draft when time runs out, even once their phone went offline', async () => {
+        const { board, alice } = await bothPlaying();
+        expect(await guess(alice, { type: 'draftGuess', field: 'title', text: 'Secret' })).toEqual({
+          ok: true,
+        });
+        await guess(alice, { type: 'draftGuess', field: 'title', text: 'Secret Song' });
+        alice.socket.disconnect();
+
+        server.clock.advance(30_000);
+
+        expect((await board.snapshotWhere(revealed)).revealedGuesses?.[0].guesses).toEqual({
+          title: { status: 'sent', text: 'Secret Song' },
+          artist: null,
+        });
       });
     });
 

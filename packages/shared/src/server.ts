@@ -77,6 +77,15 @@ export const CommandSchema = v.variant('type', [
     field: v.picklist(GUESS_FIELDS),
     text: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(MAX_GUESS_LENGTH)),
   }),
+  /**
+   * What the Player has typed in one field so far, sent as they type: at the Round's end the
+   * last draft of each field still open is auto-submitted. An empty draft clears it.
+   */
+  v.object({
+    type: v.literal('draftGuess'),
+    field: v.picklist(GUESS_FIELDS),
+    text: v.pipe(v.string(), v.trim(), v.maxLength(MAX_GUESS_LENGTH)),
+  }),
   /** The Player Controller passes one field, which locks it. */
   v.object({ type: v.literal('passGuess'), field: v.picklist(GUESS_FIELDS) }),
 ]);
@@ -97,6 +106,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   trackPlaying: 'host',
   endRound: 'host',
   joinSession: 'play',
+  draftGuess: 'play',
   sendGuess: 'play',
   passGuess: 'play',
 };

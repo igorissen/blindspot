@@ -2,6 +2,7 @@ import {
   type Command,
   DEFAULT_ROUND_SETTINGS,
   type Guess,
+  type DraftCommand,
   type GuessCommand,
   type GuessField,
   MAX_PLAYERS,
@@ -69,14 +70,28 @@ export interface Round {
   playerTokens: PlayerToken[];
   /** Every Guess made in this Round, oldest first: at most one per Player and field. */
   guesses: RoundGuess[];
+  /** The last draft of each field a Player has typed in, auto-submitted at the Round's end if still open. */
+  drafts: RoundDraft[];
 }
 
-/** A Guess a Player made in a Round, for one field, timed when the server received it. */
+/**
+ * A Guess a Player made in a Round, for one field, timed when the server received it. One
+ * auto-submitted from the Player's last draft is timed at the Round's end.
+ */
 export interface RoundGuess {
   token: PlayerToken;
   field: GuessField;
   guess: Guess;
   receivedAt: number;
+  /** Whether it was submitted from the Player's last draft at the Round's end, not sent by them. */
+  autoSubmitted: boolean;
+}
+
+/** What a Player has typed in one field of a Round and not sent yet: never empty. */
+export interface RoundDraft {
+  token: PlayerToken;
+  field: GuessField;
+  text: string;
 }
 
 /** The core's view of the picked Playlist: once loaded, it keeps the tracks a Round can play. */
@@ -107,10 +122,11 @@ export type SessionCommand =
   | Exclude<Command, { type: PlayerCommand['type'] }>
   | { type: 'joinSession'; nickname: string; token: PlayerToken }
   | WithToken<GuessCommand>
+  | WithToken<DraftCommand>
   | AdapterCommand;
 
 /** The commands a Player Controller sends: the gateway adds the token its socket holds. */
-type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand;
+type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand | DraftCommand;
 
 type WithToken<C> = C & { token: PlayerToken };
 
@@ -129,6 +145,8 @@ export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers';
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
   | { type: 'broadcast' }
+  /** Push a fresh snapshot only to the Player Controllers holding `token`: the change shows on no other display. */
+  | { type: 'pushToPlayer'; token: PlayerToken }
   /** Ask the music source for the Playlists, then report back with `playlistsListed` or `playlistsListFailed`. */
   | { type: 'listPlaylists' }
   /**
@@ -228,9 +246,9 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'trackPlaying':
       return startTimer(state, command.round, now);
     case 'roundTimedOut':
-      return state.round?.number === command.round ? endRound(state) : { state, effects: [] };
+      return state.round?.number === command.round ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
-      return endRound(state);
+      return endRound(state, now);
     case 'joinSession':
       return join(state, command.nickname, command.token);
     case 'playerConnected':
@@ -247,6 +265,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       );
     case 'passGuess':
       return guess(state, command.token, command.field, { status: 'passed' }, now);
+    case 'draftGuess':
+      return draft(state, command.token, command.field, command.text, now);
   }
 }
 
@@ -272,6 +292,7 @@ function startRound(state: SessionState): Decision {
         endsAt: null,
         playerTokens: state.players.map(({ token }) => token),
         guesses: [],
+        drafts: [],
       },
     },
     effects: [{ type: 'playTrack', trackId: track.id, offsetMs: startMs }, BROADCAST],
@@ -293,10 +314,35 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
   };
 }
 
-/** Ends the Round and reveals its track: on timeout, or early when the Host asks. The music pauses (ADR 0002). */
-function endRound(state: SessionState): Decision {
-  if (state.phase !== 'round') return { state, effects: [] };
-  return { state: { ...state, phase: 'reveal' }, effects: [{ type: 'pauseAudio' }, BROADCAST] };
+/**
+ * Ends the Round and reveals its track: on timeout, or early when the Host asks. The music pauses
+ * (ADR 0002), and the last draft of each field still open is auto-submitted.
+ */
+function endRound(state: SessionState, now: number): Decision {
+  const { phase, round } = state;
+  if (phase !== 'round' || !round) return { state, effects: [] };
+  return {
+    state: { ...state, phase: 'reveal', round: autoSubmitDrafts(round, now) },
+    effects: [{ type: 'pauseAudio' }, BROADCAST],
+  };
+}
+
+/**
+ * Submits the last draft of each field no one sent or passed, timed at the Round's end: when it
+ * times out, even if the timeout is handled a little later, or `now` when the Host ends it early.
+ */
+function autoSubmitDrafts(round: Round, now: number): Round {
+  const endedAt = round.endsAt === null ? now : Math.min(now, round.endsAt);
+  const submitted = round.drafts
+    .filter((draft) => !isLocked(round, draft.token, draft.field))
+    .map(({ token, field, text }): RoundGuess => ({
+      token,
+      field,
+      guess: { status: 'sent', text },
+      receivedAt: endedAt,
+      autoSubmitted: true,
+    }));
+  return { ...round, guesses: [...round.guesses, ...submitted] };
 }
 
 /** Loads the Playlist the Host picked by `reference`, a listed Playlist's id or a pasted link. Locked after Setup. */
@@ -355,17 +401,59 @@ function guess(
   made: Guess,
   now: number,
 ): Decision {
-  const { phase, round } = state;
-  if (phase !== 'round' || !round || round.endsAt === null || now >= round.endsAt) {
-    return refuse(state, 'guessingClosed');
-  }
-  if (!isPlayer(state.players, token)) return refuse(state, 'notJoined');
-  if (!round.playerTokens.includes(token)) return refuse(state, 'notInRound');
-  if (round.guesses.some((earlier) => earlier.token === token && earlier.field === field)) {
-    return refuse(state, 'locked');
-  }
-  const guesses = [...round.guesses, { token, field, guess: made, receivedAt: now }];
+  const round = openRound(state, token, field, now);
+  if (typeof round === 'string') return refuse(state, round);
+  const guesses = [
+    ...round.guesses,
+    { token, field, guess: made, receivedAt: now, autoSubmitted: false },
+  ];
   return { state: { ...state, round: { ...round, guesses } }, effects: [BROADCAST] };
+}
+
+/**
+ * Keeps what the Player has typed in one open field, trimmed, replacing their earlier draft of
+ * it; an empty draft clears it. Only the Player's own snapshot shows it, so only it is pushed.
+ */
+function draft(
+  state: SessionState,
+  token: PlayerToken,
+  field: GuessField,
+  text: string,
+  now: number,
+): Decision {
+  const round = openRound(state, token, field, now);
+  if (typeof round === 'string') return refuse(state, round);
+  const others = round.drafts.filter((other) => other.token !== token || other.field !== field);
+  const trimmed = text.trim();
+  const drafts = trimmed ? [...others, { token, field, text: trimmed }] : others;
+  return {
+    state: { ...state, round: { ...round, drafts } },
+    effects: [{ type: 'pushToPlayer', token }],
+  };
+}
+
+/**
+ * The current Round, when the Player behind `token` may guess or draft `field` in it at `now`;
+ * otherwise why they may not.
+ */
+function openRound(
+  { phase, round, players }: SessionState,
+  token: PlayerToken,
+  field: GuessField,
+  now: number,
+): Round | GuessRefusal {
+  if (phase !== 'round' || !round || round.endsAt === null || now >= round.endsAt) {
+    return 'guessingClosed';
+  }
+  if (!isPlayer(players, token)) return 'notJoined';
+  if (!round.playerTokens.includes(token)) return 'notInRound';
+  if (isLocked(round, token, field)) return 'locked';
+  return round;
+}
+
+/** Whether the Player behind `token` already sent or passed `field` in `round`. */
+function isLocked(round: Round, token: PlayerToken, field: GuessField): boolean {
+  return round.guesses.some((made) => made.token === token && made.field === field);
 }
 
 /** Whether `token` belongs to a Player of the Session. */
