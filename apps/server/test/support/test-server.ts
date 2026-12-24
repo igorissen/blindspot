@@ -92,7 +92,9 @@ export async function startTestServer({
       : builder.overrideProvider(MUSIC_SOURCE).useValue(music)
   ).compile();
   const app = moduleRef.createNestApplication({ logger });
-  await app.listen(0);
+  // IPv4 on every interface, not Node's dual-stack `::`: on macOS a random port taken on `::` can
+  // still be handed to another IPv4 socket, which then answers the tests' 127.0.0.1 connections.
+  await app.listen(0, '0.0.0.0');
   const { port } = app.getHttpServer().address() as AddressInfo;
   const baseUrl = `http://127.0.0.1:${port}`;
   const sockets: Socket[] = [];
