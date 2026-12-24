@@ -9,7 +9,6 @@ import {
   isAfterRound,
   NICKNAME_LIMITS,
   normalize,
-  PLAYBACK_FAILURE_LIMIT,
   type Phase,
   PLAYER_COLORS,
   type PlayerColor,
@@ -56,6 +55,12 @@ export const DISCONNECT_GRACE_MS = 10_000;
 /** How long a Round's track has to start playing on the Host Console before it is skipped. */
 export const PLAYBACK_TIMEOUT_MS = 5_000;
 
+/**
+ * How many tracks may fail to play in a row before play stops between Rounds: each failed track is
+ * skipped before its Round opens, and the next one is tried.
+ */
+export const PLAYBACK_FAILURE_LIMIT = 3;
+
 export interface SessionState {
   phase: Phase;
   playlists: PlaylistList | null;
@@ -82,10 +87,16 @@ export interface SessionState {
   /** The Round playing or last revealed, `null` before the first Round. */
   round: Round | null;
   /**
-   * The tracks that failed to play in a row since a track last played or the Host last started a
-   * Round, oldest first: each was skipped before its Round opened, and the Host Console says so.
+   * The tracks that failed to play in a row since a track last played, oldest first: each was
+   * skipped before its Round opened, and the Host Console says so. A Round started after play
+   * stopped, or Back to Setup, counts them afresh.
    */
   failedTracks: Track[];
+  /**
+   * Whether play stopped between Rounds because `PLAYBACK_FAILURE_LIMIT` tracks failed in a row:
+   * until the Host starts a Round again, or goes back to Setup.
+   */
+  playbackStopped: boolean;
   /**
    * Where the Session was when the Host started the Round whose track has not played yet, to go
    * back to if its tracks keep failing; `null` once a track plays.
@@ -308,6 +319,7 @@ export function initialSession(seed: number): SessionState {
     revokedTokens: {},
     round: null,
     failedTracks: [],
+    playbackStopped: false,
     startedFrom: null,
     roundScores: [],
   };
@@ -372,7 +384,14 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       // Joined Players stay; only new joins are refused while in Setup.
       if (state.phase !== 'joining') return { state, effects: [] };
       return {
-        state: { ...state, phase: 'setup', tracks: [], nextTrackIndex: 0 },
+        state: {
+          ...state,
+          phase: 'setup',
+          tracks: [],
+          nextTrackIndex: 0,
+          failedTracks: [],
+          playbackStopped: false,
+        },
         effects: [BROADCAST],
       };
     case 'setRoundSettings':
@@ -388,7 +407,7 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return resumeMusic(state, command.round, now);
     case 'trackFailed':
     case 'playbackTimedOut':
-      return failTrack(state, command.round, command.trackId);
+      return skipFailedTrack(state, command.round, command.trackId);
     case 'roundTimedOut':
       return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
@@ -433,7 +452,9 @@ export function decide(state: SessionState, command: SessionCommand, now: number
 /**
  * Starts the first Round from Joining, or the next one from a Reveal or a voided Round: its track,
  * the next in the shuffled Playlist, plays from the clamped start position with fresh, unlocked
- * fields. A voided Round doesn't count, so the next one takes its number.
+ * fields. A voided Round doesn't count, so the next one takes its number. The Round opens once its
+ * track plays; until then, a track that fails to play gives its place to the next (see
+ * `skipFailedTrack`).
  */
 function startRound(state: SessionState): Decision {
   const { phase } = state;
@@ -447,7 +468,9 @@ function startRound(state: SessionState): Decision {
     state: {
       ...cued,
       phase: 'round',
-      failedTracks: [],
+      // Failures count in a row until a track plays, except after play stopped on them.
+      failedTracks: state.playbackStopped ? [] : state.failedTracks,
+      playbackStopped: false,
       startedFrom: { phase, round: state.round },
       round: {
         number,
@@ -506,15 +529,16 @@ function playEffects(number: number, track: Track, startMs: number): Effect[] {
  * without the tracks that failed. A report for a track the Round no longer plays, or once it plays,
  * changes nothing.
  */
-function failTrack(state: SessionState, number: number, trackId: string): Decision {
+function skipFailedTrack(state: SessionState, number: number, trackId: string): Decision {
   const { phase, round } = state;
   if (phase !== 'round' || round?.number !== number || round.endsAt !== null) {
     return { state, effects: [] };
   }
   if (round.track.id !== trackId) return { state, effects: [] };
   const failedTracks = [...state.failedTracks, round.track];
-  if (failedTracks.length >= PLAYBACK_FAILURE_LIMIT || tracksLeft(state) === 0) {
-    return stopPlay({ ...state, failedTracks });
+  const playbackStopped = failedTracks.length >= PLAYBACK_FAILURE_LIMIT;
+  if (playbackStopped || tracksLeft(state) === 0) {
+    return stopPlay({ ...state, failedTracks, playbackStopped });
   }
   const { cued, track, startMs, lengthMs } = cueNextTrack(state);
   return {
@@ -540,6 +564,7 @@ function skipTrack(state: SessionState, trackId: string): Decision {
  * that the Host started the Round from. The music pauses, in case a track still starts late.
  */
 function stopPlay(state: SessionState): Decision {
+  // Every Round starts with `startedFrom` set, so the fallback is only for the type.
   const { phase, round } = state.startedFrom ?? { phase: 'joining', round: null };
   return {
     state: { ...state, phase, round, startedFrom: null },
@@ -560,7 +585,7 @@ export function tracksLeft({ tracks, nextTrackIndex }: SessionState): number {
  * in Setup, while a Round plays, or once every track has played or been skipped.
  */
 export function nextTrack(state: SessionState): Track | null {
-  if (!isBetweenRounds(state)) return null;
+  if (!isBetweenRoundsPhase(state.phase)) return null;
   return state.tracks.at(state.nextTrackIndex) ?? null;
 }
 
@@ -568,10 +593,6 @@ export function nextTrack(state: SessionState): Track | null {
  * Whether the Session waits for the Host's next Round: in Joining, before the first one, at a
  * Reveal, or after a voided Round.
  */
-export function isBetweenRounds({ phase }: SessionState): boolean {
-  return isBetweenRoundsPhase(phase);
-}
-
 function isBetweenRoundsPhase(phase: Phase): phase is BetweenRoundsPhase {
   return phase === 'joining' || isAfterRound(phase);
 }
@@ -827,12 +848,20 @@ function rejoin(
     player === holder ? { ...player, token, offlineSince: null } : player,
   );
   const round = state.round && rekeyRound(state.round, rekey);
+  // The Round play stops back at if the starting Round's tracks keep failing.
+  const startedFrom = state.startedFrom && {
+    ...state.startedFrom,
+    round: state.startedFrom.round && rekeyRound(state.startedFrom.round, rekey),
+  };
   const roundScores = state.roundScores.map((scores) => ({
     ...scores,
     byPlayer: rekeyRecord(scores.byPlayer, rekey),
   }));
   const revokedTokens = { ...state.revokedTokens, [old]: 'rejoined' as const };
-  return endIfEveryoneFinished({ ...state, players, round, roundScores, revokedTokens }, now);
+  return endIfEveryoneFinished(
+    { ...state, players, round, startedFrom, roundScores, revokedTokens },
+    now,
+  );
 }
 
 /** Whether another Controller may rejoin as `player`: offline for `DISCONNECT_GRACE_MS` or more at `now`. */

@@ -88,6 +88,7 @@ const LISTED: HostSnapshot = {
   upNext: null,
   standings: null,
   failedTracks: [],
+  playbackStopped: false,
 };
 
 const LOADED: HostSnapshot = {
@@ -703,6 +704,12 @@ describe('the Host Console', () => {
         ]);
       });
 
+      it('toasts no earlier failure when the page opens on it', () => {
+        receive(SKIPPED);
+
+        expect(toast()).toBeUndefined();
+      });
+
       it('says which track was skipped in a toast that goes away on its own', () => {
         vi.useFakeTimers();
         open();
@@ -718,11 +725,12 @@ describe('the Host Console', () => {
         expect(toast()).toBeUndefined();
       });
 
-      it('says play stopped once 3 tracks failed in a row, until the Host starts a Round again', () => {
+      it('says play stopped once tracks kept failing, until the Host starts a Round again', () => {
         const stopped: HostSnapshot = {
           ...JOINED,
           tracksLeft: 4,
           failedTracks: [failed, NEXT_TRACK, { ...NEXT_TRACK, title: 'Third' }],
+          playbackStopped: true,
         };
         receive(stopped);
         expect(page().querySelector('[role="alert"]')?.textContent).toContain(
@@ -733,10 +741,17 @@ describe('the Host Console', () => {
         expect(text()).not.toContain('Playback keeps failing');
       });
 
-      it('says nothing of failing playback after fewer than 3 failures', () => {
+      it('says nothing of failing playback while play has not stopped on it', () => {
         receive({ ...JOINED, failedTracks: [failed] });
 
         expect(text()).not.toContain('Playback keeps failing');
+      });
+
+      it('sends the Host back to Setup when every track failed before the first Round', () => {
+        receive({ ...JOINED, tracksLeft: 0, failedTracks: [failed], playbackStopped: false });
+
+        expect(button('Start Round').disabled).toBe(true);
+        expect(text()).toContain('No track is left to play: go back to Setup to pick a Playlist.');
       });
     });
 

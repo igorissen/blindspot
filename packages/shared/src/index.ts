@@ -323,12 +323,6 @@ export interface HostTrack extends TrackDetails {
 /** The track the next Round plays, as the Host Console shows it between Rounds. */
 export type UpNext = HostTrack;
 
-/**
- * How many tracks may fail to play in a row before play stops between Rounds: each failed track is
- * skipped before its Round opens, and the next one is tried.
- */
-export const PLAYBACK_FAILURE_LIMIT = 3;
-
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
@@ -355,11 +349,15 @@ export interface HostSnapshot extends SnapshotBase {
   /** Every Player's final Standing, best first, at the Results; `null` until then. */
   standings: HostStanding[] | null;
   /**
-   * The tracks that failed to play in a row since a track last played or the Host last started a
-   * Round, oldest first: each was skipped before its Round opened, with a toast. Once there are
-   * `PLAYBACK_FAILURE_LIMIT` of them, play has stopped between Rounds.
+   * The tracks that failed to play in a row since a track last played, oldest first: each was
+   * skipped before its Round opened, with a toast.
    */
   failedTracks: TrackDetails[];
+  /**
+   * Whether play stopped between Rounds because too many tracks failed to play in a row, until the
+   * Host starts a Round again. Play also stops, with this `false`, once no track is left to try.
+   */
+  playbackStopped: boolean;
 }
 
 /** One Player's line in the final Standings the Host Console shows. */

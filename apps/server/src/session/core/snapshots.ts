@@ -60,6 +60,7 @@ const PROJECTIONS: {
     upNext: upNext(state),
     standings: resultsStandings(state)?.map(toStanding) ?? null,
     failedTracks: state.failedTracks.map(trackDetails),
+    playbackStopped: state.playbackStopped,
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,

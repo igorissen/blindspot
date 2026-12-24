@@ -97,6 +97,7 @@ describe('the Session gateway', () => {
         upNext: null,
         standings: null,
         failedTracks: [],
+        playbackStopped: false,
       },
     ]);
   });
@@ -353,6 +354,7 @@ describe('the Session gateway', () => {
         upNext: expect.objectContaining({ id: expect.stringMatching(/^p[14]$/) }),
         standings: null,
         failedTracks: [],
+        playbackStopped: false,
       },
       {
         phase: 'joining',
@@ -1395,6 +1397,7 @@ describe('the Session gateway', () => {
 
       const stopped = await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 3);
       expect(stopped.phase).toBe('joining');
+      expect(stopped.playbackStopped).toBe(true);
       expect(stopped.tracksLeft).toBe(2);
       expect(server.music.plays).toHaveLength(3);
       expect(server.music.pauses).toBe(1);

@@ -2408,14 +2408,70 @@ describe('decide', () => {
       expect(restarted.round?.number).toBe(1);
     });
 
-    it('counts the failures afresh when the Host starts a Round again', () => {
+    it('tells the Host Console play stopped, until the Host starts a Round again', () => {
       const stopped = failInARow(firstRoundStarting(), 3);
+      expect(snapshotFor(stopped, 'host', CONTEXT).playbackStopped).toBe(true);
 
       const { state } = decide(stopped, { type: 'startRound' }, 30_000);
 
       expect(state.phase).toBe('round');
-      expect(snapshotFor(state, 'host', CONTEXT).failedTracks).toEqual([]);
+      expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({
+        playbackStopped: false,
+        failedTracks: [],
+      });
       expect(failInARow(state, 2, 35_000).phase).toBe('round');
+    });
+
+    it('keeps counting failures in a row across a voided Round, since no track played between', () => {
+      const twice = failInARow(firstRoundStarting(), 2);
+      const restarted = after(
+        twice,
+        [20_000, { type: 'voidRound' }],
+        [21_000, { type: 'startRound' }],
+      );
+
+      const state = failInARow(restarted, 1, 26_000);
+
+      expect(state.phase).toBe('voided');
+      expect(snapshotFor(state, 'host', CONTEXT).playbackStopped).toBe(true);
+    });
+
+    it('forgets the failures when the Host goes back to Setup', () => {
+      const stopped = failInARow(firstRoundStarting(), 3);
+
+      const state = after(stopped, [30_000, { type: 'backToSetup' }]);
+
+      expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({
+        playbackStopped: false,
+        failedTracks: [],
+      });
+    });
+
+    it('keeps the Guesses of a Player who rejoined while the Round was starting on the Reveal play stops at', () => {
+      const revealed = after(
+        firstRoundStarting(),
+        [3_400, { type: 'trackPlaying', round: 1 }],
+        [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Track t1' }],
+        [10_000, { type: 'endRound' }],
+        [11_000, { type: 'playerDisconnected', token: 'tok-1' }],
+        [20_000, { type: 'startRound' }],
+        [22_000, { type: 'rejoinSession', nickname: 'Alice', token: 'tok-new' }],
+      );
+
+      const state = failInARow(revealed, 3, 25_000);
+
+      expect(state.phase).toBe('reveal');
+      const guesses = snapshotFor(state, 'host', CONTEXT).round?.guesses;
+      expect(guesses?.[0]).toMatchObject({
+        nickname: 'Alice',
+        guesses: { title: { status: 'sent', text: 'Track t1' } },
+      });
+      const overruled = decide(
+        state,
+        { type: 'overruleGuess', round: 1, nickname: 'Alice', field: 'title' },
+        40_000,
+      ).state;
+      expect(snapshotFor(overruled, 'host', CONTEXT).round?.guesses[0].hostCalls.title).toBe(true);
     });
 
     it('stops play when the track that fails was the last one, so the Host can show the Results', () => {
@@ -2434,7 +2490,10 @@ describe('decide', () => {
       const state = failInARow(revealed, 1, 25_000);
 
       expect(state.phase).toBe('reveal');
-      expect(snapshotFor(state, 'host', CONTEXT).tracksLeft).toBe(0);
+      expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({
+        tracksLeft: 0,
+        playbackStopped: false,
+      });
       expect(decide(state, { type: 'showResults' }, 30_000).state.phase).toBe('results');
     });
   });
