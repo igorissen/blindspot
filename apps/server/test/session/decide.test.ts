@@ -1626,7 +1626,10 @@ describe('decide', () => {
       ['Imagne', 'Imagine', 'right'],
       ['Imagn', 'Imagine', 'wrong'],
       ['Hey Jdue', 'Hey Jude (Remastered 2015)', 'right'],
-      ['!!!', '(!!!)', 'wrong'],
+      // An answer of symbols alone, which normalization empties, is matched exactly, bar brackets
+      ['!!!', '(!!!)', 'right'],
+      ['!!', '(!!!)', 'wrong'],
+      ['!!!', '!!! (Remastered)', 'right'],
     ])('judges the Title %j for the track %j %s', (text, title, expected) => {
       expect(judged('title', text, title)).toBe(expected);
     });
@@ -1657,6 +1660,12 @@ describe('decide', () => {
       ['Mu', ['Muse'], 'wrong'],
       ['ABA', ['ABBA'], 'right'],
       ['Sai', ['Sia'], 'wrong'],
+      // An artist of symbols alone, which normalization empties, is matched exactly, bar brackets
+      ['!!!', ['!!!'], 'right'],
+      ['(!!!)', ['!!!'], 'right'],
+      ['???', ['!!!'], 'wrong'],
+      ['', ['!!!'], 'wrong'],
+      ['()', ['!!!'], 'wrong'],
     ])('judges the Artist %j for a track by %j %s', (text, artists, expected) => {
       expect(judged('artist', text, 'Any title', artists)).toBe(expected);
     });
