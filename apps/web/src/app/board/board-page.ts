@@ -148,7 +148,7 @@ const ROOMY_PLAYER_COUNT = 6;
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
         <!-- More than 6 Players: a compact header strip, so all 12 rows fit below it. -->
-        <div class="revealed" [attr.data-layout]="compactReveal() ? 'compact' : 'roomy'">
+        <div class="revealed" [attr.data-layout]="revealLayout()">
           <div class="reveal-head">
             <figure data-reveal class="reveal">
               @if (track.coverUrl) {
@@ -166,7 +166,7 @@ const ROOMY_PLAYER_COUNT = 6;
               <bs-join-code
                 data-join-slot
                 class="join-small"
-                [size]="compactReveal() ? 'strip' : 'small'"
+                [size]="revealLayout() === 'compact' ? 'strip' : 'small'"
                 [joinUrl]="joinUrl"
                 [clockOffset]="clockOffset()"
               />
@@ -194,9 +194,9 @@ const ROOMY_PLAYER_COUNT = 6;
                   <span
                     class="guess"
                     [attr.data-field]="field"
-                    [class.no-text]="row.revealed?.guesses?.[field]?.status !== 'sent'"
+                    [class.no-text]="row.roundGuesses?.guesses?.[field]?.status !== 'sent'"
                   >
-                    @if (row.revealed; as player) {
+                    @if (row.roundGuesses; as player) {
                       <span class="guess-text"
                         ><span class="visually-hidden">{{ fieldNames[field] }}: </span
                         >{{ label(player.guesses[field]) }}</span
@@ -212,8 +212,8 @@ const ROOMY_PLAYER_COUNT = 6;
                 }
                 <!-- Room for the Player's Grade badge (#87). -->
                 <span data-grade-slot class="grade-slot"></span>
-                <span data-points class="points" [class.none]="!row.revealed?.score?.points">
-                  @if (row.revealed?.score; as score) {
+                <span data-points class="points" [class.none]="!row.roundGuesses?.score?.points">
+                  @if (row.roundGuesses?.score; as score) {
                     {{ pointsWon(score.points) }}
                   }
                 </span>
@@ -817,8 +817,10 @@ export default class BoardPage {
   protected readonly reveal = computed(() => this.snapshot()?.reveal ?? undefined);
   /** Each Player's row at the Reveal, in the Standings order. */
   protected readonly revealRows = computed(() => revealRows(this.snapshot()));
-  /** Whether the Reveal has more Players than fit beside the large cover. */
-  protected readonly compactReveal = computed(() => this.revealRows().length > ROOMY_PLAYER_COUNT);
+  /** The Reveal's layout: `compact` once it has more Players than fit below the large cover. */
+  protected readonly revealLayout = computed(() =>
+    this.revealRows().length > ROOMY_PLAYER_COUNT ? 'compact' : 'roomy',
+  );
   /** Each Player's card in the submission race, while a Round is on. */
   protected readonly raceCards = computed(() => raceCards(this.snapshot()));
   /** The final Standings at the Results, `undefined` in every other phase. */

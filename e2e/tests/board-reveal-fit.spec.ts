@@ -15,15 +15,19 @@ const WIDEST = 'W'.repeat(16);
 /** A wrong Guess, long enough to fill its field. */
 const LONG_GUESS = 'Somewhere Over The Neon Rainbow Tonight';
 
+/** The Players who get the Title right, by join order: the 4th first, then the 8th. */
+const RIGHT_TITLES = [3, 7];
+
 /**
- * `count` Players with 16-character Nicknames, every one starting with W. The 4th and 8th get the
- * Title right, the 4th first, so they rank 1st and 2nd; everyone else ties on 0 Points, in join order.
+ * `count` Players with 16-character Nicknames, every one starting with W. Those in `RIGHT_TITLES`
+ * get the Title right and pass the Artist, so they rank 1st and 2nd with 3 and 2 Points; everyone
+ * else sends long wrong Guesses and ties on 0 Points, in join order.
  */
 function players(count: number): RoundPlayer[] {
   return Array.from({ length: count }, (_, index) => ({
     nickname: index === 0 ? WIDEST : `WWWWWWWWWWWWW ${String(index + 1).padStart(2, '0')}`,
     guess: ({ title }) =>
-      index === 3 || index === 7
+      RIGHT_TITLES.includes(index)
         ? { title, artist: null }
         : { title: `${LONG_GUESS} ${index + 1}`, artist: `${LONG_GUESS} band` },
   }));
@@ -149,15 +153,14 @@ test('The Board fits a Reveal of 12 Players on a 16:9 and a 16:10 TV, in the Sta
   // The two right Titles first, then everyone on 0 Points sharing 3rd, in join order.
   const rows = board.locator('[data-revealed-guesses] > li');
   await expect(rows).toHaveCount(12);
-  const tied = twelve.filter((_, index) => index !== 3 && index !== 7);
+  const tied = twelve.filter((_, index) => !RIGHT_TITLES.includes(index));
   await expect(rows.locator('.nickname')).toHaveText([
-    twelve[3].nickname,
-    twelve[7].nickname,
+    ...RIGHT_TITLES.map((index) => twelve[index].nickname),
     ...tied.map(({ nickname }) => nickname),
   ]);
   await expect(rows.locator('[data-rank]')).toHaveText(['1', '2', ...tied.map(() => '3')]);
-  await expect(rows.locator('[data-points]').nth(2)).toHaveText('+0');
-  await expect(rows.locator('[data-total]').nth(2)).toHaveText('0');
+  await expect(rows.locator('[data-points]')).toHaveText(['+3', '+2', ...tied.map(() => '+0')]);
+  await expect(rows.locator('[data-total]')).toHaveText(['3', '2', ...tied.map(() => '0')]);
   await expect(rows.locator('[data-grade-slot]')).toHaveCount(12);
   await expect(board.locator('[data-join-slot]')).toBeVisible();
 

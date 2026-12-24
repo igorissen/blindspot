@@ -134,6 +134,7 @@ export class JoinCode {
   readonly joinUrl = input.required<string>();
   /** The server's clock minus this browser's, so the QR code wobbles on the server's beat. */
   readonly clockOffset = input.required<number>();
+  /** `strip` is the small QR code with its words beside it rather than below: it takes every `small` style. */
   readonly size = input<'large' | 'small' | 'strip'>('large');
   protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
 

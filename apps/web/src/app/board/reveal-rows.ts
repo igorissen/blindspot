@@ -6,7 +6,7 @@ import type { BoardNamedGuesses, BoardSnapshot, BoardStanding } from '@blindspot
  * so they have no Guesses.
  */
 export interface RevealRow extends BoardStanding {
-  revealed: BoardNamedGuesses | null;
+  roundGuesses: BoardNamedGuesses | null;
 }
 
 /**
@@ -14,11 +14,11 @@ export interface RevealRow extends BoardStanding {
  * sorts them. Each Player's Guesses join their Standing by Nickname. None outside the Reveal.
  */
 export function revealRows(snapshot: BoardSnapshot | undefined): RevealRow[] {
-  const guesses = new Map(
+  const guessesByNickname = new Map(
     (snapshot?.revealedGuesses ?? []).map((player) => [player.nickname, player]),
   );
   return (snapshot?.standings ?? []).map((standing) => ({
     ...standing,
-    revealed: guesses.get(standing.nickname) ?? null,
+    roundGuesses: guessesByNickname.get(standing.nickname) ?? null,
   }));
 }

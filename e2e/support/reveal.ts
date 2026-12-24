@@ -25,7 +25,7 @@ export interface RevealedRound {
  * Plays a Round from a fresh Session to its Reveal. It opens the Host Console on `host` and the
  * Board on `board`, picks the fake Playlist and starts the Session, then joins each Player in order
  * from their own phone, a separate browser context. It starts a Round, and each Player in turn sends
- * or passes their Guesses, so a right Guess sent earlier scores more. Everyone has then finished, so
+ * or passes their Guesses, so a right Guess sent earlier earns more Points. Everyone has then finished, so
  * the Round ends on its own: it waits until the Board shows the Reveal.
  *
  * The Session is left at the Reveal: end it with `showFinalResults` and a New Session, so the next
