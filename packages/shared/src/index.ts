@@ -112,21 +112,32 @@ const FOLDED_LETTERS: Record<string, string> = {
 };
 const FOLDED_LETTER = new RegExp(`[${Object.keys(FOLDED_LETTERS).join('')}]`, 'g');
 
+/** The combining accents Latin letters take, such as the acute in "é": the only marks folded away. */
+const LATIN_ACCENT = /[\u0300-\u036f]/g;
+
 /**
- * The Guess normalization (#8): lowercase, no accents, ø, æ, ß, œ, ł and đ folded to o, ae, ss,
+ * Marks that never change a letter: enclosing marks such as the keycap in "1️⃣", and variation
+ * selectors such as the U+FE0F that asks for "❤️" in color.
+ */
+const PRESENTATION_MARK = /[\p{Me}\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu;
+
+/**
+ * The Guess normalization (#8): lowercase, no Latin accents, ø, æ, ß, œ, ł and đ folded to o, ae, ss,
  * oe, l and d, `&`→`and`, no punctuation, collapsed whitespace, no leading "The". Nicknames are
  * compared after it, so "Alice", "ALICE" and " Álice! " all collide, and so do "Bjørn" and "Bjorn".
- * Only Latin-style accents (U+0300–036F) are dropped: marks that change a letter in other scripts,
- * such as the dakuten in "ガ" or Devanagari vowel signs, are kept, and the result is recomposed
- * (NFC), so Hangul comes back as whole syllables and decomposed spellings match precomposed ones.
+ * Marks that change a letter in other scripts, such as the dakuten in "ガ" or Devanagari vowel
+ * signs, are kept, and the result is recomposed (NFC), so Hangul comes back as whole syllables and
+ * decomposed spellings match precomposed ones (#83). Marks that only style an emoji, such as the
+ * U+FE0F in "❤️", go with the symbols.
  */
 export function normalize(text: string): string {
   return text
     .toLowerCase()
     .replace(FOLDED_LETTER, (letter) => FOLDED_LETTERS[letter])
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(LATIN_ACCENT, '')
     .normalize('NFC')
+    .replace(PRESENTATION_MARK, '')
     .replace(/&/g, 'and')
     .replace(/[^\p{L}\p{M}\p{N}\s]/gu, '')
     .replace(/\s+/g, ' ')

@@ -1648,6 +1648,9 @@ describe('decide', () => {
       ['ガ', 'ガ', 'right'],
       ['カ\u3099', 'ガ', 'right'],
       ['नमसत', 'नमस्ते', 'wrong'],
+      // …but emoji variation selectors and keycaps are not letters' marks
+      ['Love', 'Love \u2764\uFE0F', 'right'],
+      ['1', '1\uFE0F\u20E3', 'right'],
       // Brackets and dash suffixes: ` - …`, ` – …` and ` — …` (#82)
       ['Hey Jude', 'Hey Jude (Remastered 2015)', 'right'],
       ['Hey Jude Remastered 2015', 'Hey Jude (Remastered 2015)', 'right'],
