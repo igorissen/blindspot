@@ -93,13 +93,15 @@ function editDistance(from: string, to: string): number {
 }
 
 /**
- * The forms of a title, or of a Guess of it: in full, and without its brackets, ` - …` suffix and
- * "feat." credit, such as "(Remastered 2015)" or " - Live".
+ * The forms of a title, or of a Guess of it: in full, and without its brackets, suffix and "feat."
+ * credit, such as "(Remastered 2015)" or " - Live". A suffix is introduced by a hyphen-minus, en
+ * dash or em dash with whitespace on both sides (#82), so a dash inside a word, as in "Hey-Ya", is
+ * not one.
  */
 function titleForms(title: string): MatchForm[] {
   const stripped = title
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/\s-\s.*$/, '')
+    .replace(/\s[-–—]\s.*$/, '')
     .replace(/\s(?:feat|ft|featuring)\.?\s.*$/i, '');
   return [matchForm(title), matchForm(stripped)];
 }

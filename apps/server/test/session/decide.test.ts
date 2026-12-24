@@ -1640,6 +1640,12 @@ describe('decide', () => {
       ['Remastered 2015', 'Hey Jude (Remastered 2015)', 'wrong'],
       ['Intro', '(Intro)', 'right'],
       ['Hey', 'Hey-Ya', 'wrong'],
+      // En dash and em dash suffixes (#82)
+      ['Hey Jude', 'Hey Jude – Live', 'right'],
+      ['Hey Jude', 'Hey Jude — Live', 'right'],
+      ['Hey Jude – Live', 'Hey Jude', 'right'],
+      ['Live', 'Hey Jude – Live', 'wrong'],
+      ['Hey', 'Hey–Ya', 'wrong'],
       // The Guess's own brackets and ` - …` suffixes are stripped too
       ['Hey Jude (Live)', 'Hey Jude', 'right'],
       ['Hey Jude [Demo]', 'Hey Jude', 'right'],
