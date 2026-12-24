@@ -55,7 +55,7 @@ What a **Player** submits for one field of a **Round**, either the track's title
 _Avoid_: Answer, response, attempt
 
 **Judgement**:
-How a **Guess** is marked at the **Reveal**: right when it matches the track's title, or any one credited artist, as plain strings after **Guess** normalization with a few typos allowed; wrong otherwise; passed when the **Player** passed the field or made no Guess in it. No display shows one before the Reveal. The **Host** may overrule it with a **Host Call**.
+How a **Guess** is marked at the **Reveal**: right when it matches the track's title, or any one credited artist, as plain strings after **Guess** normalization with a few typos allowed (an answer that normalization empties, such as "!!!", must instead match exactly, bar case, brackets and spacing); wrong otherwise; passed when the **Player** passed the field or made no Guess in it. No display shows one before the Reveal. The **Host** may overrule it with a **Host Call**.
 _Avoid_: Verdict, result, grade
 
 **Host Call**:

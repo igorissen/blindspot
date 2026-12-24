@@ -19,20 +19,22 @@ import type { Round } from './session.js';
  */
 export function judge(field: GuessField, guess: Guess | null, track: Track): Judgement {
   if (!guess || guess.status === 'passed') return 'passed';
-  const [answers, texts] =
+  const [answers, guesses] =
     field === 'title'
       ? [titleForms(track.title), titleForms(guess.text)]
-      : [track.artists.map(forms), [forms(guess.text)]];
-  return answers.some((answer) => texts.some((text) => matches(text, answer))) ? 'right' : 'wrong';
+      : [track.artists.map(matchForm), [matchForm(guess.text)]];
+  return answers.some((answer) => guesses.some((form) => matches(form, answer)))
+    ? 'right'
+    : 'wrong';
 }
 
 /** One form of an answer, or of a Guess of it: normalized, and as its fallback form. */
-interface Forms {
+interface MatchForm {
   normalized: string;
   fallback: string;
 }
 
-function forms(text: string): Forms {
+function matchForm(text: string): MatchForm {
   return { normalized: normalize(text), fallback: fallback(text) };
 }
 
@@ -48,12 +50,12 @@ function fallback(text: string): string {
     .trim();
 }
 
-/** Whether a Guess `text` matches `answer`: within its allowed typos, or exactly through its fallback form. */
-function matches(text: Forms, answer: Forms): boolean {
-  if (answer.normalized === '') return text.fallback !== '' && text.fallback === answer.fallback;
+/** Whether a form of a Guess matches one of `answer`: within its allowed typos, or exactly through its fallback form. */
+function matches(guess: MatchForm, answer: MatchForm): boolean {
+  if (answer.normalized === '') return guess.fallback !== '' && guess.fallback === answer.fallback;
   return (
-    text.normalized !== '' &&
-    editDistance(text.normalized, answer.normalized) <= allowedEdits(answer.normalized)
+    guess.normalized !== '' &&
+    editDistance(guess.normalized, answer.normalized) <= allowedEdits(answer.normalized)
   );
 }
 
@@ -94,12 +96,12 @@ function editDistance(from: string, to: string): number {
  * The forms of a title, or of a Guess of it: in full, and without its brackets, ` - …` suffix and
  * "feat." credit, such as "(Remastered 2015)" or " - Live".
  */
-function titleForms(title: string): Forms[] {
+function titleForms(title: string): MatchForm[] {
   const stripped = title
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .replace(/\s-\s.*$/, '')
     .replace(/\s(?:feat|ft|featuring)\.?\s.*$/i, '');
-  return [forms(title), forms(stripped)];
+  return [matchForm(title), matchForm(stripped)];
 }
 
 /**
