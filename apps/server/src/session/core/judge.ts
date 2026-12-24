@@ -101,7 +101,7 @@ function editDistance(from: string, to: string): number {
 function titleForms(title: string): MatchForm[] {
   const stripped = title
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/\s[-–—]\s.*$/, '')
+    .replace(/\s[-\u2013\u2014]\s.*$/, '')
     .replace(/\s(?:feat|ft|featuring)\.?\s.*$/i, '');
   return [matchForm(title), matchForm(stripped)];
 }

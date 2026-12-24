@@ -1628,7 +1628,7 @@ describe('decide', () => {
       ['Straße', 'Strasse', 'right'],
       ['Coeur', 'Cœur', 'right'],
       ['OEUVRE', 'Œuvre', 'right'],
-      // Brackets and ` - …` suffixes
+      // Brackets and dash suffixes: ` - …`, ` – …` and ` — …` (#82)
       ['Hey Jude', 'Hey Jude (Remastered 2015)', 'right'],
       ['Hey Jude Remastered 2015', 'Hey Jude (Remastered 2015)', 'right'],
       ['Hey Jude', 'Hey Jude [Live]', 'right'],
@@ -1640,16 +1640,15 @@ describe('decide', () => {
       ['Remastered 2015', 'Hey Jude (Remastered 2015)', 'wrong'],
       ['Intro', '(Intro)', 'right'],
       ['Hey', 'Hey-Ya', 'wrong'],
-      // En dash and em dash suffixes (#82)
       ['Hey Jude', 'Hey Jude – Live', 'right'],
       ['Hey Jude', 'Hey Jude — Live', 'right'],
-      ['Hey Jude – Live', 'Hey Jude', 'right'],
       ['Live', 'Hey Jude – Live', 'wrong'],
       ['Hey', 'Hey–Ya', 'wrong'],
-      // The Guess's own brackets and ` - …` suffixes are stripped too
+      // The Guess's own brackets and dash suffixes are stripped too
       ['Hey Jude (Live)', 'Hey Jude', 'right'],
       ['Hey Jude [Demo]', 'Hey Jude', 'right'],
       ['Hey Jude - Remastered', 'Hey Jude', 'right'],
+      ['Hey Jude – Live', 'Hey Jude', 'right'],
       ['Stay feat. Justin Bieber', 'Stay', 'right'],
       ['Hey Jude (Live)', 'Hey Jude (Remastered 2015)', 'right'],
       ['(Live)', 'Hey Jude', 'wrong'],
