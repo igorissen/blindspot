@@ -542,7 +542,8 @@ export default class HostPage {
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
   /** Whether the ⋯ menu is open: it closes whenever the phase changes, and on Esc. */
   protected readonly menuOpen = linkedSignal({
-    source: () => this.snapshot()?.phase,
+    // A computed source, so a snapshot of the same phase leaves the menu as it is.
+    source: computed(() => this.snapshot()?.phase),
     computation: () => false,
   });
   protected readonly countdown = injectCountdown(this.snapshot);
@@ -566,7 +567,7 @@ export default class HostPage {
    * still open when the Round ends goes with it, so the next Round asks again.
    */
   protected readonly confirmingVoid = linkedSignal({
-    source: () => `${this.snapshot()?.phase} ${this.snapshot()?.round?.number}`,
+    source: computed(() => `${this.snapshot()?.phase} ${this.snapshot()?.round?.number}`),
     computation: () => false,
   });
   /**

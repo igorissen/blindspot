@@ -695,6 +695,15 @@ describe('the Host Console', () => {
         expect(socket.sent).not.toContainEqual({ type: 'voidRound' });
       });
 
+      it('keeps the confirm open while snapshots of the same Round arrive', () => {
+        receive(PLAYING);
+        click('Void Round');
+
+        receive({ ...PLAYING, serverNow: 2_000 });
+
+        expect(dialog()).not.toBeNull();
+      });
+
       it('drops a confirm left open when the Round ends, so the next Round asks again', () => {
         receive(PLAYING);
         click('Void Round');
@@ -1140,6 +1149,15 @@ describe('the Host Console', () => {
 
         expect(page().querySelector('[role="alertdialog"]')).toBeNull();
         expect(socket.sent).not.toContainEqual({ type: 'endSession' });
+      });
+
+      it('keeps the ⋯ menu open while snapshots of the same phase arrive', () => {
+        receive(PLAYING);
+        click('⋯');
+
+        receive({ ...PLAYING, serverNow: 2_000 });
+
+        expect(button('End Session')).toBeDefined();
       });
 
       it('closes the ⋯ menu when the phase changes, and on Esc', () => {
