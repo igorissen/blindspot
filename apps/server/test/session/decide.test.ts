@@ -2580,6 +2580,169 @@ describe('decide', () => {
     });
   });
 
+  describe('the music stopping', () => {
+    /** Runs timed commands from `state`, keeping only the last state. */
+    function after(state: SessionState, ...steps: [number, SessionCommand][]): SessionState {
+      return steps.reduce((current, [now, command]) => decide(current, command, now).state, state);
+    }
+
+    /** Alice (tok-1) in a Session of TEN, its first Round started at 3 s, its track not playing yet. */
+    function firstRoundStarting(): SessionState {
+      return after(
+        loaded(TEN),
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [3_000, { type: 'startRound' }],
+      );
+    }
+
+    /** The same Round, its track playing from 3.4 s, so it ends at 33.4 s. */
+    function firstRoundPlaying(): SessionState {
+      return after(firstRoundStarting(), [
+        3_400,
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
+      ]);
+    }
+
+    it('tells the Host Console, and lets the Round run on to its timer', () => {
+      const before = firstRoundPlaying();
+
+      const { state, effects } = decide(before, { type: 'musicStopped' }, 10_000);
+
+      expect(snapshotFor(state, 'host', CONTEXT).musicStopped).toBe(true);
+      expect(state.phase).toBe('round');
+      expect(state.round).toEqual(before.round);
+      expect(effects).toEqual([{ type: 'broadcast' }]);
+      const timedOut = decide(state, { type: 'roundTimedOut', round: 1 }, 33_400).state;
+      expect(timedOut.phase).toBe('reveal');
+    });
+
+    it('shows nothing on the Board or the phones', () => {
+      const before = firstRoundPlaying();
+
+      const state = after(before, [10_000, { type: 'musicStopped' }]);
+
+      expect(snapshotFor(state, 'board', CONTEXT)).toEqual(snapshotFor(before, 'board', CONTEXT));
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1')).toEqual(
+        snapshotFor(before, 'play', CONTEXT, 'tok-1'),
+      );
+    });
+
+    it('refuses to start a Round until the music works again', () => {
+      const revealed = after(
+        firstRoundPlaying(),
+        [10_000, { type: 'musicStopped' }],
+        [11_000, { type: 'endRound' }],
+      );
+
+      const { state, effects, refusal } = decide(revealed, { type: 'startRound' }, 12_000);
+
+      expect(refusal).toBe('musicStopped');
+      expect(state).toBe(revealed);
+      expect(effects).toEqual([]);
+    });
+
+    it('skips no track while the music is stopped: the Round still starting waits for it', () => {
+      const stopped = after(firstRoundStarting(), [3_200, { type: 'musicStopped' }]);
+      const { number, track } = stopped.round!;
+
+      const timedOut = decide(
+        stopped,
+        { type: 'playbackTimedOut', round: number, trackId: track.id },
+        8_000,
+      );
+      const failed = decide(
+        stopped,
+        { type: 'trackFailed', round: number, trackId: track.id },
+        8_000,
+      );
+
+      expect(timedOut).toEqual({ state: stopped, effects: [] });
+      expect(failed).toEqual({ state: stopped, effects: [] });
+    });
+
+    it('stays stopped into a New Session: the music source is the same', () => {
+      const results = after(
+        firstRoundPlaying(),
+        [10_000, { type: 'musicStopped' }],
+        [11_000, { type: 'endSession' }],
+        [12_000, { type: 'showResults' }],
+      );
+
+      const state = after(results, [13_000, { type: 'newSession' }]);
+
+      expect(snapshotFor(state, 'host', CONTEXT).musicStopped).toBe(true);
+    });
+
+    describe('reconnecting', () => {
+      it('asks the music source to reconnect when the Host clicks Reconnect', () => {
+        const stopped = after(firstRoundPlaying(), [10_000, { type: 'musicStopped' }]);
+
+        const { state, effects } = decide(stopped, { type: 'reconnectMusic' }, 11_000);
+
+        expect(state).toBe(stopped);
+        expect(effects).toEqual([{ type: 'reconnectMusic' }]);
+      });
+
+      it('asks nothing while the music works', () => {
+        const before = firstRoundPlaying();
+
+        expect(decide(before, { type: 'reconnectMusic' }, 11_000)).toEqual({
+          state: before,
+          effects: [],
+        });
+      });
+
+      it('lets Rounds start again once the music works', () => {
+        const revealed = after(
+          firstRoundPlaying(),
+          [10_000, { type: 'musicStopped' }],
+          [11_000, { type: 'endRound' }],
+        );
+
+        const { state, effects } = decide(revealed, { type: 'musicReconnected' }, 12_000);
+
+        expect(snapshotFor(state, 'host', CONTEXT).musicStopped).toBe(false);
+        expect(effects).toEqual([{ type: 'broadcast' }]);
+        expect(decide(state, { type: 'startRound' }, 13_000).state.phase).toBe('round');
+      });
+
+      it('plays the Round’s track again from where it is now, leaving the timer as it was', () => {
+        const stopped = after(firstRoundPlaying(), [10_000, { type: 'musicStopped' }]);
+
+        const { state, effects } = decide(stopped, { type: 'musicReconnected' }, 15_400);
+
+        expect(state.round).toEqual(stopped.round);
+        expect(effects).toEqual([
+          { type: 'playTrack', round: 1, trackId: stopped.round!.track.id, offsetMs: 12_000 },
+          { type: 'broadcast' },
+        ]);
+      });
+
+      it('plays the track of a Round still starting from its start, skipping it if it fails to play', () => {
+        const stopped = after(firstRoundStarting(), [3_200, { type: 'musicStopped' }]);
+        const { id } = stopped.round!.track;
+
+        const { effects } = decide(stopped, { type: 'musicReconnected' }, 9_000);
+
+        expect(effects).toEqual([
+          { type: 'playTrack', round: 1, trackId: id, offsetMs: 0 },
+          { type: 'schedulePlaybackTimeout', round: 1, trackId: id, delayMs: 5_000 },
+          { type: 'broadcast' },
+        ]);
+      });
+
+      it('changes nothing when the music was not stopped', () => {
+        const before = firstRoundPlaying();
+
+        expect(decide(before, { type: 'musicReconnected' }, 11_000)).toEqual({
+          state: before,
+          effects: [],
+        });
+      });
+    });
+  });
+
   describe('ending the Session', () => {
     /** Two playable tracks, t1 and t2. */
     const TWO: LoadedPlaylist = { id: 'two', name: 'Two', items: [playable('t1'), playable('t2')] };

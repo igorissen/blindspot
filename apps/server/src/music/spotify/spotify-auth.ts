@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { stackOf } from '../../errors.js';
 import type { SpotifyConfig } from '../music-source-config.js';
+import { MusicStoppedError } from '../music-source.js';
 
 /** What Blindspot asks the Host to allow: playback in the Host Console and their Playlists (#10). */
 export const SPOTIFY_SCOPES = [
@@ -30,8 +31,11 @@ export interface CallbackQuery {
   error?: string;
 }
 
-/** Thrown when Spotify is needed but the Host is not signed in, or their sign-in has run out. */
-export class NotSignedInError extends Error {
+/**
+ * Thrown when Spotify is needed but the Host is not signed in, or their sign-in has run out: the
+ * music stops until they sign in again.
+ */
+export class NotSignedInError extends MusicStoppedError {
   constructor() {
     super('The Host is not signed in to Spotify.');
   }

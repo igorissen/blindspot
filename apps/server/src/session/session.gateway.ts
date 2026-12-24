@@ -35,7 +35,12 @@ import {
 import type { Server, Socket } from 'socket.io';
 import * as v from 'valibot';
 import { stackOf } from '../errors.js';
-import { MUSIC_SOURCE, type MusicSource, MusicSourceError } from '../music/music-source.js';
+import {
+  MUSIC_SOURCE,
+  type MusicSource,
+  MusicSourceError,
+  MusicStoppedError,
+} from '../music/music-source.js';
 import { CLOCK, type Clock } from './clock.js';
 import type { JoinCommand, Refusal, Revocation, SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
@@ -98,17 +103,32 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             () => undefined,
             (error: unknown) => {
               this.logger.error(`The music source failed to play track ${trackId}`, stackOf(error));
-              return { type: 'trackFailed', round, trackId };
+              return error instanceof MusicStoppedError
+                ? { type: 'musicStopped' }
+                : { type: 'trackFailed', round, trackId };
             },
           ),
         ),
-      pauseAudio: () => {
-        this.music
-          .pause()
-          .catch((error: unknown) =>
-            this.logger.error('The music source failed to pause', stackOf(error)),
-          );
-      },
+      pauseAudio: () =>
+        this.reportBack(
+          this.music.pause().then(
+            () => undefined,
+            (error: unknown) => {
+              this.logger.error('The music source failed to pause', stackOf(error));
+              return error instanceof MusicStoppedError ? { type: 'musicStopped' } : undefined;
+            },
+          ),
+        ),
+      reconnectMusic: () =>
+        this.reportBack(
+          this.music.reconnect().then(
+            () => ({ type: 'musicReconnected' }),
+            (error: unknown) => {
+              this.logger.error('The music source failed to reconnect', stackOf(error));
+              return { type: 'musicStopped' };
+            },
+          ),
+        ),
       scheduleTimeout: ({ round, delayMs }) => {
         this.cancelTimeout?.();
         this.cancelTimeout = this.clock.schedule(delayMs, () => {
@@ -421,6 +441,8 @@ function refusalMessage(reason: Refusal): string {
       return 'Wait for at least one Player to join before the first Round.';
     case 'noTracksLeft':
       return 'Every track of the Playlist has played or been skipped.';
+    case 'musicStopped':
+      return 'The music stopped: sign in again or reconnect before the next Round.';
     case 'setup':
       return 'The Session is not open yet.';
     case 'ended':

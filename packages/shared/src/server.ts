@@ -109,6 +109,11 @@ export const CommandSchema = v.variant('type', [
     round: RoundNumberSchema,
   }),
   /**
+   * *Reconnect*, or a Host Console opening while the music is stopped, such as back from *Sign in
+   * again*: the server tries the music source again.
+   */
+  v.object({ type: v.literal('reconnectMusic') }),
+  /**
    * The Nickname is checked by the Session core, which trims it and words a refusal the Player
    * can read; the schema only bounds it, so a phone can't send megabytes.
    */
@@ -159,6 +164,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   skipTrack: 'host',
   trackPlaying: 'host',
   resumeMusic: 'host',
+  reconnectMusic: 'host',
   endRound: 'host',
   voidRound: 'host',
   endSession: 'host',

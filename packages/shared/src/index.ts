@@ -373,6 +373,12 @@ export interface HostSnapshot extends SnapshotBase {
    * Host starts a Round again. Play also stops, with this `false`, once no track is left to try.
    */
   playbackStopped: boolean;
+  /**
+   * Whether the music stopped working, such as the Host's sign-in running out: the Host Console
+   * shows "Music stopped" with *Sign in again* and *Reconnect*, and *Start Round* is unavailable
+   * until it works again. A Round already on is never voided for it.
+   */
+  musicStopped: boolean;
 }
 
 /** One Player's line in the final Standings the Host Console shows. */

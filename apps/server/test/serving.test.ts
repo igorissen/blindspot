@@ -56,4 +56,11 @@ describe('the server serves the client app', () => {
     expect(response.headers.get('content-type')).toMatch(/javascript/);
     expect(await response.text()).toBe('console.log("main");');
   });
+
+  it('sends a Sign in again under the fake music source straight back to the Host Console', async () => {
+    const response = await fetch(`${baseUrl}/login`, { redirect: 'manual' });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/host');
+  });
 });

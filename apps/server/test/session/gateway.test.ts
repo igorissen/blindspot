@@ -17,7 +17,7 @@ import { networkInterfaces } from 'node:os';
 import { io, type Socket } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMusicSource } from '../../src/music/fake-music-source.js';
-import { MusicSourceError } from '../../src/music/music-source.js';
+import { MusicSourceError, MusicStoppedError } from '../../src/music/music-source.js';
 import {
   startTestServer,
   TEST_JOIN_URL,
@@ -98,6 +98,7 @@ describe('the Session gateway', () => {
         standings: null,
         failedTracks: [],
         playbackStopped: false,
+        musicStopped: false,
       },
     ]);
   });
@@ -355,6 +356,7 @@ describe('the Session gateway', () => {
         standings: null,
         failedTracks: [],
         playbackStopped: false,
+        musicStopped: false,
       },
       {
         phase: 'joining',
@@ -1410,6 +1412,116 @@ describe('the Session gateway', () => {
       expect((await board.snapshotWhere((snapshot) => snapshot.phase === 'joining')).round).toBe(
         null,
       );
+    });
+  });
+
+  describe('the music stopping', () => {
+    /** Resolves with the first snapshot `host` receives from now on in which the music works again. */
+    async function reconnected(host: TestDisplay<'host'>): Promise<HostSnapshot> {
+      for (;;) {
+        const snapshot = await host.nextSnapshot();
+        if (!snapshot.musicStopped) return snapshot;
+      }
+    }
+
+    /** A Session in Joining with Alice in, from a Host Console and a Board. */
+    async function joined() {
+      await server.close();
+      server = await startTestServer({ music: music() });
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'party' });
+      await host.snapshotWhere(loadedParty);
+      await send(host, { type: 'startSession' });
+      const board = await server.connect('board');
+      const player = await server.connect('play');
+      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      await host.snapshotWhere((snapshot) => snapshot.players.length === 1);
+      return { host, board };
+    }
+
+    /** Round 1 on, its track playing: the music source has played it once. */
+    async function playing() {
+      const displays = await joined();
+      const { host } = displays;
+      await send(host, { type: 'startRound' });
+      const { round } = await host.snapshotWhere((snapshot) => snapshot.phase === 'round');
+      await send(host, { type: 'trackPlaying', round: 1, trackId: round!.track.id });
+      await host.snapshotWhere((snapshot) => snapshot.round?.roundEndsAt != null);
+      return { ...displays, trackId: round!.track.id };
+    }
+
+    it('shows the Host Console that the music stopped, when a play fails for the music source itself', async () => {
+      const { host, board } = await joined();
+      server.music.failNext('play', new MusicStoppedError('Your Spotify sign-in ran out.'));
+
+      await send(host, { type: 'startRound' });
+
+      const stopped = await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      expect(stopped.phase).toBe('round');
+      expect(stopped.failedTracks).toEqual([]);
+      server.clock.advance(5_000);
+      await send(host, { type: 'listPlaylists' }); // a round trip, so a skip's broadcast would have arrived
+      expect(host.snapshots.at(-1)).toMatchObject({ phase: 'round', failedTracks: [] });
+      expect(board.snapshots.at(-1)).not.toHaveProperty('musicStopped');
+    });
+
+    it('never voids the Round, and refuses the next one until the music works again', async () => {
+      const { host } = await playing();
+      server.music.failNext('pause', new MusicStoppedError('Your Spotify sign-in ran out.'));
+
+      await send(host, { type: 'endRound' });
+
+      const revealed = await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      expect(revealed.phase).toBe('reveal');
+      expect(await send(host, { type: 'startRound' })).toEqual({
+        ok: false,
+        error: 'The music stopped: sign in again or reconnect before the next Round.',
+      });
+    });
+
+    it('plays the Round’s track again once Reconnect works', async () => {
+      const { host, trackId } = await playing();
+      server.music.failNext('pause', new MusicStoppedError('Spotify is unreachable.'));
+      await send(host, { type: 'voidRound' });
+      await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+
+      const working = reconnected(host);
+      expect(await send(host, { type: 'reconnectMusic' })).toEqual({ ok: true });
+
+      expect((await working).phase).toBe('voided');
+      expect(server.music.reconnects).toBe(1);
+      expect(server.music.plays.map((play) => play.trackId)).toEqual([trackId]);
+      expect(await send(host, { type: 'startRound' })).toEqual({ ok: true });
+    });
+
+    it('resumes the track of a Round on once Reconnect works, where it would be by now', async () => {
+      const { host, trackId } = await joined().then(async (displays) => {
+        server.music.failNext('play', new MusicStoppedError('Spotify is unreachable.'));
+        await send(displays.host, { type: 'startRound' });
+        const { round } = await displays.host.snapshotWhere((snapshot) => snapshot.musicStopped);
+        return { ...displays, trackId: round!.track.id };
+      });
+
+      const working = reconnected(host);
+      await send(host, { type: 'reconnectMusic' });
+
+      await working;
+      expect(server.music.plays).toEqual([{ trackId, offsetMs: 0 }]);
+    });
+
+    it('stays stopped when Reconnect fails too', async () => {
+      const { host } = await joined();
+      server.music.failNext('play', new MusicStoppedError('Spotify is unreachable.'));
+      await send(host, { type: 'startRound' });
+      await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      server.music.failNext('reconnect', new MusicStoppedError('Spotify is unreachable.'));
+
+      await send(host, { type: 'reconnectMusic' });
+      await send(host, { type: 'listPlaylists' }); // a round trip, so the reconnect has settled
+
+      expect(server.music.reconnects).toBe(0);
+      expect(host.snapshots.at(-1)?.musicStopped).toBe(true);
+      expect(server.music.plays).toEqual([]);
     });
   });
 });

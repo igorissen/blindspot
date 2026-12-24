@@ -98,6 +98,11 @@ export interface SessionState {
    */
   playbackStopped: boolean;
   /**
+   * Whether the music stopped working, as the music source reported, until a reconnect works: no
+   * Round starts meanwhile, and a Round already on runs on to its timer, never voided for it.
+   */
+  musicStopped: boolean;
+  /**
    * Where the Session was when the Host started the Round whose track has not played yet, to go
    * back to if its tracks keep failing; `null` once a track plays.
    */
@@ -215,7 +220,11 @@ export type AdapterCommand =
   /** The music source failed to play `trackId`, the track a `playTrack` effect asked for in `round`. */
   | { type: 'trackFailed'; round: number; trackId: string }
   /** The timeout a `schedulePlaybackTimeout` effect asked for, for `trackId` in `round`. */
-  | { type: 'playbackTimedOut'; round: number; trackId: string };
+  | { type: 'playbackTimedOut'; round: number; trackId: string }
+  /** The music source stopped working: not one track, but every track from now on. */
+  | { type: 'musicStopped' }
+  /** The music source works again, after a `reconnectMusic` effect. */
+  | { type: 'musicReconnected' };
 
 /**
  * A command the core decides on. `joinSession` and `rejoinSession` carry the token the gateway
@@ -253,9 +262,9 @@ export type GuessRefusal = 'guessingClosed' | 'notJoined' | 'notInRound' | 'lock
 
 /**
  * Why a command was refused, for the gateway to word into a message: a join, a Guess, a first Round
- * with no Player, or a Round once every track has played or been skipped.
+ * with no Player, a Round once every track has played or been skipped, or while the music is stopped.
  */
-export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft';
+export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft' | 'musicStopped';
 
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
@@ -276,6 +285,11 @@ export type Effect =
   | { type: 'playTrack'; round: number; trackId: string; offsetMs: number }
   /** Pause the music on the Host Console (ADR 0002). */
   | { type: 'pauseAudio' }
+  /**
+   * Try the music source again after it stopped, then report back with `musicReconnected` once it
+   * works, or `musicStopped` if it still fails.
+   */
+  | { type: 'reconnectMusic' }
   /**
    * Report back with `playbackTimedOut` for `trackId` in `round` once `delayMs` has passed: the
    * Host Console should have reported it playing by then.
@@ -320,6 +334,7 @@ export function initialSession(seed: number): SessionState {
     round: null,
     failedTracks: [],
     playbackStopped: false,
+    musicStopped: false,
     startedFrom: null,
     roundScores: [],
   };
@@ -408,6 +423,12 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'trackFailed':
     case 'playbackTimedOut':
       return skipFailedTrack(state, command.round, command.trackId);
+    case 'musicStopped':
+      return { state: { ...state, musicStopped: true }, effects: [BROADCAST] };
+    case 'reconnectMusic':
+      return { state, effects: state.musicStopped ? [{ type: 'reconnectMusic' }] : [] };
+    case 'musicReconnected':
+      return musicReconnected(state, now);
     case 'roundTimedOut':
       return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
@@ -461,6 +482,7 @@ function startRound(state: SessionState): Decision {
   if (!isBetweenRoundsPhase(phase)) return { state, effects: [] };
   if (state.players.length === 0) return refuse(state, 'noPlayers');
   if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
+  if (state.musicStopped) return refuse(state, 'musicStopped');
   const lastNumber = state.round?.number ?? 0;
   const number = phase === 'voided' ? lastNumber : lastNumber + 1;
   const { cued, track, startMs, lengthMs } = cueNextTrack(state);
@@ -527,11 +549,15 @@ function playEffects(number: number, track: Track, startMs: number): Effect[] {
  * Host Console sees it. After `PLAYBACK_FAILURE_LIMIT` failures in a row, or with no track left to
  * try, play stops between Rounds instead: the Session goes back to where the Host started the Round,
  * without the tracks that failed. A report for a track the Round no longer plays, or once it plays,
- * changes nothing.
+ * changes nothing; nor does one while the music is stopped, when every track would fail: the Round
+ * waits for a reconnect to play its track again.
  */
 function skipFailedTrack(state: SessionState, number: number, trackId: string): Decision {
   const { phase, round } = state;
   if (phase !== 'round' || round?.number !== number || round.endsAt !== null) {
+    return { state, effects: [] };
+  }
+  if (state.musicStopped) {
     return { state, effects: [] };
   }
   if (round.track.id !== trackId) return { state, effects: [] };
@@ -628,18 +654,35 @@ function startTimer(state: SessionState, number: number, trackId: string, now: n
 function resumeMusic(state: SessionState, number: number, now: number): Decision {
   const { phase, round } = state;
   if (phase !== 'round' || round?.number !== number) return { state, effects: [] };
+  return { state, effects: [replayTrack(round, now)] };
+}
+
+/** Plays the Round's track from where it would be by `now` had it never stopped: its start before it first played. */
+function replayTrack(round: Round, now: number): Effect {
   const playedMs = round.endsAt === null ? 0 : now - (round.endsAt - round.lengthMs);
   return {
-    state,
-    effects: [
-      {
-        type: 'playTrack',
-        round: number,
-        trackId: round.track.id,
-        offsetMs: round.startMs + playedMs,
-      },
-    ],
+    type: 'playTrack',
+    round: round.number,
+    trackId: round.track.id,
+    offsetMs: round.startMs + playedMs,
   };
+}
+
+/**
+ * Lets Rounds start again once the music works after it stopped. A Round on plays its track again,
+ * from where it would be by now, with its timer as it was; one still starting plays its track from
+ * its start, skipped like any other if it fails to play in time.
+ */
+function musicReconnected(state: SessionState, now: number): Decision {
+  if (!state.musicStopped) return { state, effects: [] };
+  const reconnected = { ...state, musicStopped: false };
+  const { phase, round } = state;
+  if (phase !== 'round' || !round) return { state: reconnected, effects: [BROADCAST] };
+  const replay =
+    round.endsAt === null
+      ? playEffects(round.number, round.track, round.startMs)
+      : [replayTrack(round, now)];
+  return { state: reconnected, effects: [...replay, BROADCAST] };
 }
 
 /**
@@ -747,13 +790,14 @@ function overruleGuess(
 /**
  * Starts a new Session from the Results without a server restart: back to Setup with the same
  * Playlist, unlocked, and settings, and no Player, Round or points. The music source keeps its
- * sign-in, and each old Player's token is revoked, so their Controller joins again.
+ * sign-in, and stays stopped if it was, and each old Player's token is revoked, so their Controller
+ * joins again.
  */
 function newSession(state: SessionState): Decision {
   if (state.phase !== 'results') return { state, effects: [] };
-  const { playlists, playlist, settings, seed } = state;
+  const { playlists, playlist, settings, seed, musicStopped } = state;
   return {
-    state: { ...initialSession(seed), playlists, playlist, settings },
+    state: { ...initialSession(seed), playlists, playlist, settings, musicStopped },
     effects: [{ type: 'revokePlayerTokens' }, BROADCAST],
   };
 }

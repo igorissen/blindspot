@@ -18,6 +18,11 @@ export interface MusicSource {
   /** Plays a track on the Host Console from `offsetMs` into it. */
   play(trackId: string, offsetMs: number): Promise<void>;
   pause(): Promise<void>;
+  /**
+   * Tries the source again after it stopped, such as once the Host has signed in again: resolves
+   * once it works, and rejects with a `MusicStoppedError` while it still fails.
+   */
+  reconnect(): Promise<void>;
 }
 
 export const MUSIC_SOURCE = Symbol('MusicSource');
@@ -28,6 +33,13 @@ export const MUSIC_SOURCE = Symbol('MusicSource');
  * Any other error a source throws is logged, and the Host sees a generic message.
  */
 export class MusicSourceError extends Error {}
+
+/**
+ * A failure of the source itself rather than of one track, such as the Host's sign-in running out:
+ * every track would fail until it works again. A `play` or `pause` that throws it stops the music,
+ * and the Host Console shows "Music stopped" until a `reconnect` works.
+ */
+export class MusicStoppedError extends Error {}
 
 /** A track a Round can play. Only the Host Console sees it before its Reveal (ADR 0003). */
 export interface Track {
