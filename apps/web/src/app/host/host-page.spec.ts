@@ -651,6 +651,48 @@ describe('the Host Console', () => {
       expect(countdown()).toBe('20');
     });
 
+    describe('after a refresh mid-Round', () => {
+      it('unlocks audio and resumes the music on one click', () => {
+        receive(PLAYING);
+
+        click('Click to resume music');
+
+        expect(audio.unlocks).toBe(1);
+        expect(socket.sent).toContainEqual({ type: 'resumeMusic', round: 1 });
+      });
+
+      const offersResume = () => text().includes('Click to resume music');
+
+      it('offers it no more once the Host clicked, while the countdown runs on', () => {
+        receive(PLAYING);
+
+        click('Click to resume music');
+        receive({ ...PLAYING, serverNow: 2_000 });
+
+        expect(offersResume()).toBe(false);
+        expect(countdown()).toBeDefined();
+      });
+
+      it('offers it no more once the Round ends', () => {
+        receive(PLAYING);
+
+        receive({ ...PLAYING, phase: 'reveal' });
+        receive({ ...PLAYING, round: { ...PLAYING.round!, number: 2 } });
+
+        expect(offersResume()).toBe(false);
+      });
+
+      it('is not offered for a Round the Host started from this page', () => {
+        receive(JOINED);
+
+        click('Start Round');
+        receive(STARTING);
+        receive(PLAYING);
+
+        expect(offersResume()).toBe(false);
+      });
+    });
+
     it('ends the Round early', () => {
       receive(PLAYING);
 

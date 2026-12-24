@@ -93,6 +93,15 @@ export const CommandSchema = v.variant('type', [
     round: v.pipe(v.number(), v.integer(), v.minValue(1)),
   }),
   /**
+   * *Click to resume music*, after a Host Console refresh mid-Round: the server plays the Round's
+   * track on it again, from where it would be by now. It names the Round, so a click that crossed
+   * the Round's end resumes nothing.
+   */
+  v.object({
+    type: v.literal('resumeMusic'),
+    round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  }),
+  /**
    * The Nickname is checked by the Session core, which trims it and words a refusal the Player
    * can read; the schema only bounds it, so a phone can't send megabytes.
    */
@@ -134,6 +143,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   startRound: 'host',
   skipTrack: 'host',
   trackPlaying: 'host',
+  resumeMusic: 'host',
   endRound: 'host',
   voidRound: 'host',
   endSession: 'host',

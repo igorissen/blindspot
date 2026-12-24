@@ -1,5 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
@@ -206,6 +214,12 @@ import { WINNER_SOUND } from './winner-sound';
               <section aria-labelledby="round">
                 <h2 id="round">Round {{ round.number }}</h2>
                 <ng-container [ngTemplateOutlet]="moreMenu" />
+                @if (roundToResume() === round.number) {
+                  <!-- A refresh mid-Round left this page silent: the click unlocks audio again. -->
+                  <button type="button" data-resume-music (click)="resumeMusic(round.number)">
+                    Click to resume music
+                  </button>
+                }
                 @if (countdown() !== null) {
                   <p>
                     <span data-countdown>{{ countdown() }}</span> s left
@@ -556,6 +570,12 @@ export default class HostPage {
     source: computed(() => this.snapshot()?.phase === 'setup'),
     computation: (inSetup) => inSetup,
   });
+  /**
+   * The Round whose music this page has to resume: the one already playing when the page opened,
+   * since a refresh leaves the page silent while the Round runs on. It goes once the Host resumes
+   * it or the Round ends; a Round started from this page plays here already.
+   */
+  protected readonly roundToResume = signal<number | null>(null);
   /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
   protected readonly confirmingEnd = signal(false);
   /** Why the server refused *Final results*, shown beside the button. */
@@ -733,6 +753,20 @@ export default class HostPage {
       );
     });
 
+    // Offer to resume the music when the first snapshot finds a Round playing: this page just opened
+    // on it, silent. Read on every snapshot, so a Round started here later is never offered.
+    let firstSnapshot = true;
+    effect(() => {
+      const snapshot = this.snapshot();
+      if (!snapshot) return;
+      const playing = snapshot.phase === 'round' ? (snapshot.round?.number ?? null) : null;
+      untracked(() => {
+        if (firstSnapshot) this.roundToResume.set(playing);
+        else if (this.roundToResume() !== playing) this.roundToResume.set(null);
+        firstSnapshot = false;
+      });
+    });
+
     // Play the winner sound once, as the Session moves from the Reveal, or a voided last Round, to
     // the Results: not on the ack, so a second click, or a reload at the Results, never plays it again.
     let lastPhase: HostSnapshot['phase'] | undefined;
@@ -827,6 +861,16 @@ export default class HostPage {
     this.startRoundError.set(undefined);
     const ack = await this.session.sendWithAck({ type: 'startRound' });
     if (!ack.ok) this.startRoundError.set(ack.error);
+  }
+
+  /**
+   * Unlocks audio within the Host's click, then asks the server to play the Round's track here
+   * again, from where it would be by now: the Round's timer never stopped.
+   */
+  protected resumeMusic(round: number): void {
+    this.audio.unlock();
+    this.roundToResume.set(null);
+    this.session.send({ type: 'resumeMusic', round });
   }
 
   /** Goes back to Setup from Joining, unlocking the Playlist. */

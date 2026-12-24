@@ -781,6 +781,23 @@ describe('the Session gateway', () => {
 
     const revealed = (snapshot: { phase: string }) => snapshot.phase === 'reveal';
 
+    it('keeps the timer through a Host Console refresh, and resumes the track where it would be by now', async () => {
+      const { host, board } = await playing();
+      const endsAt = server.clock.now() + 30_000;
+
+      host.socket.disconnect();
+      server.clock.advance(12_000);
+      const reloaded = await server.connect('host');
+      const snapshot = await reloaded.snapshotWhere((candidate) => candidate.phase === 'round');
+      expect(snapshot.round?.roundEndsAt).toBe(endsAt);
+
+      expect(await send(reloaded, { type: 'resumeMusic', round: 1 })).toEqual({ ok: true });
+      expect(server.music.plays.at(-1)).toEqual({ trackId: 'only-track', offsetMs: 57_000 });
+
+      server.clock.advance(18_000);
+      expect((await board.snapshotWhere(revealed)).phase).toBe('reveal');
+    });
+
     it('reveals the track on the Board and the Player Controllers once the timer runs out', async () => {
       const { board, player } = await playing();
 
