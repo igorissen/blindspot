@@ -247,14 +247,14 @@ describe('the Spotify music source', () => {
       expect(spotify.requests.map(({ url }) => url)).toContain(PLAY);
     });
 
-    it('gives up when the Host Console reports no device in time', async () => {
+    it('gives up on a device well before the server’s playback timeout skips the track', async () => {
       vi.useFakeTimers();
 
       const playing = music.play('4uLU6hMCjMI75M1A2tKUQC', 0);
       const failed = expect(playing).rejects.toThrow(
         'The Host Console’s player isn’t ready. Reload the Host Console.',
       );
-      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.advanceTimersByTimeAsync(3_000);
 
       await failed;
       await expect(playing).rejects.toThrow(MusicSourceError);

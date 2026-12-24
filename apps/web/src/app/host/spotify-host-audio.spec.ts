@@ -189,7 +189,7 @@ describe('the Host Console’s Spotify audio', () => {
     });
 
     it('waits while the track is still loading, which the SDK reports before it is heard', async () => {
-      wait(1, 'track-a');
+      wait('track-a');
 
       player().emit('player_state_changed', state('track-a', false, undefined, true));
       await settle();
@@ -197,7 +197,7 @@ describe('the Host Console’s Spotify audio', () => {
 
       player().emit('player_state_changed', state('track-a', false));
       await settle();
-      expect(played).toEqual(['1:track-a']);
+      expect(played).toEqual(['track-a']);
     });
 
     it('ignores another track still playing, such as the last Round’s before its pause lands', async () => {

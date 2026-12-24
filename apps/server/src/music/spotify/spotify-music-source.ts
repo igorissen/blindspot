@@ -24,9 +24,11 @@ const PREMIUM_REQUIRED = 'Blindspot needs Spotify Premium.';
 const NO_DEVICE = 'The Host Console’s player isn’t ready. Reload the Host Console.';
 /**
  * How long a play waits for the Host Console to report its device: a play right after a reload,
- * such as the Host's *Click to resume music*, can come before the new Web Playback SDK player is ready.
+ * such as the Host's *Click to resume music*, can come before the new Web Playback SDK player is
+ * ready. It gives up well within the Session's playback timeout (5 s), so a play never lands after
+ * the server has skipped its track.
  */
-const DEVICE_WAIT_MS = 10_000;
+const DEVICE_WAIT_MS = 3_000;
 
 /**
  * Spotify behind the `MusicSource` seam (ADR 0001): the Host's Playlists through the Web API, and
