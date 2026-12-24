@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
-import { startSession } from '../support/session.js';
+import { join, startSession } from '../support/session.js';
 
 /** The track playing, as only the Host Console shows it: its title and first credited artist. */
 async function currentTrack(host: Page): Promise<{ title: string; artist: string }> {
@@ -25,13 +25,6 @@ async function send(phone: Page, name: 'title' | 'artist', text: string): Promis
 async function pass(phone: Page, name: 'title' | 'artist'): Promise<void> {
   await field(phone, name).getByRole('button', { name: 'Pass' }).click();
   await expect(field(phone, name).locator('form')).toHaveCount(0);
-}
-
-/** Joins the Session as `nickname` from a phone, and waits until it is in. */
-async function join(phone: Page, nickname: string): Promise<void> {
-  await phone.getByLabel('Nickname').fill(nickname);
-  await phone.getByRole('button', { name: 'Join' }).click();
-  await expect(phone.getByText(`Joined as ${nickname}`)).toBeVisible();
 }
 
 test('A full Session: two Rounds, End Session, Final results on a podium, then a New Session', async ({
