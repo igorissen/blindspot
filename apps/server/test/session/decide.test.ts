@@ -497,6 +497,21 @@ describe('decide', () => {
       expect(refusal).toBe('taken');
     });
 
+    it('accepts “カ” once “ガ” has joined: a dakuten is not an accent', () => {
+      const before = decide(joining(), join('ガ', 'tok-1'), 2_000).state;
+
+      const { state, refusal } = decide(before, join('カ', 'tok-2'), 3_000);
+
+      expect(refusal).toBeUndefined();
+      expect(state.players.map(({ nickname }) => nickname)).toEqual(['ガ', 'カ']);
+    });
+
+    it('refuses a decomposed “カ” + U+3099 once a precomposed “ガ” has joined', () => {
+      const before = decide(joining(), join('ガ', 'tok-1'), 2_000).state;
+
+      expect(decide(before, join('カ\u3099', 'tok-2'), 3_000).refusal).toBe('taken');
+    });
+
     it.each([
       ['BJORN', 'Bjørn'],
       ['Aelfric', 'Ælfric'],
@@ -1628,6 +1643,14 @@ describe('decide', () => {
       ['Straße', 'Strasse', 'right'],
       ['Coeur', 'Cœur', 'right'],
       ['OEUVRE', 'Œuvre', 'right'],
+      // Only Latin accents fold: marks that change a letter in other scripts are kept
+      ['カ', 'ガ', 'wrong'],
+      ['ガ', 'ガ', 'right'],
+      ['カ\u3099', 'ガ', 'right'],
+      ['नमसत', 'नमस्ते', 'wrong'],
+      // …but emoji variation selectors and keycaps are not letters' marks
+      ['Love', 'Love \u2764\uFE0F', 'right'],
+      ['1', '1\uFE0F\u20E3', 'right'],
       // Brackets and dash suffixes: ` - …`, ` – …` and ` — …` (#82)
       ['Hey Jude', 'Hey Jude (Remastered 2015)', 'right'],
       ['Hey Jude Remastered 2015', 'Hey Jude (Remastered 2015)', 'right'],
@@ -1694,6 +1717,10 @@ describe('decide', () => {
       ['Mo', ['Mæ'], 'wrong'],
       ['Lodz', ['Łódź'], 'right'],
       ['Dje', ['Đje'], 'right'],
+      // Hangul is compared and measured in syllables, not jamo
+      ['방탄소년단', ['방탄소년단'], 'right'],
+      ['방탄소년', ['방탄소년단'], 'right'],
+      ['방탄소', ['방탄소년단'], 'wrong'],
       // Typos, by the length of the credited artist
       ['Daft Pnuk', ['Daft Punk'], 'right'],
       ['Draft Punks', ['Daft Punk'], 'right'],
