@@ -95,6 +95,7 @@ const LISTED: HostSnapshot = {
   standings: null,
   failedTracks: [],
   playbackStopped: false,
+  musicStopped: false,
 };
 
 const LOADED: HostSnapshot = {
@@ -768,6 +769,62 @@ describe('the Host Console', () => {
 
         expect(button('Start Round').disabled).toBe(true);
         expect(text()).toContain('No track is left to play: go back to Setup to pick a Playlist.');
+      });
+    });
+
+    describe('the music stopping', () => {
+      const banner = () => page().querySelector<HTMLElement>('[data-music-stopped]');
+      const reconnects = () => socket.sent.filter(({ type }) => type === 'reconnectMusic');
+
+      it('shows a Music stopped banner with Sign in again and Reconnect, and lets the Round run on', () => {
+        receive(PLAYING);
+        receive({ ...PLAYING, musicStopped: true });
+
+        expect(banner()?.getAttribute('role')).toBe('alert');
+        expect(banner()?.textContent).toContain('Music stopped');
+        const signIn = banner()?.querySelector('a');
+        expect(signIn?.textContent?.trim()).toBe('Sign in again');
+        expect(signIn?.getAttribute('href')).toBe('/login');
+        expect(button('Reconnect')).toBeTruthy();
+        expect(button('End Round early').disabled).toBe(false);
+        expect(button('Void Round').disabled).toBe(false);
+        expect(countdown()).toBeDefined();
+      });
+
+      it('asks the server to reconnect the music when the Host clicks Reconnect', () => {
+        receive(PLAYING);
+        receive({ ...PLAYING, musicStopped: true });
+
+        click('Reconnect');
+
+        expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
+      });
+
+      it('disables Start Round until the music works again', () => {
+        const reveal: HostSnapshot = { ...PLAYING, phase: 'reveal' };
+        receive(reveal);
+        receive({ ...reveal, musicStopped: true });
+
+        expect(button('Start Round').disabled).toBe(true);
+        expect(text()).toContain('The music stopped: sign in again or reconnect first.');
+
+        receive(reveal);
+        expect(button('Start Round').disabled).toBe(false);
+        expect(banner()).toBeNull();
+      });
+
+      it('reconnects once when the page opens on stopped music, as it does back from Sign in again', () => {
+        receive({ ...PLAYING, musicStopped: true });
+        receive({ ...PLAYING, musicStopped: true });
+
+        expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
+      });
+
+      it('leaves reconnecting to the Host when the music stops while the page is open', () => {
+        receive(PLAYING);
+        receive({ ...PLAYING, musicStopped: true });
+
+        expect(reconnects()).toEqual([]);
       });
     });
 
