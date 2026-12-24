@@ -14,9 +14,13 @@ import { JoinCode } from './join-code';
 import { OnBeat } from './on-beat';
 import { BoardResults } from './board-results';
 import { raceCards } from './race-view';
+import { revealRows } from './reveal-rows';
 import { StageBackdrop } from './stage-backdrop';
 
-/** More Players than this and the avatar grid switches to four smaller columns, so 12 fit. */
+/**
+ * More Players than this and the avatar grid switches to four smaller columns, and the Reveal to a
+ * compact header strip above its rows, so 12 fit.
+ */
 const ROOMY_PLAYER_COUNT = 6;
 
 /**
@@ -27,8 +31,9 @@ const ROOMY_PLAYER_COUNT = 6;
  * Player can join between Rounds, and none shows during a Round. A Round shows a central
  * countdown above a card per Player marking which field they sent or passed
  * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
- * then a row per Player with their Guesses, which it never shows before, and the points each won,
- * beside the standings, where a Player who has played no Round yet is tagged "New". A voided Round
+ * then one row per Player in the Standings order: their rank, their Guesses, which it never shows
+ * before, the points each won and their total, a Player who has played no Round yet tagged "New".
+ * Above 6 Players the track shrinks to a header strip, so 12 rows fit on the TV. A voided Round
  * shows only that it was skipped, beside a small QR code. The Results
  * stand the first three ranks on a podium, Players who share a rank on the same step,
  * and list everyone else below it.
@@ -142,7 +147,8 @@ const ROOMY_PLAYER_COUNT = 6;
         </div>
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
-        <div class="revealed">
+        <!-- More than 6 Players: a compact header strip, so all 12 rows fit below it. -->
+        <div class="revealed" [attr.data-layout]="compactReveal() ? 'compact' : 'roomy'">
           <div class="reveal-head">
             <figure data-reveal class="reveal">
               @if (track.coverUrl) {
@@ -158,74 +164,63 @@ const ROOMY_PLAYER_COUNT = 6;
             <!-- A late Player can join between Rounds, so the Reveal keeps a small QR code (#46). -->
             @if (snapshot()?.joinUrl; as joinUrl) {
               <bs-join-code
+                data-join-slot
                 class="join-small"
-                size="small"
+                [size]="compactReveal() ? 'strip' : 'small'"
                 [joinUrl]="joinUrl"
                 [clockOffset]="clockOffset()"
               />
             }
           </div>
-          <div class="scores">
-            @if (snapshot()?.revealedGuesses; as everyone) {
-              <ul data-revealed-guesses class="guesses" aria-label="Guesses">
-                @for (player of everyone; track player.nickname) {
-                  <li class="guess-row">
-                    <span
-                      aria-hidden="true"
-                      data-player-avatar
-                      class="avatar"
-                      [style.--avatar-color]="player.color"
-                      >{{ initial(player.nickname) }}</span
-                    >
-                    <span class="nickname">{{ player.nickname }}</span>
-                    @for (field of guessFields; track field) {
-                      <span
-                        class="guess"
-                        [attr.data-field]="field"
-                        [class.no-text]="player.guesses[field]?.status !== 'sent'"
+          <!-- One row per Player, in the Standings order: what they guessed, won and have in all. -->
+          <ol data-revealed-guesses class="rows" aria-label="Guesses and Standings">
+            @for (row of revealRows(); track row.nickname) {
+              <li class="row">
+                <span data-rank class="rank">{{ row.rank }}</span>
+                <span
+                  aria-hidden="true"
+                  data-player-avatar
+                  class="avatar"
+                  [style.--avatar-color]="row.color"
+                  >{{ initial(row.nickname) }}</span
+                >
+                <span class="who">
+                  <span class="nickname">{{ row.nickname }}</span>
+                  @if (row.isNew) {
+                    <span data-new class="new-tag">New</span>
+                  }
+                </span>
+                @for (field of guessFields; track field) {
+                  <span
+                    class="guess"
+                    [attr.data-field]="field"
+                    [class.no-text]="row.revealed?.guesses?.[field]?.status !== 'sent'"
+                  >
+                    @if (row.revealed; as player) {
+                      <span class="guess-text"
+                        ><span class="visually-hidden">{{ fieldNames[field] }}: </span
+                        >{{ label(player.guesses[field]) }}</span
                       >
-                        <span class="visually-hidden">{{ fieldNames[field] }}: </span
-                        >{{ label(player.guesses[field]) }}
-                        @if (player.judgements; as judged) {
-                          <bs-judgement-mark [judgement]="judged[field]" />
-                        }
-                        @if (player.hostCalls[field]) {
-                          <bs-host-call-tag />
-                        }
-                      </span>
-                    }
-                    @if (player.score; as score) {
-                      <span data-points class="points" [class.none]="score.points === 0">{{
-                        pointsWon(score.points)
-                      }}</span>
-                    }
-                  </li>
-                }
-              </ul>
-            }
-            @if (snapshot()?.standings; as standings) {
-              <ol data-standings class="standings" aria-label="Standings">
-                @for (standing of standings; track standing.nickname) {
-                  <li class="standing">
-                    <span class="rank">{{ standing.rank }}</span>
-                    <span
-                      aria-hidden="true"
-                      class="avatar"
-                      [style.--avatar-color]="standing.color"
-                      >{{ initial(standing.nickname) }}</span
-                    >
-                    <span class="who">
-                      <span class="nickname">{{ standing.nickname }}</span>
-                      @if (standing.isNew) {
-                        <span data-new class="new-tag">New</span>
+                      @if (player.judgements; as judged) {
+                        <bs-judgement-mark [judgement]="judged[field]" />
                       }
-                    </span>
-                    <span class="total">{{ standing.points }}</span>
-                  </li>
+                      @if (player.hostCalls[field]) {
+                        <bs-host-call-tag />
+                      }
+                    }
+                  </span>
                 }
-              </ol>
+                <!-- Room for the Player's Grade badge (#87). -->
+                <span data-grade-slot class="grade-slot"></span>
+                <span data-points class="points" [class.none]="!row.revealed?.score?.points">
+                  @if (row.revealed?.score; as score) {
+                    {{ pointsWon(score.points) }}
+                  }
+                </span>
+                <span data-total class="total">{{ row.points }}</span>
+              </li>
             }
-          </div>
+          </ol>
         </div>
       } @else if (voided()) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
@@ -481,15 +476,26 @@ const ROOMY_PLAYER_COUNT = 6;
       font-variant-numeric: tabular-nums;
     }
 
+    /*
+     * The Reveal: the track above one row per Player. Up to 6 Players the cover is large; above
+     * that, the track is a header strip and the rows fill the rest. No text is drawn below 26 canvas
+     * px, so it reads from across the room. It centres only while it fits, so it never spills over
+     * the top edge.
+     */
     .revealed {
       position: relative;
       display: flex;
       flex-direction: column;
-      justify-content: center;
-      gap: calc(56 * var(--px));
+      justify-content: safe center;
+      gap: calc(40 * var(--px));
       height: 100%;
       box-sizing: border-box;
-      padding: calc(70 * var(--px)) calc(110 * var(--px));
+      padding: calc(60 * var(--px)) calc(80 * var(--px));
+    }
+
+    .revealed[data-layout='compact'] {
+      gap: calc(24 * var(--px));
+      padding-block: calc(40 * var(--px));
     }
 
     .reveal {
@@ -508,6 +514,15 @@ const ROOMY_PLAYER_COUNT = 6;
       gap: calc(60 * var(--px));
     }
 
+    [data-layout='compact'] .reveal-head {
+      height: calc(160 * var(--px));
+      align-items: center;
+    }
+
+    [data-layout='compact'] .reveal {
+      gap: calc(40 * var(--px));
+    }
+
     .join-small {
       flex: none;
     }
@@ -523,12 +538,25 @@ const ROOMY_PLAYER_COUNT = 6;
         0 0 calc(60 * var(--px)) rgb(255 46 147 / 70%);
     }
 
+    [data-layout='compact'] .cover {
+      width: calc(160 * var(--px));
+      height: calc(160 * var(--px));
+      border-radius: calc(18 * var(--px));
+      box-shadow:
+        0 0 0 calc(5 * var(--px)) var(--pink),
+        0 0 calc(30 * var(--px)) rgb(255 46 147 / 70%);
+    }
+
     .no-cover {
       display: flex;
       align-items: center;
       justify-content: center;
       background: #2a0f55;
       font-size: calc(200 * var(--px));
+    }
+
+    [data-layout='compact'] .no-cover {
+      font-size: calc(80 * var(--px));
     }
 
     .reveal figcaption {
@@ -554,55 +582,91 @@ const ROOMY_PLAYER_COUNT = 6;
       overflow-wrap: anywhere;
     }
 
-    /* Up to 12 Players: two columns of six rows below the track. */
-    .guesses {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-auto-flow: column;
-      grid-template-rows: repeat(6, auto);
-      gap: calc(14 * var(--px)) calc(70 * var(--px));
-      margin: 0;
-      padding: 0;
-      list-style: none;
+    /* In the header strip, the title and the artists keep to one line each. */
+    [data-layout='compact'] .track-title,
+    [data-layout='compact'] .track-artists {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
-    /* The Guesses on the left, the standings on the right. */
-    .scores {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) calc(440 * var(--px));
-      gap: calc(70 * var(--px));
-      align-items: start;
+    [data-layout='compact'] .track-title {
+      font-size: calc(72 * var(--px));
     }
 
-    .guess-row {
+    [data-layout='compact'] .track-artists {
+      margin-top: calc(8 * var(--px));
+      font-size: calc(44 * var(--px));
+    }
+
+    /*
+     * One row per Player, its cells lined up in columns across rows: rank, avatar, Nickname,
+     * Title Guess, Artist Guess, the Grade slot (#87), Points won and total. The Nickname column
+     * fits the longest Nickname, and each Guess keeps at least 300 canvas px.
+     */
+    .rows {
       --avatar-size: calc(56 * var(--px));
       --nickname-size: calc(30 * var(--px));
       display: grid;
       grid-template-columns:
-        var(--avatar-size) calc(220 * var(--px)) minmax(0, 1fr) minmax(0, 1fr)
-        calc(70 * var(--px));
-      align-items: center;
-      gap: calc(20 * var(--px));
+        calc(56 * var(--px)) var(--avatar-size) minmax(0, max-content)
+        repeat(2, minmax(calc(300 * var(--px)), 1fr))
+        calc(140 * var(--px)) calc(80 * var(--px)) calc(90 * var(--px));
+      gap: calc(16 * var(--px)) calc(20 * var(--px));
+      margin: 0;
+      padding: 0;
+      list-style: none;
       font-size: calc(30 * var(--px));
     }
 
-    .guess-row .avatar {
-      box-shadow: 0 0 calc(18 * var(--px)) var(--avatar-color);
+    [data-layout='compact'] .rows {
+      row-gap: calc(10 * var(--px));
     }
 
-    .guess-row .nickname {
+    .row {
+      display: grid;
+      grid-column: 1 / -1;
+      grid-template-columns: subgrid;
+      align-items: center;
+      padding-inline: calc(20 * var(--px));
+      border-radius: calc(28 * var(--px));
+      /* Opaque enough that the last rows still read over the dance floor. */
+      background: rgb(42 15 85 / 85%);
+    }
+
+    .row .avatar {
+      box-shadow: 0 0 calc(18 * var(--px)) var(--avatar-color);
+      font-size: calc(26 * var(--px));
+    }
+
+    .who {
+      display: flex;
+      align-items: center;
+      gap: calc(12 * var(--px));
+      min-width: 0;
+    }
+
+    .who .nickname {
       text-align: left;
     }
 
     .guess {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: calc(10 * var(--px));
+      min-width: 0;
       font-weight: 800;
+      color: var(--field-color);
+      white-space: nowrap;
     }
 
-    .guess {
-      color: var(--field-color);
+    .guess-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .guess .judgement {
+      flex: none;
     }
 
     /* On the TV a right mark glows. */
@@ -610,10 +674,33 @@ const ROOMY_PLAYER_COUNT = 6;
       text-shadow: 0 0 calc(12 * var(--px)) var(--right-color);
     }
 
-    .points {
+    /* On the TV every tag keeps to the 26 canvas px floor, so it reads from across the room. */
+    .guess .host-call {
+      flex: none;
+      margin: 0;
+      font-size: calc(26 * var(--px));
+    }
+
+    /* A passed or empty field: no text to read, so it steps back. */
+    .guess.no-text {
+      opacity: 0.55;
+      font-weight: 600;
+    }
+
+    .rank,
+    .points,
+    .total {
       font-family: var(--display);
       font-weight: 900;
+    }
+
+    .points,
+    .total {
       text-align: right;
+    }
+
+    /* The Points won this Round in green, and the Session's total in white, so they read apart. */
+    .points {
       color: var(--right-color);
     }
 
@@ -621,63 +708,17 @@ const ROOMY_PLAYER_COUNT = 6;
       opacity: 0.55;
     }
 
-    .standings {
-      display: flex;
-      flex-direction: column;
-      gap: calc(14 * var(--px));
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    .standing {
-      --avatar-size: calc(48 * var(--px));
-      --nickname-size: calc(26 * var(--px));
-      display: grid;
-      grid-template-columns: calc(40 * var(--px)) var(--avatar-size) minmax(0, 1fr) auto;
-      align-items: center;
-      gap: calc(16 * var(--px));
-      font-size: calc(30 * var(--px));
-      font-weight: 800;
-    }
-
-    .standing .who {
-      display: flex;
-      align-items: center;
-      gap: calc(12 * var(--px));
-      min-width: 0;
-    }
-
-    .standing .nickname {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      text-align: left;
-    }
-
     /* A Player who has played no Round yet: they joined during the last one or since. */
     .new-tag {
       flex: none;
-      padding: calc(2 * var(--px)) calc(12 * var(--px));
+      padding: 0 calc(12 * var(--px));
       border-radius: calc(20 * var(--px));
       background: var(--cyan);
       color: var(--stage);
-      font-size: calc(18 * var(--px));
+      font-size: calc(26 * var(--px));
       font-weight: 900;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-    }
-
-    .standing .rank,
-    .standing .total {
-      font-family: var(--display);
-      font-weight: 900;
-    }
-
-    /* A passed or empty field: no text to read, so it steps back. */
-    .guess.no-text {
-      opacity: 0.55;
-      font-weight: 600;
     }
 
     .voided {
@@ -774,6 +815,10 @@ export default class BoardPage {
   protected readonly voided = computed(() => this.snapshot()?.phase === 'voided');
   /** The revealed track: the server sends it only at the Reveal. */
   protected readonly reveal = computed(() => this.snapshot()?.reveal ?? undefined);
+  /** Each Player's row at the Reveal, in the Standings order. */
+  protected readonly revealRows = computed(() => revealRows(this.snapshot()));
+  /** Whether the Reveal has more Players than fit beside the large cover. */
+  protected readonly compactReveal = computed(() => this.revealRows().length > ROOMY_PLAYER_COUNT);
   /** Each Player's card in the submission race, while a Round is on. */
   protected readonly raceCards = computed(() => raceCards(this.snapshot()));
   /** The final Standings at the Results, `undefined` in every other phase. */

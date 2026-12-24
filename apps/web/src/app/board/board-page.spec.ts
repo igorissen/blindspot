@@ -360,9 +360,122 @@ describe('the Board', () => {
       );
     });
 
-    it('tags a Player who has played no Round yet New in the standings', () => {
+    /** One Player's revealed Guesses: both fields sent, judged as given, with the Points won. */
+    const revealed = (
+      nickname: string,
+      color: string,
+      points: number,
+      judgements = { title: 'wrong', artist: 'wrong' } as const,
+    ) => ({
+      nickname,
+      color,
+      guesses: {
+        title: { status: 'sent', text: `${nickname} title` },
+        artist: { status: 'sent', text: `${nickname} artist` },
+      },
+      judgements,
+      score: { points, grade: points ? 'good' : 'missed' },
+      hostCalls: { title: false, artist: false },
+    });
+    const rows = () => [...page().querySelectorAll('[data-revealed-guesses] > li')];
+    const cells = (row: Element, ...selectors: string[]) =>
+      selectors.map((selector) => words(row.querySelector(selector)));
+
+    it('lists one row per Player in the Standings order, with their rank, Points won and total', () => {
       emit(SNAPSHOT_EVENT, {
         ...REVEALED,
+        revealedGuesses: [
+          revealed('Alice', '#FF2E93', 0),
+          revealed('Bob', '#1FE5FF', 3),
+          revealed('Cleo', '#FFD23F', 1),
+        ],
+        standings: [
+          { nickname: 'Cleo', color: '#FFD23F', points: 7, rank: 1, isNew: false },
+          { nickname: 'Bob', color: '#1FE5FF', points: 5, rank: 2, isNew: false },
+          { nickname: 'Alice', color: '#FF2E93', points: 2, rank: 3, isNew: false },
+        ],
+      });
+
+      expect(
+        rows().map((row) =>
+          cells(row, '[data-rank]', '.nickname', '[data-points]', '[data-total]'),
+        ),
+      ).toEqual([
+        ['1', 'Cleo', '+1', '7'],
+        ['2', 'Bob', '+3', '5'],
+        ['3', 'Alice', '+0', '2'],
+      ]);
+      expect(page().querySelector('[data-standings]')).toBeNull();
+    });
+
+    it('gives Players with as many Points the same rank, in join order', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...REVEALED,
+        revealedGuesses: [
+          revealed('Alice', '#FF2E93', 1),
+          revealed('Bob', '#1FE5FF', 1),
+          revealed('Cleo', '#FFD23F', 0),
+        ],
+        standings: [
+          { nickname: 'Alice', color: '#FF2E93', points: 4, rank: 1, isNew: false },
+          { nickname: 'Bob', color: '#1FE5FF', points: 4, rank: 1, isNew: false },
+          { nickname: 'Cleo', color: '#FFD23F', points: 2, rank: 3, isNew: false },
+        ],
+      });
+
+      expect(rows().map((row) => cells(row, '[data-rank]', '.nickname', '[data-total]'))).toEqual([
+        ['1', 'Alice', '4'],
+        ['1', 'Bob', '4'],
+        ['3', 'Cleo', '2'],
+      ]);
+    });
+
+    /** A Reveal with `count` Players, all on 0 Points. */
+    const revealWith = (count: number): BoardSnapshot => {
+      const everyone = PLAYER_COLORS.slice(0, count).map((color, index) => ({
+        nickname: `Player ${index + 1}`,
+        color,
+      }));
+      return {
+        ...REVEALED,
+        revealedGuesses: everyone.map(({ nickname, color }) => revealed(nickname, color, 0)),
+        standings: everyone.map(({ nickname, color }) => ({
+          nickname,
+          color,
+          points: 0,
+          rank: 1,
+          isNew: false,
+        })),
+      } as BoardSnapshot;
+    };
+    const layout = () => page().querySelector('.revealed')?.getAttribute('data-layout');
+
+    it('keeps the large cover above the rows with up to 6 Players', () => {
+      emit(SNAPSHOT_EVENT, revealWith(6));
+
+      expect(layout()).toBe('roomy');
+      expect(rows()).toHaveLength(6);
+    });
+
+    it('shrinks the track to a header strip with 7 Players or more, and lists all 12', () => {
+      emit(SNAPSHOT_EVENT, revealWith(7));
+      expect(layout()).toBe('compact');
+
+      emit(SNAPSHOT_EVENT, revealWith(12));
+      expect(layout()).toBe('compact');
+      expect(rows()).toHaveLength(12);
+    });
+
+    it('leaves an empty slot for each Player’s Grade badge', () => {
+      emit(SNAPSHOT_EVENT, revealWith(2));
+
+      expect(rows().map((row) => words(row.querySelector('[data-grade-slot]')))).toEqual(['', '']);
+    });
+
+    it('tags a Player who has played no Round yet New, and gives them a row with no Guesses', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...REVEALED,
+        revealedGuesses: [revealed('Alice', '#FF2E93', 3)],
         standings: [
           { nickname: 'Alice', color: '#FF2E93', points: 3, rank: 1, isNew: false },
           { nickname: 'Cleo', color: '#FFD23F', points: 0, rank: 2, isNew: true },
@@ -370,13 +483,19 @@ describe('the Board', () => {
       });
 
       expect(
-        [...page().querySelectorAll('[data-standings] li')].map((line) => [
-          line.querySelector('.nickname')?.textContent?.trim(),
-          line.querySelector('[data-new]')?.textContent?.trim(),
-        ]),
+        rows().map((row) =>
+          cells(
+            row,
+            '.nickname',
+            '[data-new]',
+            '[data-field="title"]',
+            '[data-points]',
+            '[data-total]',
+          ),
+        ),
       ).toEqual([
-        ['Alice', undefined],
-        ['Cleo', 'New'],
+        ['Alice', undefined, 'Title: Alice title✗', '+3', '3'],
+        ['Cleo', 'New', '', '', '0'],
       ]);
     });
 
@@ -431,27 +550,14 @@ describe('the Board', () => {
         ],
       });
 
-      const rows = [...page().querySelectorAll('[data-revealed-guesses] li')];
+      const rows = [...page().querySelectorAll('[data-revealed-guesses] > li')];
       expect(
-        rows.map((row) => [
-          row.querySelector('.nickname')?.textContent?.trim(),
-          row.querySelector('.guess[data-field="title"]')?.textContent?.trim(),
-          row.querySelector('.guess[data-field="artist"]')?.textContent?.trim(),
-          row.querySelector('[data-points]')?.textContent?.trim(),
-        ]),
-      ).toEqual([
-        ['Alice', 'Title: Midnight ✗', 'Artist: Passed –', '+0'],
-        ['Bob Marley', 'Title: — –', 'Artist: Luna ✓', '+3'],
-      ]);
-      expect(
-        [...page().querySelectorAll('[data-standings] li')].map((line) =>
-          ['.rank', '.nickname', '.total'].map((cell) =>
-            line.querySelector(cell)?.textContent?.trim(),
-          ),
+        rows.map((row) =>
+          cells(row, '.nickname', '.guess[data-field="title"]', '.guess[data-field="artist"]'),
         ),
       ).toEqual([
-        ['1', 'Bob Marley', '3'],
-        ['2', 'Alice', '0'],
+        ['Bob Marley', 'Title: —–', 'Artist: Luna✓'],
+        ['Alice', 'Title: Midnight✗', 'Artist: Passed–'],
       ]);
       expect(
         rows.map((row) =>
@@ -462,12 +568,12 @@ describe('the Board', () => {
         ),
       ).toEqual([
         [
-          ['wrong', 'Wrong'],
-          ['passed', 'Passed'],
-        ],
-        [
           ['passed', 'Passed'],
           ['right', 'Right'],
+        ],
+        [
+          ['wrong', 'Wrong'],
+          ['passed', 'Passed'],
         ],
       ]);
       expect(
@@ -476,7 +582,7 @@ describe('the Board', () => {
             '--avatar-color',
           ),
         ),
-      ).toEqual(['#FF2E93', '#1FE5FF']);
+      ).toEqual(['#1FE5FF', '#FF2E93']);
     });
   });
 
