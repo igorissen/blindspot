@@ -35,9 +35,10 @@ class RecordingHostAudio implements HostAudio {
   unlocks = 0;
   /** Every volume set, from 0 to 1, oldest first. */
   readonly volumes: number[] = [];
-  readonly waited: number[] = [];
-  /** The waits not settled yet, oldest first: a Round after a voided one waits on the same number. */
-  private readonly pending: { round: number; resolve: () => void; reject: () => void }[] = [];
+  /** The id of every track waited for, oldest first. */
+  readonly waited: string[] = [];
+  /** The waits not settled yet, oldest first: a page may wait for the same track twice. */
+  private readonly pending: { trackId: string; resolve: () => void; reject: () => void }[] = [];
 
   unlock(): void {
     this.unlocks++;
@@ -47,23 +48,23 @@ class RecordingHostAudio implements HostAudio {
     this.volumes.push(volume);
   }
 
-  whenPlaying(round: number): Promise<void> {
-    this.waited.push(round);
-    return new Promise((resolve, reject) => this.pending.push({ round, resolve, reject }));
+  whenPlaying(trackId: string): Promise<void> {
+    this.waited.push(trackId);
+    return new Promise((resolve, reject) => this.pending.push({ trackId, resolve, reject }));
   }
 
-  /** Plays the track of `round`, as the audio would once Spotify starts it: the oldest wait for it settles. */
-  startPlaying(round: number): void {
-    this.settle(round)?.resolve();
+  /** Plays `trackId`, as the audio would once Spotify starts it: the oldest wait for it settles. */
+  startPlaying(trackId: string): void {
+    this.settle(trackId)?.resolve();
   }
 
-  /** Fails to play the track of `round`. */
-  failPlaying(round: number): void {
-    this.settle(round)?.reject();
+  /** Fails to play `trackId`. */
+  failPlaying(trackId: string): void {
+    this.settle(trackId)?.reject();
   }
 
-  private settle(round: number) {
-    const index = this.pending.findIndex((wait) => wait.round === round);
+  private settle(trackId: string) {
+    const index = this.pending.findIndex((wait) => wait.trackId === trackId);
     return index === -1 ? undefined : this.pending.splice(index, 1)[0];
   }
 }
@@ -86,6 +87,7 @@ const LISTED: HostSnapshot = {
   tracksLeft: 0,
   upNext: null,
   standings: null,
+  failedTracks: [],
 };
 
 const LOADED: HostSnapshot = {
@@ -448,6 +450,7 @@ describe('the Host Console', () => {
       tracksLeft: 7,
     };
     const TRACK = {
+      id: 'sp-midnight-arcade',
       title: 'Midnight Arcade',
       artists: ['The Pixel Hearts', 'Luna Vega'],
       coverUrl: 'https://covers.example/midnight.jpg',
@@ -643,28 +646,98 @@ describe('the Host Console', () => {
       expect(text()).toContain('Starting the track…');
       expect(socket.sent).not.toContainEqual({ type: 'trackPlaying', round: 1 });
 
-      audio.startPlaying(1);
+      audio.startPlaying(TRACK.id);
       await flush();
       receive({ ...STARTING, serverNow: 1_100 });
 
-      expect(audio.waited).toEqual([1]);
+      expect(audio.waited).toEqual([TRACK.id]);
       expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
         { type: 'trackPlaying', round: 1 },
       ]);
     });
 
-    it('waits again on the next snapshot when the audio fails to start the track', async () => {
+    it('leaves a track the audio fails to start to the server, which skips it', async () => {
       receive(JOINED);
       receive(STARTING);
 
-      audio.failPlaying(1);
+      audio.failPlaying(TRACK.id);
       await flush();
       receive({ ...STARTING, serverNow: 1_100 });
-      audio.startPlaying(1);
-      await flush();
 
-      expect(audio.waited).toEqual([1, 1]);
-      expect(socket.sent).toContainEqual({ type: 'trackPlaying', round: 1 });
+      expect(audio.waited).toEqual([TRACK.id]);
+      expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([]);
+    });
+
+    describe('a track that fails to play', () => {
+      const NEXT_TRACK = {
+        id: 'sp-neon-rain',
+        title: 'Neon Rain',
+        artists: ['Static Bloom'],
+        coverUrl: null,
+      };
+      const failed = { title: TRACK.title, artists: TRACK.artists, coverUrl: TRACK.coverUrl };
+      /** Round 1 still starting, on the next track, once its first track failed. */
+      const SKIPPED: HostSnapshot = {
+        ...STARTING,
+        serverNow: 6_000,
+        round: { ...STARTING.round!, track: NEXT_TRACK },
+        tracksLeft: 5,
+        failedTracks: [failed],
+      };
+      const toast = () => page().querySelector('[data-toast]')?.textContent?.trim();
+
+      it('waits for the next track the server tries in the same Round, and reports only it playing', async () => {
+        receive(JOINED);
+        receive(STARTING);
+        receive(SKIPPED);
+
+        audio.startPlaying(TRACK.id);
+        await flush();
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([]);
+
+        audio.startPlaying(NEXT_TRACK.id);
+        await flush();
+        expect(audio.waited).toEqual([TRACK.id, NEXT_TRACK.id]);
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
+          { type: 'trackPlaying', round: 1 },
+        ]);
+      });
+
+      it('says which track was skipped in a toast that goes away on its own', () => {
+        vi.useFakeTimers();
+        open();
+        receive(STARTING);
+        expect(toast()).toBeUndefined();
+
+        receive(SKIPPED);
+        expect(toast()).toBe('Track “Midnight Arcade” couldn’t play, skipped');
+        expect(text()).toContain('Neon Rain');
+
+        vi.advanceTimersByTime(6_000);
+        fixture.detectChanges();
+        expect(toast()).toBeUndefined();
+      });
+
+      it('says play stopped once 3 tracks failed in a row, until the Host starts a Round again', () => {
+        const stopped: HostSnapshot = {
+          ...JOINED,
+          tracksLeft: 4,
+          failedTracks: [failed, NEXT_TRACK, { ...NEXT_TRACK, title: 'Third' }],
+        };
+        receive(stopped);
+        expect(page().querySelector('[role="alert"]')?.textContent).toContain(
+          'Playback keeps failing: check Spotify',
+        );
+
+        receive({ ...STARTING, failedTracks: [] });
+        expect(text()).not.toContain('Playback keeps failing');
+      });
+
+      it('says nothing of failing playback after fewer than 3 failures', () => {
+        receive({ ...JOINED, failedTracks: [failed] });
+
+        expect(text()).not.toContain('Playback keeps failing');
+      });
     });
 
     it('shows the current track: cover, title and every credited artist', () => {
@@ -720,13 +793,13 @@ describe('the Host Console', () => {
 
       it('reports the track playing only once the Host resumed it, when it had not played yet', async () => {
         receive(STARTING);
-        audio.startPlaying(1);
+        audio.startPlaying(TRACK.id);
         await flush();
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([]);
 
         click('Click to resume music');
         await flush();
-        audio.startPlaying(1);
+        audio.startPlaying(TRACK.id);
         await flush();
 
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
@@ -824,12 +897,12 @@ describe('the Host Console', () => {
       it('reports the track playing for the Round that takes the voided Round’s number', async () => {
         receive(JOINED);
         receive(STARTING);
-        audio.startPlaying(1);
+        audio.startPlaying(TRACK.id);
         await flush();
         receive(VOIDED);
 
         receive(STARTING);
-        audio.startPlaying(1);
+        audio.startPlaying(TRACK.id);
         await flush();
 
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
@@ -844,11 +917,11 @@ describe('the Host Console', () => {
         receive(VOIDED);
         receive(STARTING);
 
-        audio.startPlaying(1);
+        audio.startPlaying(TRACK.id);
         await flush();
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([]);
 
-        audio.startPlaying(1);
+        audio.startPlaying(TRACK.id);
         await flush();
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
           { type: 'trackPlaying', round: 1 },
@@ -1076,7 +1149,7 @@ describe('the Host Console', () => {
         round: { number: 2, roundEndsAt: null, track: TRACK, guesses: [] },
         tracksLeft: 5,
       });
-      audio.startPlaying(2);
+      audio.startPlaying(TRACK.id);
       await flush();
 
       expect(text()).toContain('Round 2');
