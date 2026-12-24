@@ -7,6 +7,8 @@ import {
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
+import { FakeWakeLock, settleWakeLock as settle } from '../session/fake-wake-lock';
+import { SCREEN_WAKE_LOCK } from '../session/screen-wake-lock';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
 import BoardPage from './board-page';
@@ -46,11 +48,16 @@ describe('the Board', () => {
   let fixture: ComponentFixture<BoardPage>;
   let socket: FakeSessionSocket;
   let sockets: ReturnType<typeof fakeSessionSockets>;
+  let wakeLock: FakeWakeLock;
 
   beforeEach(() => {
     sockets = fakeSessionSockets();
+    wakeLock = new FakeWakeLock();
     TestBed.configureTestingModule({
-      providers: [{ provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory }],
+      providers: [
+        { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
+        { provide: SCREEN_WAKE_LOCK, useValue: wakeLock },
+      ],
     });
     fixture = TestBed.createComponent(BoardPage);
     fixture.detectChanges();
@@ -64,6 +71,28 @@ describe('the Board', () => {
 
   const page = (): HTMLElement => fixture.nativeElement;
   const alert = () => page().querySelector('[role="alert"]')?.textContent?.trim();
+
+  describe('the Screen Wake Lock', () => {
+    it('keeps the TV awake while the Board is open, and again once it is back in view', async () => {
+      await settle();
+      expect(wakeLock.held).toBe(1);
+
+      wakeLock.hidePage();
+      wakeLock.showPage();
+      await settle();
+
+      expect(wakeLock.held).toBe(1);
+    });
+
+    it('lets the lock go once the Board closes', async () => {
+      await settle();
+
+      fixture.destroy();
+      await settle();
+
+      expect(wakeLock.held).toBe(0);
+    });
+  });
 
   it('shows the phase it receives', () => {
     emit(SNAPSHOT_EVENT, SETUP);

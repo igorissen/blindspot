@@ -7,6 +7,7 @@ import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { pointsWon } from '../session/score-labels';
+import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
 import { JoinCode } from './join-code';
@@ -780,6 +781,11 @@ export default class BoardPage {
     const snapshot = this.snapshot();
     return snapshot?.phase === 'results' ? (snapshot.standings ?? []) : undefined;
   });
+
+  constructor() {
+    // The TV must not dim mid-Session.
+    keepScreenAwake();
+  }
 
   /** "No Players yet", "1 Player in", "6 Players in". */
   protected playerCount(count: number): string {

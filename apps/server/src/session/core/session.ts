@@ -334,6 +334,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return skipTrack(state, command.trackId);
     case 'trackPlaying':
       return startTimer(state, command.round, now);
+    case 'resumeMusic':
+      return resumeMusic(state, command.round, now);
     case 'roundTimedOut':
       return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
@@ -461,6 +463,22 @@ function startTimer(state: SessionState, number: number, now: number): Decision 
   return {
     state: { ...state, round: { ...round, endsAt: now + round.lengthMs } },
     effects: [{ type: 'scheduleTimeout', round: number, delayMs: round.lengthMs }, BROADCAST],
+  };
+}
+
+/**
+ * Plays the Round's track again after a Host Console refresh, which loses its audio: from
+ * `startMs + (now − roundStart)`, where it would be had it never stopped. The timer runs on as it
+ * was. Before the track first played, it starts from `startMs`, and the playing report still
+ * starts the timer.
+ */
+function resumeMusic(state: SessionState, number: number, now: number): Decision {
+  const { phase, round } = state;
+  if (phase !== 'round' || round?.number !== number) return { state, effects: [] };
+  const playedMs = round.endsAt === null ? 0 : now - (round.endsAt - round.lengthMs);
+  return {
+    state,
+    effects: [{ type: 'playTrack', trackId: round.track.id, offsetMs: round.startMs + playedMs }],
   };
 }
 

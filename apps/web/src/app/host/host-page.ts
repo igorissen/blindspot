@@ -1,5 +1,13 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, effect, inject, linkedSignal, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  linkedSignal,
+  signal,
+  untracked,
+} from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
@@ -22,6 +30,7 @@ import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { pointsLabel, pointsWon } from '../session/score-labels';
+import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
@@ -206,6 +215,12 @@ import { WINNER_SOUND } from './winner-sound';
               <section aria-labelledby="round">
                 <h2 id="round">Round {{ round.number }}</h2>
                 <ng-container [ngTemplateOutlet]="moreMenu" />
+                @if (roundToResume() === round.number) {
+                  <!-- A refresh mid-Round left this page silent: the click unlocks audio again. -->
+                  <button type="button" data-resume-music (click)="resumeMusic(round.number)">
+                    Click to resume music
+                  </button>
+                }
                 @if (countdown() !== null) {
                   <p>
                     <span data-countdown>{{ countdown() }}</span> s left
@@ -542,7 +557,8 @@ export default class HostPage {
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
   /** Whether the ⋯ menu is open: it closes whenever the phase changes, and on Esc. */
   protected readonly menuOpen = linkedSignal({
-    source: () => this.snapshot()?.phase,
+    // A computed source, so a snapshot of the same phase leaves the menu as it is.
+    source: computed(() => this.snapshot()?.phase),
     computation: () => false,
   });
   protected readonly countdown = injectCountdown(this.snapshot);
@@ -555,6 +571,12 @@ export default class HostPage {
     source: computed(() => this.snapshot()?.phase === 'setup'),
     computation: (inSetup) => inSetup,
   });
+  /**
+   * The Round whose music this page has to resume: the one already playing when the page opened,
+   * since a refresh leaves the page silent while the Round runs on. It goes once the Host resumes
+   * it or the Round ends; a Round started from this page plays here already.
+   */
+  protected readonly roundToResume = signal<number | null>(null);
   /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
   protected readonly confirmingEnd = signal(false);
   /** Why the server refused *Final results*, shown beside the button. */
@@ -566,7 +588,7 @@ export default class HostPage {
    * still open when the Round ends goes with it, so the next Round asks again.
    */
   protected readonly confirmingVoid = linkedSignal({
-    source: () => `${this.snapshot()?.phase} ${this.snapshot()?.round?.number}`,
+    source: computed(() => `${this.snapshot()?.phase} ${this.snapshot()?.round?.number}`),
     computation: () => false,
   });
   /**
@@ -697,11 +719,30 @@ export default class HostPage {
   private playlistToRestore = loadHostPreferences().playlistId;
 
   constructor() {
+    keepScreenAwake();
+
     // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
     effect(() => {
       const volume = this.volume() / 100;
       this.audio.setVolume(volume);
       this.winnerSound.setVolume(volume);
+    });
+
+    // Offer to resume the music when the first snapshot finds a Round playing: this page just opened
+    // on it, silent. Read on every snapshot, so a Round started here later is never offered. A
+    // plain effect rather than a linkedSignal: one is computed only when read, and the template
+    // reads it only mid-Round, so it would miss the snapshots before. It runs before the playing
+    // report below, which waits for the resume.
+    let firstSnapshot = true;
+    effect(() => {
+      const snapshot = this.snapshot();
+      if (!snapshot) return;
+      const playing = snapshot.phase === 'round' ? (snapshot.round?.number ?? null) : null;
+      untracked(() => {
+        if (firstSnapshot) this.roundToResume.set(playing);
+        else if (this.roundToResume() !== playing) this.roundToResume.set(null);
+        firstSnapshot = false;
+      });
     });
 
     // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
@@ -718,6 +759,8 @@ export default class HostPage {
       }
       if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
       if (round.number <= reportedRound) return;
+      // A page opened mid-Round plays nothing until the Host's resume click: report from then on.
+      if (this.roundToResume() === round.number) return;
       const { number } = round;
       reportedRound = number;
       const wait = ++currentWait;
@@ -826,6 +869,16 @@ export default class HostPage {
     this.startRoundError.set(undefined);
     const ack = await this.session.sendWithAck({ type: 'startRound' });
     if (!ack.ok) this.startRoundError.set(ack.error);
+  }
+
+  /**
+   * Unlocks audio within the Host's click, then asks the server to play the Round's track here
+   * again, from where it would be by now: the Round's timer never stopped.
+   */
+  protected resumeMusic(round: number): void {
+    this.audio.unlock();
+    this.roundToResume.set(null);
+    this.session.send({ type: 'resumeMusic', round });
   }
 
   /** Goes back to Setup from Joining, unlocking the Playlist. */

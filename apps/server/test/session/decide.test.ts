@@ -771,6 +771,47 @@ describe('decide', () => {
       expect(effects).toEqual([]);
     });
 
+    describe('resuming the music after a Host Console refresh', () => {
+      it('plays the track again from where it is now, leaving the timer as it was', () => {
+        const before = starting({
+          roundLengthSeconds: 30,
+          startPosition: 'fixed',
+          fixedOffsetSeconds: 60,
+        });
+        const running = decide(before, { type: 'trackPlaying', round: 1 }, 3_400).state;
+        const { state, effects } = decide(running, { type: 'resumeMusic', round: 1 }, 15_400);
+
+        expect(state).toBe(running);
+        expect(effects).toEqual([
+          { type: 'playTrack', trackId: running.tracks[0].id, offsetMs: 72_000 },
+        ]);
+      });
+
+      it('plays the track from its start position when it had not started playing yet', () => {
+        const before = starting();
+        const { state, effects } = decide(before, { type: 'resumeMusic', round: 1 }, 8_000);
+
+        expect(state).toBe(before);
+        expect(effects).toEqual([{ type: 'playTrack', trackId: before.tracks[0].id, offsetMs: 0 }]);
+      });
+
+      it('ignores a resume for another Round', () => {
+        const before = playing();
+        const { state, effects } = decide(before, { type: 'resumeMusic', round: 2 }, 8_000);
+
+        expect(state).toBe(before);
+        expect(effects).toEqual([]);
+      });
+
+      it('resumes nothing once the Round has ended', () => {
+        const ended = decide(playing(), { type: 'endRound' }, 10_000).state;
+        const { state, effects } = decide(ended, { type: 'resumeMusic', round: 1 }, 11_000);
+
+        expect(state).toBe(ended);
+        expect(effects).toEqual([]);
+      });
+    });
+
     it('ignores endRound outside a Round', () => {
       const before = ready();
       const { state, effects } = decide(before, { type: 'endRound' }, 3_000);
