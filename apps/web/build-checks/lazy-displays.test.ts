@@ -70,7 +70,7 @@ describe('the production build', () => {
 
   it('ships no Spotify code to the Player Controller: only the Host Console plays music (ADR 0002)', () => {
     const isSpotify = (file: string) =>
-      /sdk\.scdn\.co|onSpotifyWebPlaybackSDKReady/.test(read(file));
+      /sdk\.scdn\.co|onSpotifyWebPlaybackSDKReady|\/api\/spotify\//.test(read(file));
     const playPage = allFiles.filter((file) => read(file).includes('bs-play-page'));
     const loadedByPhones = withStaticImports([...initialFiles, ...playPage]);
 

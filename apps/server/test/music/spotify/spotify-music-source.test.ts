@@ -3,6 +3,7 @@ import { MusicSourceError } from '../../../src/music/music-source.js';
 import { SpotifyAuth } from '../../../src/music/spotify/spotify-auth.js';
 import { SpotifyMusicSource } from '../../../src/music/spotify/spotify-music-source.js';
 import {
+  DEVICE,
   FakeSpotifyFetch,
   FRIDAY_NIGHT_CLASSICS,
   SPOTIFY_TOKEN_URL,
@@ -18,8 +19,6 @@ const FRIDAY_PLAYLIST = WEB_API.playlist(FRIDAY);
 const FRIDAY_ITEMS = WEB_API.items(FRIDAY);
 const FRIDAY_ITEMS_PAGE_2 = WEB_API.itemsPage2(FRIDAY);
 const TOP_HITS = TODAYS_TOP_HITS;
-/** The id the Web Playback SDK gave the Host Console's "Blindspot" device. */
-const DEVICE = 'bf1c0dd8e4a5d1f3c2b7a9e6d5c4b3a2f1e0d9c8';
 const PLAY = WEB_API.play(DEVICE);
 const PAUSE = WEB_API.pause(DEVICE);
 

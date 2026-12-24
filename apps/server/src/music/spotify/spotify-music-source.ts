@@ -132,26 +132,30 @@ export class SpotifyMusicSource implements MusicSource {
 
   /** GETs a Web API URL with the Host's access token. */
   private async get<Body>(url: string): Promise<Body> {
-    const response = await this.fetch(url, {
-      headers: { authorization: `Bearer ${await this.auth.accessToken()}` },
-    });
-    const body: unknown = await response.json().catch(() => null);
-    if (response.ok) return body as Body;
-    throw apiError(url, response.status, body);
+    return (await this.request('GET', url)) as Body;
   }
 
   /** PUTs a playback command to a Web API URL with the Host's access token, and a JSON body if given. */
   private async send(url: string, body?: object): Promise<void> {
+    await this.request('PUT', url, body);
+  }
+
+  /**
+   * Calls the Web API with the Host's access token and returns the parsed body, `null` when there is
+   * none (a playback command's `204`). Spotify's error statuses throw.
+   */
+  private async request(method: 'GET' | 'PUT', url: string, body?: object): Promise<unknown> {
     const response = await this.fetch(url, {
-      method: 'PUT',
+      method,
       headers: {
         authorization: `Bearer ${await this.auth.accessToken()}`,
         ...(body && { 'content-type': 'application/json' }),
       },
       ...(body && { body: JSON.stringify(body) }),
     });
-    if (response.ok) return;
-    throw apiError(url, response.status, await response.json().catch(() => null));
+    const parsed: unknown = await response.json().catch(() => null);
+    if (response.ok) return parsed;
+    throw apiError(url, response.status, parsed);
   }
 }
 

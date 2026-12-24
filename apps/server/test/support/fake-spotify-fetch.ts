@@ -93,6 +93,9 @@ export const WEB_API = {
     `https://api.spotify.com/v1/playlists/${id}/items?offset=50&limit=50&market=from_token&additional_types=episode`,
 };
 
+/** The id the Web Playback SDK gave the Host Console's "Blindspot" device, in the playback tests. */
+export const DEVICE = 'bf1c0dd8e4a5d1f3c2b7a9e6d5c4b3a2f1e0d9c8';
+
 /** The ids of the Playlists in the fixtures: one of the Host's own, and one Spotify owns. */
 export const FRIDAY_NIGHT_CLASSICS = '3cEYpjA9oz9GiPac4AsH4n';
 export const TODAYS_TOP_HITS = '37i9dQZF1DXcBWIGoYBM5M';
