@@ -16,6 +16,8 @@ export interface SdkPlayerOptions {
 /** The part of a Web Playback SDK playback state Blindspot reads. */
 export interface SdkPlaybackState {
   paused: boolean;
+  /** True while the track buffers after a play, before it is heard. */
+  loading: boolean;
   track_window: {
     current_track: {
       id: string | null;
@@ -46,10 +48,12 @@ declare global {
   }
 }
 
-/** Loads the Web Playback SDK script once, and resolves with its `Spotify.Player`. */
+/** The Web Playback SDK script loading or loaded, so it is added to the page once. */
 let loading: Promise<SdkPlayerClass> | undefined;
+
+/** Loads the Web Playback SDK script once, and resolves with its `Spotify.Player`; a failed load is tried again next time. */
 export function loadWebPlaybackSdk(): Promise<SdkPlayerClass> {
-  loading ??= new Promise((resolve, reject) => {
+  loading ??= new Promise<SdkPlayerClass>((resolve, reject) => {
     const ready = () =>
       window.Spotify
         ? resolve(window.Spotify.Player)
@@ -60,6 +64,9 @@ export function loadWebPlaybackSdk(): Promise<SdkPlayerClass> {
     script.src = SDK_URL;
     script.onerror = () => reject(new Error(`Could not load ${SDK_URL}`));
     document.head.append(script);
+  }).catch((error: unknown) => {
+    loading = undefined;
+    throw error;
   });
   return loading;
 }
@@ -74,7 +81,7 @@ export class SpotifyHostAudio implements HostAudio {
   private player: SdkPlayer | undefined;
   private connecting = false;
   private volume = 1;
-  /** The ids of the track playing here now, as asked for and as Spotify relinked it: none while paused. */
+  /** The ids of the track heard here now, as asked for and as Spotify relinked it: none while paused or loading. */
   private playing = new Set<string>();
   private readonly waits = new Set<{ trackId: string; resolve: () => void }>();
 
@@ -83,7 +90,10 @@ export class SpotifyHostAudio implements HostAudio {
     private readonly fetch: typeof globalThis.fetch = globalThis.fetch.bind(globalThis),
   ) {}
 
-  /** Creates and connects the player once the Host has signed in to Spotify: it needs their token. */
+  /**
+   * Creates and connects the player once the Host has signed in to Spotify: it needs their token. A
+   * player that fails to start is tried again on the next signed-in snapshot.
+   */
   connect(signIn: SignIn): void {
     if (signIn.status !== 'signedIn' || this.connecting) return;
     this.connecting = true;
@@ -104,17 +114,28 @@ export class SpotifyHostAudio implements HostAudio {
         this.player = player;
         return player.connect();
       })
+      .then((connected) => {
+        if (!connected) throw new Error('The Web Playback SDK could not connect');
+      })
       // Telling the Host why the player can't start comes with #60.
-      .catch((error: unknown) => console.error('The Spotify player failed to start', error));
+      .catch((error: unknown) => {
+        this.player = undefined;
+        this.connecting = false;
+        console.error('The Spotify player failed to start', error);
+      });
   }
 
   unlock(): void {
-    void this.player?.activateElement();
+    this.player
+      ?.activateElement()
+      .catch((error: unknown) => console.error('Could not activate the Spotify player', error));
   }
 
   setVolume(volume: number): void {
     this.volume = volume;
-    void this.player?.setVolume(volume);
+    this.player
+      ?.setVolume(volume)
+      .catch((error: unknown) => console.error('Could not set the Spotify player’s volume', error));
   }
 
   whenPlaying(trackId: string): Promise<void> {
@@ -124,7 +145,7 @@ export class SpotifyHostAudio implements HostAudio {
 
   /** Notes what plays here now, and settles the waits for it. */
   private heard(state: SdkPlaybackState | null): void {
-    if (!state || state.paused) {
+    if (!state || state.paused || state.loading) {
       this.playing = new Set();
       return;
     }

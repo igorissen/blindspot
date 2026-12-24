@@ -11,6 +11,10 @@ class FakeSdkPlayer implements SdkPlayer {
   readonly volumes: number[] = [];
   activations = 0;
   connected = false;
+  /** What `connect` resolves with: `false` is how the SDK says it could not connect. */
+  static connects = true;
+  /** Makes `setVolume` and `activateElement` reject, as the SDK does before it has connected. */
+  static rejects = false;
   private readonly listeners = new Map<string, ((payload: never) => void)[]>();
 
   constructor(readonly options: SdkPlayerOptions) {
@@ -18,8 +22,8 @@ class FakeSdkPlayer implements SdkPlayer {
   }
 
   connect(): Promise<boolean> {
-    this.connected = true;
-    return Promise.resolve(true);
+    this.connected = FakeSdkPlayer.connects;
+    return Promise.resolve(FakeSdkPlayer.connects);
   }
 
   addListener(event: string, listener: (payload: never) => void): boolean {
@@ -29,12 +33,12 @@ class FakeSdkPlayer implements SdkPlayer {
 
   setVolume(volume: number): Promise<void> {
     this.volumes.push(volume);
-    return Promise.resolve();
+    return FakeSdkPlayer.rejects ? Promise.reject(new Error('Not connected')) : Promise.resolve();
   }
 
   activateElement(): Promise<void> {
     this.activations++;
-    return Promise.resolve();
+    return FakeSdkPlayer.rejects ? Promise.reject(new Error('Not connected')) : Promise.resolve();
   }
 
   /** Fires an SDK event, as Spotify does. */
@@ -50,10 +54,19 @@ class FakeSdkPlayer implements SdkPlayer {
   }
 }
 
-/** A playback state from the SDK, playing `trackId` or paused on it, optionally relinked from another id. */
-function state(trackId: string, paused: boolean, linkedFrom?: string): SdkPlaybackState {
+/**
+ * A playback state from the SDK, playing `trackId` or paused on it, optionally relinked from another
+ * id, and loaded unless it says otherwise.
+ */
+function state(
+  trackId: string,
+  paused: boolean,
+  linkedFrom?: string,
+  loading = false,
+): SdkPlaybackState {
   return {
     paused,
+    loading,
     track_window: {
       current_track: { id: trackId, linked_from: { id: linkedFrom ?? null } },
     },
@@ -75,6 +88,10 @@ describe('the Host Console’s Spotify audio', () => {
 
   beforeEach(() => {
     FakeSdkPlayer.created = [];
+    FakeSdkPlayer.connects = true;
+    FakeSdkPlayer.rejects = false;
+    // A player that fails to start logs why: telling the Host comes with #60.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     requests = [];
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const url = String(input);
@@ -171,6 +188,18 @@ describe('the Host Console’s Spotify audio', () => {
       expect(played).toEqual(['track-a']);
     });
 
+    it('waits while the track is still loading, which the SDK reports before it is heard', async () => {
+      wait(1, 'track-a');
+
+      player().emit('player_state_changed', state('track-a', false, undefined, true));
+      await settle();
+      expect(played).toEqual([]);
+
+      player().emit('player_state_changed', state('track-a', false));
+      await settle();
+      expect(played).toEqual(['1:track-a']);
+    });
+
     it('ignores another track still playing, such as the last Round’s before its pause lands', async () => {
       wait('track-b');
 
@@ -206,6 +235,45 @@ describe('the Host Console’s Spotify audio', () => {
 
       expect(played).toEqual([]);
     });
+  });
+
+  it('tries again on the next signed-in snapshot when the player could not connect', async () => {
+    FakeSdkPlayer.connects = false;
+    await connect();
+
+    FakeSdkPlayer.connects = true;
+    await connect();
+
+    expect(FakeSdkPlayer.created).toHaveLength(2);
+    expect(FakeSdkPlayer.created[1]?.connected).toBe(true);
+  });
+
+  it('tries again on the next signed-in snapshot when the SDK could not load', async () => {
+    let loads = 0;
+    audio = new SpotifyHostAudio(() =>
+      ++loads === 1 ? Promise.reject(new Error('Offline')) : Promise.resolve(FakeSdkPlayer),
+    );
+
+    await connect();
+    await connect();
+
+    expect(loads).toBe(2);
+    expect(FakeSdkPlayer.created).toHaveLength(1);
+  });
+
+  it('keeps going when the player refuses a volume or an activation before it has connected', async () => {
+    const unhandled: unknown[] = [];
+    const record = (event: PromiseRejectionEvent) => unhandled.push(event.reason);
+    window.addEventListener('unhandledrejection', record);
+    await connect();
+    FakeSdkPlayer.rejects = true;
+
+    audio.setVolume(0.5);
+    audio.unlock();
+    await settle();
+    window.removeEventListener('unhandledrejection', record);
+
+    expect(unhandled).toEqual([]);
   });
 
   it('plays at the volume the Host set before the player was created', async () => {
