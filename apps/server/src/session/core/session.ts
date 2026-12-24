@@ -223,7 +223,7 @@ export type AdapterCommand =
   | { type: 'playbackTimedOut'; round: number; trackId: string }
   /** The music source stopped working: not one track, but every track from now on. */
   | { type: 'musicStopped' }
-  /** The music source works again, after a `reconnectMusic` effect. */
+  /** The music source works again, after a `reconnectMusicSource` effect. */
   | { type: 'musicReconnected' };
 
 /**
@@ -289,7 +289,7 @@ export type Effect =
    * Try the music source again after it stopped, then report back with `musicReconnected` once it
    * works, or `musicStopped` if it still fails.
    */
-  | { type: 'reconnectMusic' }
+  | { type: 'reconnectMusicSource' }
   /**
    * Report back with `playbackTimedOut` for `trackId` in `round` once `delayMs` has passed: the
    * Host Console should have reported it playing by then.
@@ -426,7 +426,7 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'musicStopped':
       return { state: { ...state, musicStopped: true }, effects: [BROADCAST] };
     case 'reconnectMusic':
-      return { state, effects: state.musicStopped ? [{ type: 'reconnectMusic' }] : [] };
+      return { state, effects: state.musicStopped ? [{ type: 'reconnectMusicSource' }] : [] };
     case 'musicReconnected':
       return musicReconnected(state, now);
     case 'roundTimedOut':

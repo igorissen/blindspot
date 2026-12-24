@@ -774,12 +774,12 @@ export default class HostPage {
 
     // A page that opens on stopped music asks the server to reconnect it once: the Host is back from
     // Sign in again, or reloaded the page. Music that stops while the page is open waits for them.
-    let openedOnStoppedMusic: boolean | undefined;
+    let sawFirstSnapshot = false;
     effect(() => {
       const snapshot = this.snapshot();
-      if (!snapshot || openedOnStoppedMusic !== undefined) return;
-      openedOnStoppedMusic = snapshot.musicStopped;
-      if (openedOnStoppedMusic) untracked(() => this.reconnectMusic());
+      if (!snapshot || sawFirstSnapshot) return;
+      sawFirstSnapshot = true;
+      if (snapshot.musicStopped) untracked(() => this.reconnectMusic());
     });
 
     // Report each track the server tries for a Round playing once, when the audio starts it: the

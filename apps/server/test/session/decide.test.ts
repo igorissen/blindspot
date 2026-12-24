@@ -2681,7 +2681,7 @@ describe('decide', () => {
         const { state, effects } = decide(stopped, { type: 'reconnectMusic' }, 11_000);
 
         expect(state).toBe(stopped);
-        expect(effects).toEqual([{ type: 'reconnectMusic' }]);
+        expect(effects).toEqual([{ type: 'reconnectMusicSource' }]);
       });
 
       it('asks nothing while the music works', () => {

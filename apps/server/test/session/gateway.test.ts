@@ -1479,7 +1479,7 @@ describe('the Session gateway', () => {
       });
     });
 
-    it('plays the Round’s track again once Reconnect works', async () => {
+    it('lets Rounds start again once Reconnect works, replaying nothing after a voided Round', async () => {
       const { host, trackId } = await playing();
       server.music.failNext('pause', new MusicStoppedError('Spotify is unreachable.'));
       await send(host, { type: 'voidRound' });
@@ -1494,7 +1494,7 @@ describe('the Session gateway', () => {
       expect(await send(host, { type: 'startRound' })).toEqual({ ok: true });
     });
 
-    it('resumes the track of a Round on once Reconnect works, where it would be by now', async () => {
+    it('plays the track of a Round still starting from its start once Reconnect works', async () => {
       const { host, trackId } = await joined().then(async (displays) => {
         server.music.failNext('play', new MusicStoppedError('Spotify is unreachable.'));
         await send(displays.host, { type: 'startRound' });

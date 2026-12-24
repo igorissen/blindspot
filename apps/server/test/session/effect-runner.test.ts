@@ -12,7 +12,7 @@ function handlers(overrides: Partial<EffectHandlers>): EffectHandlers {
     loadPlaylist: vi.fn(),
     playTrack: vi.fn(),
     pauseAudio: vi.fn(),
-    reconnectMusic: vi.fn(),
+    reconnectMusicSource: vi.fn(),
     scheduleTimeout: vi.fn(),
     schedulePlaybackTimeout: vi.fn(),
     scheduleDisconnectGrace: vi.fn(),
