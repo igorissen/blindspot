@@ -15,11 +15,9 @@ class FakeSentinel {
  * play the page going out of view and back, releasing every lock on the way out as browsers do.
  */
 export class FakeWakeLock implements ScreenWakeLock {
-  requests = 0;
   private readonly sentinels: FakeSentinel[] = [];
 
   request(): Promise<FakeSentinel> {
-    this.requests++;
     const sentinel = new FakeSentinel();
     this.sentinels.push(sentinel);
     return Promise.resolve(sentinel);
@@ -39,6 +37,9 @@ export class FakeWakeLock implements ScreenWakeLock {
     setVisibility('visible');
   }
 }
+
+/** Lets the wake lock requests a display made settle. */
+export const settleWakeLock = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
 
 function setVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });

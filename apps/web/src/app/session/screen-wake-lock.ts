@@ -6,8 +6,11 @@ import { DestroyRef, DOCUMENT, InjectionToken, inject } from '@angular/core';
  * served over plain HTTP, never does (ADR 0004).
  */
 export interface ScreenWakeLock {
-  request(type: 'screen'): Promise<Pick<WakeLockSentinel, 'released' | 'release'>>;
+  request(type: 'screen'): Promise<HeldWakeLock>;
 }
+
+/** A wake lock the browser granted, until the page or the browser releases it. */
+type HeldWakeLock = Pick<WakeLockSentinel, 'released' | 'release'>;
 
 /** The browser's Screen Wake Lock, or `null` where it has none. */
 export const SCREEN_WAKE_LOCK = new InjectionToken<ScreenWakeLock | null>('ScreenWakeLock', {
@@ -26,7 +29,7 @@ export function keepScreenAwake(): void {
   const wakeLock = inject(SCREEN_WAKE_LOCK);
   if (!wakeLock) return;
   const document = inject(DOCUMENT);
-  let lock: Pick<WakeLockSentinel, 'released' | 'release'> | undefined;
+  let lock: HeldWakeLock | undefined;
   let requesting = false;
   let destroyed = false;
 

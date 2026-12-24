@@ -2,7 +2,7 @@ import { DISPLAY_CLOSED_EVENT, type HostSnapshot, SNAPSHOT_EVENT } from '@blinds
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
-import { FakeWakeLock } from '../session/fake-wake-lock';
+import { FakeWakeLock, settleWakeLock as settle } from '../session/fake-wake-lock';
 import { SCREEN_WAKE_LOCK } from '../session/screen-wake-lock';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
@@ -182,8 +182,6 @@ describe('the Host Console', () => {
   });
 
   describe('the Screen Wake Lock', () => {
-    const settle = () => new Promise((resolve) => setTimeout(resolve));
-
     it('keeps the laptop awake while the Host Console is open', async () => {
       await settle();
 

@@ -7,7 +7,7 @@ import {
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
-import { FakeWakeLock } from '../session/fake-wake-lock';
+import { FakeWakeLock, settleWakeLock as settle } from '../session/fake-wake-lock';
 import { SCREEN_WAKE_LOCK } from '../session/screen-wake-lock';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
@@ -73,8 +73,6 @@ describe('the Board', () => {
   const alert = () => page().querySelector('[role="alert"]')?.textContent?.trim();
 
   describe('the Screen Wake Lock', () => {
-    const settle = () => new Promise((resolve) => setTimeout(resolve));
-
     it('keeps the TV awake while the Board is open, and again once it is back in view', async () => {
       await settle();
       expect(wakeLock.held).toBe(1);
@@ -84,6 +82,15 @@ describe('the Board', () => {
       await settle();
 
       expect(wakeLock.held).toBe(1);
+    });
+
+    it('lets the lock go once the Board closes', async () => {
+      await settle();
+
+      fixture.destroy();
+      await settle();
+
+      expect(wakeLock.held).toBe(0);
     });
   });
 
