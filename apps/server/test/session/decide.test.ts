@@ -676,7 +676,8 @@ describe('decide', () => {
 
       expect(state.phase).toBe('round');
       expect(effects).toEqual([
-        { type: 'playTrack', trackId: before.tracks[0].id, offsetMs: 0 },
+        { type: 'playTrack', round: 1, trackId: before.tracks[0].id, offsetMs: 0 },
+        { type: 'schedulePlaybackTimeout', round: 1, trackId: before.tracks[0].id, delayMs: 5_000 },
         { type: 'broadcast' },
       ]);
     });
@@ -691,6 +692,7 @@ describe('decide', () => {
 
       expect(effects).toContainEqual({
         type: 'playTrack',
+        round: 1,
         trackId: before.tracks[0].id,
         offsetMs: 110_000,
       });
@@ -808,7 +810,7 @@ describe('decide', () => {
 
         expect(state).toBe(running);
         expect(effects).toEqual([
-          { type: 'playTrack', trackId: running.tracks[0].id, offsetMs: 72_000 },
+          { type: 'playTrack', round: 1, trackId: running.tracks[0].id, offsetMs: 72_000 },
         ]);
       });
 
@@ -817,7 +819,9 @@ describe('decide', () => {
         const { state, effects } = decide(before, { type: 'resumeMusic', round: 1 }, 8_000);
 
         expect(state).toBe(before);
-        expect(effects).toEqual([{ type: 'playTrack', trackId: before.tracks[0].id, offsetMs: 0 }]);
+        expect(effects).toEqual([
+          { type: 'playTrack', round: 1, trackId: before.tracks[0].id, offsetMs: 0 },
+        ]);
       });
 
       it('ignores a resume for another Round', () => {
@@ -1294,6 +1298,7 @@ describe('decide', () => {
           number: 1,
           roundEndsAt: 33_400,
           track: {
+            id,
             title: `Track ${id}`,
             artists: ['Band', 'Guest'],
             coverUrl: `https://covers.example/${id}.jpg`,
@@ -1968,7 +1973,8 @@ describe('decide', () => {
 
       expect(state.phase).toBe('round');
       expect(effects).toEqual([
-        { type: 'playTrack', trackId: before.tracks[1].id, offsetMs: 0 },
+        { type: 'playTrack', round: 2, trackId: before.tracks[1].id, offsetMs: 0 },
+        { type: 'schedulePlaybackTimeout', round: 2, trackId: before.tracks[1].id, delayMs: 5_000 },
         { type: 'broadcast' },
       ]);
       const playing = decide(state, { type: 'trackPlaying', round: 2 }, 30_400).state;
@@ -2048,7 +2054,12 @@ describe('decide', () => {
         expect(snapshotFor(skipped.state, 'host', CONTEXT).tracksLeft).toBe(8);
 
         const { state, effects } = decide(skipped.state, { type: 'startRound' }, 30_000);
-        expect(effects).toContainEqual({ type: 'playTrack', trackId: third.id, offsetMs: 0 });
+        expect(effects).toContainEqual({
+          type: 'playTrack',
+          round: 2,
+          trackId: third.id,
+          offsetMs: 0,
+        });
         expect(snapshotFor(state, 'host', CONTEXT).round).toMatchObject({
           number: 2,
           track: { title: third.title },
@@ -2068,7 +2079,12 @@ describe('decide', () => {
         ).state;
 
         const { state, effects } = decide(joined, { type: 'startRound' }, 3_000);
-        expect(effects).toContainEqual({ type: 'playTrack', trackId: second.id, offsetMs: 0 });
+        expect(effects).toContainEqual({
+          type: 'playTrack',
+          round: 1,
+          trackId: second.id,
+          offsetMs: 0,
+        });
         expect(state.round?.number).toBe(1);
       });
 
@@ -2234,6 +2250,192 @@ describe('decide', () => {
         { nickname: 'Carol', color: PLAYER_COLORS[2], points: 3, rank: 2, isNew: false },
         { nickname: 'Bob', color: PLAYER_COLORS[1], points: 0, rank: 3, isNew: false },
       ]);
+    });
+  });
+
+  describe('a track that fails to play', () => {
+    /** Runs timed commands from `state`, keeping only the last state. */
+    function after(state: SessionState, ...steps: [number, SessionCommand][]): SessionState {
+      return steps.reduce((current, [now, command]) => decide(current, command, now).state, state);
+    }
+
+    /** Alice (tok-1) in a Session of `playlist`, its first Round started at 3 s, its track not playing yet. */
+    function firstRoundStarting(playlist: LoadedPlaylist = TEN): SessionState {
+      return after(
+        loaded(playlist),
+        [1_000, { type: 'startSession' }],
+        [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
+        [3_000, { type: 'startRound' }],
+      );
+    }
+
+    const failed = (state: SessionState): SessionCommand => ({
+      type: 'trackFailed',
+      round: state.round!.number,
+      trackId: state.round!.track.id,
+    });
+
+    it('skips a track the music source fails to play, and tries the next one in the same Round', () => {
+      const before = firstRoundStarting();
+      const [first, second] = before.tracks;
+
+      const { state, effects } = decide(before, failed(before), 3_200);
+
+      expect(state.phase).toBe('round');
+      expect(state.round).toMatchObject({ number: 1, track: second, endsAt: null });
+      expect(effects).toEqual([
+        { type: 'playTrack', round: 1, trackId: second.id, offsetMs: 0 },
+        { type: 'schedulePlaybackTimeout', round: 1, trackId: second.id, delayMs: 5_000 },
+        { type: 'broadcast' },
+      ]);
+      expect(snapshotFor(state, 'host', CONTEXT).failedTracks).toEqual([
+        { title: first.title, artists: first.artists, coverUrl: first.coverUrl },
+      ]);
+      expect(snapshotFor(state, 'host', CONTEXT).tracksLeft).toBe(8);
+    });
+
+    const timedOut = (state: SessionState): SessionCommand => ({
+      type: 'playbackTimedOut',
+      round: state.round!.number,
+      trackId: state.round!.track.id,
+    });
+
+    it('skips a track the Host Console has not reported playing 5 s after it was asked for', () => {
+      const before = firstRoundStarting();
+      const [first, second] = before.tracks;
+
+      const { state, effects } = decide(before, timedOut(before), 8_000);
+
+      expect(state.round).toMatchObject({ number: 1, track: second, endsAt: null });
+      expect(effects).toContainEqual({
+        type: 'playTrack',
+        round: 1,
+        trackId: second.id,
+        offsetMs: 0,
+      });
+      expect(snapshotFor(state, 'host', CONTEXT).failedTracks).toEqual([
+        { title: first.title, artists: first.artists, coverUrl: first.coverUrl },
+      ]);
+    });
+
+    it('opens no Round for a failed track: the Board and phones still wait for Round 1', () => {
+      const before = firstRoundStarting();
+
+      const state = after(before, [3_200, failed(before)]);
+
+      expect(snapshotFor(state, 'board', CONTEXT)).toEqual(snapshotFor(before, 'board', CONTEXT));
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1')).toEqual(
+        snapshotFor(before, 'play', CONTEXT, 'tok-1'),
+      );
+    });
+
+    it('ignores a timeout once the track plays, and a report for a track already skipped', () => {
+      const before = firstRoundStarting();
+      const playing = after(before, [3_400, { type: 'trackPlaying', round: 1 }]);
+      expect(decide(playing, timedOut(before), 8_000)).toEqual({ state: playing, effects: [] });
+
+      const skipped = after(before, [3_200, failed(before)]);
+      expect(decide(skipped, timedOut(before), 8_000)).toEqual({ state: skipped, effects: [] });
+    });
+
+    it('starts the timer once the next track plays, and forgets the failures', () => {
+      const before = firstRoundStarting();
+      const skipped = after(before, [3_200, failed(before)]);
+
+      const state = after(skipped, [3_600, { type: 'trackPlaying', round: 1 }]);
+
+      expect(snapshotFor(state, 'board', CONTEXT).round).toEqual({
+        number: 1,
+        roundEndsAt: 33_600,
+      });
+      expect(snapshotFor(state, 'host', CONTEXT).failedTracks).toEqual([]);
+    });
+
+    /** Fails the Round's track `times` times in a row, 5 s apart, from `start`. */
+    function failInARow(state: SessionState, times: number, start = 8_000): SessionState {
+      return Array.from({ length: times }).reduce<SessionState>(
+        (current, _, index) => decide(current, timedOut(current), start + index * 5_000).state,
+        state,
+      );
+    }
+
+    it('stops play in Joining after 3 failures in a row, with the 3 tracks dropped', () => {
+      const before = firstRoundStarting();
+      const twice = failInARow(before, 2);
+
+      const { state, effects } = decide(twice, failed(twice), 18_000);
+
+      expect(state.phase).toBe('joining');
+      expect(state.round).toBeNull();
+      expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
+      const host = snapshotFor(state, 'host', CONTEXT);
+      expect(host.failedTracks.map(({ title }) => title)).toEqual(
+        before.tracks.slice(0, 3).map(({ title }) => title),
+      );
+      expect(host.tracksLeft).toBe(7);
+      expect(host.upNext?.id).toBe(before.tracks[3].id);
+    });
+
+    it('stops play on the last Reveal after 3 failures in a row, which the Board shows again', () => {
+      const revealed = after(
+        firstRoundStarting(),
+        [3_400, { type: 'trackPlaying', round: 1 }],
+        [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Track t1' }],
+        [10_000, { type: 'endRound' }],
+      );
+      const starting = after(revealed, [20_000, { type: 'startRound' }]);
+
+      const state = failInARow(starting, 3, 25_000);
+
+      expect(state.phase).toBe('reveal');
+      expect(state.round).toEqual(revealed.round);
+      expect(snapshotFor(state, 'board', CONTEXT)).toEqual(snapshotFor(revealed, 'board', CONTEXT));
+      expect(snapshotFor(state, 'host', CONTEXT).failedTracks).toHaveLength(3);
+    });
+
+    it('takes the voided Round’s number again after stopping where a Round was voided', () => {
+      const voided = after(
+        firstRoundStarting(),
+        [3_400, { type: 'trackPlaying', round: 1 }],
+        [5_000, { type: 'voidRound' }],
+        [6_000, { type: 'startRound' }],
+      );
+
+      const stopped = failInARow(voided, 3, 11_000);
+      expect(stopped.phase).toBe('voided');
+
+      const restarted = after(stopped, [30_000, { type: 'startRound' }]);
+      expect(restarted.round?.number).toBe(1);
+    });
+
+    it('counts the failures afresh when the Host starts a Round again', () => {
+      const stopped = failInARow(firstRoundStarting(), 3);
+
+      const { state } = decide(stopped, { type: 'startRound' }, 30_000);
+
+      expect(state.phase).toBe('round');
+      expect(snapshotFor(state, 'host', CONTEXT).failedTracks).toEqual([]);
+      expect(failInARow(state, 2, 35_000).phase).toBe('round');
+    });
+
+    it('stops play when the track that fails was the last one, so the Host can show the Results', () => {
+      const two: LoadedPlaylist = {
+        id: 'two',
+        name: 'Two',
+        items: [playable('t1'), playable('t2')],
+      };
+      const revealed = after(
+        firstRoundStarting(two),
+        [3_400, { type: 'trackPlaying', round: 1 }],
+        [10_000, { type: 'endRound' }],
+        [20_000, { type: 'startRound' }],
+      );
+
+      const state = failInARow(revealed, 1, 25_000);
+
+      expect(state.phase).toBe('reveal');
+      expect(snapshotFor(state, 'host', CONTEXT).tracksLeft).toBe(0);
+      expect(decide(state, { type: 'showResults' }, 30_000).state.phase).toBe('results');
     });
   });
 
