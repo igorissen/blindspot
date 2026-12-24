@@ -624,7 +624,7 @@ describe('the Player Controller', () => {
     });
 
     it('says so, forgets the token and offers the join screen', () => {
-      expect(alert()).toBe('You rejoined on another phone.');
+      expect(alert()).toBe('Rejoined on another phone.');
       expect(localStorage.getItem(PLAYER_TOKEN_KEY)).toBeNull();
       expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
     });

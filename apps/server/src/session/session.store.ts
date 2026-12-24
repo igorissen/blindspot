@@ -60,7 +60,7 @@ export class SessionStore {
   }
 
   /** The Nickname, as it appears, of the Player whose Nickname matches `nickname`, if any. */
-  nicknameHolder(nickname: string): string | undefined {
+  heldNickname(nickname: string): string | undefined {
     return nicknameHolder(this.state, nickname)?.nickname;
   }
 }

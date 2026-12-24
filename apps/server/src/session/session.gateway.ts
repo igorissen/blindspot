@@ -37,7 +37,7 @@ import * as v from 'valibot';
 import { stackOf } from '../errors.js';
 import { MUSIC_SOURCE, type MusicSource, MusicSourceError } from '../music/music-source.js';
 import { CLOCK, type Clock } from './clock.js';
-import type { Refusal, SessionCommand } from './core/session.js';
+import type { JoinCommand, Refusal, SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
 import { isLoopback } from './loopback.js';
 import { SessionStore } from './session.store.js';
@@ -269,7 +269,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     const token = randomUUID();
     const { effects, refusal } = this.store.dispatch({ type, nickname, token });
     if (refusal === 'rejoinable') {
-      const rejoinAs = this.store.nicknameHolder(nickname);
+      const rejoinAs = this.store.heldNickname(nickname);
       return { ok: false, error: refusalMessage(refusal), ...(rejoinAs && { rejoinAs }) };
     }
     if (refusal) return { ok: false, error: refusalMessage(refusal) };
@@ -374,9 +374,6 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 interface ConnectedDisplay {
   display: Display;
 }
-
-/** A Player Controller's join, or rejoin as an offline Player, for which the gateway issues a token. */
-type JoinCommand = Extract<Command, { type: 'joinSession' | 'rejoinSession' }>;
 
 /** A Player Controller command on one Guess field, which the gateway names the Player of by token. */
 type FieldCommand = GuessCommand | DraftCommand;

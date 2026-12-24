@@ -185,14 +185,16 @@ export type AdapterCommand =
  */
 export type SessionCommand =
   | Exclude<Command, { type: PlayerCommand['type'] }>
-  | WithToken<Extract<Command, { type: 'joinSession' | 'rejoinSession' }>>
+  | WithToken<JoinCommand>
   | WithToken<GuessCommand>
   | WithToken<DraftCommand>
   | AdapterCommand;
 
+/** A Player Controller's join, or rejoin as an offline Player, for which the gateway issues a token. */
+export type JoinCommand = Extract<Command, { type: 'joinSession' | 'rejoinSession' }>;
+
 /** The commands a Player Controller sends: the gateway adds the token its socket holds. */
-type PlayerCommand =
-  Extract<Command, { type: 'joinSession' | 'rejoinSession' }> | GuessCommand | DraftCommand;
+type PlayerCommand = JoinCommand | GuessCommand | DraftCommand;
 
 type WithToken<C> = C & { token: PlayerToken };
 

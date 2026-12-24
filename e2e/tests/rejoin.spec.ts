@@ -50,7 +50,7 @@ test('A Player whose phone lost their token rejoins under their Nickname while o
   // The old phone's token was revoked: coming back with it says she rejoined elsewhere.
   const back = await oldPhone.newPage();
   await back.goto('/play');
-  await expect(back.getByRole('alert')).toHaveText('You rejoined on another phone.');
+  await expect(back.getByRole('alert')).toHaveText('Rejoined on another phone.');
   await expect(back.getByLabel('Nickname')).toBeVisible();
 
   // The Session ends as usual, leaving the shared server in Setup for the next scenario.

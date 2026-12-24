@@ -46,7 +46,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
         <p role="alert">This game has ended. Join the new one.</p>
       }
       @if (rejoinedElsewhere()) {
-        <p role="alert">You rejoined on another phone.</p>
+        <p role="alert">Rejoined on another phone.</p>
       }
       @if (removed()) {
         <p role="alert">Removed by the Host</p>
