@@ -14,17 +14,49 @@ import type { Round } from './session.js';
  * How a Guess for `field` is judged against `track` at the Reveal (#42), as plain strings (ADR
  * 0001): right when it matches the title, or any one credited artist, after Guess normalization.
  * A title and a Guess of it are each compared both in full and stripped of brackets and suffixes.
- * No Guess counts as passed.
+ * An answer form that normalization empties, such as the artist "!!!", is matched instead through
+ * its fallback form, exactly, with no typos (#81). No Guess counts as passed.
  */
 export function judge(field: GuessField, guess: Guess | null, track: Track): Judgement {
   if (!guess || guess.status === 'passed') return 'passed';
-  const [answers, texts] =
+  const [answers, guesses] =
     field === 'title'
       ? [titleForms(track.title), titleForms(guess.text)]
-      : [track.artists.map(normalize), [normalize(guess.text)]];
-  const matches = (text: string, answer: string) =>
-    text !== '' && answer !== '' && editDistance(text, answer) <= allowedEdits(answer);
-  return answers.some((answer) => texts.some((text) => matches(text, answer))) ? 'right' : 'wrong';
+      : [track.artists.map(matchForm), [matchForm(guess.text)]];
+  return answers.some((answer) => guesses.some((form) => matches(form, answer)))
+    ? 'right'
+    : 'wrong';
+}
+
+/** One form of an answer, or of a Guess of it: normalized, and as its fallback form. */
+interface MatchForm {
+  normalized: string;
+  fallback: string;
+}
+
+function matchForm(text: string): MatchForm {
+  return { normalized: normalize(text), fallback: fallback(text) };
+}
+
+/**
+ * The form an answer is matched through when normalization empties it: lowercased, without the
+ * brackets `(`, `)`, `[` and `]`, and with whitespace collapsed and trimmed, so "(!!!)" is "!!!".
+ */
+function fallback(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[()[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Whether a form of a Guess matches one of `answer`: within its allowed typos, or exactly through its fallback form. */
+function matches(guess: MatchForm, answer: MatchForm): boolean {
+  if (answer.normalized === '') return guess.fallback !== '' && guess.fallback === answer.fallback;
+  return (
+    guess.normalized !== '' &&
+    editDistance(guess.normalized, answer.normalized) <= allowedEdits(answer.normalized)
+  );
 }
 
 /** The typos a Guess may make against `answer`, by its length: 0 up to 3 characters, 1 up to 8, 2 above. */
@@ -61,15 +93,15 @@ function editDistance(from: string, to: string): number {
 }
 
 /**
- * The normalized forms of a title, or of a Guess of it: in full, and without its brackets, ` - …`
- * suffix and "feat." credit, such as "(Remastered 2015)" or " - Live".
+ * The forms of a title, or of a Guess of it: in full, and without its brackets, ` - …` suffix and
+ * "feat." credit, such as "(Remastered 2015)" or " - Live".
  */
-function titleForms(title: string): string[] {
+function titleForms(title: string): MatchForm[] {
   const stripped = title
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
     .replace(/\s-\s.*$/, '')
     .replace(/\s(?:feat|ft|featuring)\.?\s.*$/i, '');
-  return [normalize(title), normalize(stripped)];
+  return [matchForm(title), matchForm(stripped)];
 }
 
 /**
