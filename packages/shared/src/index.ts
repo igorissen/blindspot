@@ -116,15 +116,19 @@ const FOLDED_LETTER = new RegExp(`[${Object.keys(FOLDED_LETTERS).join('')}]`, 'g
  * The Guess normalization (#8): lowercase, no accents, ø, æ, ß, œ, ł and đ folded to o, ae, ss,
  * oe, l and d, `&`→`and`, no punctuation, collapsed whitespace, no leading "The". Nicknames are
  * compared after it, so "Alice", "ALICE" and " Álice! " all collide, and so do "Bjørn" and "Bjorn".
+ * Only Latin-style accents (U+0300–036F) are dropped: marks that change a letter in other scripts,
+ * such as the dakuten in "ガ" or Devanagari vowel signs, are kept, and the result is recomposed
+ * (NFC), so Hangul comes back as whole syllables and decomposed spellings match precomposed ones.
  */
 export function normalize(text: string): string {
   return text
     .toLowerCase()
     .replace(FOLDED_LETTER, (letter) => FOLDED_LETTERS[letter])
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
+    .normalize('NFC')
     .replace(/&/g, 'and')
-    .replace(/[^\p{L}\p{N}\s]/gu, '')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
     .replace(/^the /, '');
