@@ -53,6 +53,13 @@ describe('the Player Controller', () => {
     fixture.detectChanges();
   }
 
+  /** Flushes the microtask queue: an ack resolves as a promise, then the signal updates. */
+  async function settle() {
+    await Promise.resolve();
+    await Promise.resolve();
+    fixture.detectChanges();
+  }
+
   const page = (): HTMLElement => fixture.nativeElement;
   const text = () => page().textContent ?? '';
   const alert = () => page().querySelector('[role="alert"]')?.textContent?.trim();
@@ -114,10 +121,7 @@ describe('the Player Controller', () => {
     socket.nextAck({ ok: false, error: 'That Nickname is taken.' });
 
     join('Alice');
-    // Flush the microtask queue: the ack resolves as a promise, then the signal updates.
-    await Promise.resolve();
-    await Promise.resolve();
-    fixture.detectChanges();
+    await settle();
 
     expect(alert()).toBe('That Nickname is taken.');
   });
@@ -219,12 +223,6 @@ describe('the Player Controller', () => {
         fixture.detectChanges();
       }
 
-      const flush = async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-        fixture.detectChanges();
-      };
-
       it('stacks a Title field above an Artist field, each with its own Send and Pass', () => {
         receive(GUESSING);
 
@@ -324,7 +322,7 @@ describe('the Player Controller', () => {
         socket.nextAck({ ok: false, error: 'You already sent or passed this field.' });
 
         fieldButton('title', 'Pass')?.click();
-        await flush();
+        await settle();
 
         expect(alert()).toBe('You already sent or passed this field.');
       });
@@ -342,7 +340,7 @@ describe('the Player Controller', () => {
         receive(GUESSING);
         socket.nextAck({ ok: false, error: 'Guessing is closed.' });
         fieldButton('title', 'Pass')?.click();
-        await flush();
+        await settle();
 
         receive({ ...GUESSING, round: { number: 2, roundEndsAt: 61_000 } });
 
@@ -543,22 +541,33 @@ describe('the Player Controller', () => {
       expect(finalRank()).toBe('You won! Final rank 1 · 9 points');
     });
 
-    it('tells a Controller with no Player that the Session has ended, with nothing to join', () => {
+    it('tells a Controller with no Player that the Session has ended, and offers to find their rank', () => {
       receive({ ...RESULTS, you: null, yourStanding: null });
 
       expect(text()).toContain('This Session has ended.');
-      expect(page().querySelector('input[name="nickname"]')).toBeNull();
+      expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
+      expect(page().querySelector('button[type="submit"]')?.textContent?.trim()).toBe(
+        'Find my rank',
+      );
+    });
+
+    it('offers to rejoin as the offline Player whose Nickname is typed, to show their final rank', async () => {
+      receive({ ...RESULTS, you: null, yourStanding: null });
+      socket.nextAck({
+        ok: false,
+        error: 'That Nickname belongs to a Player who is offline.',
+        rejoinAs: 'Alice',
+      });
+
+      join('alice');
+      await settle();
+
+      expect(socket.sent).toContainEqual({ type: 'joinSession', nickname: 'alice' });
+      expect(alert()).toBe('Rejoin as Alice?');
     });
   });
 
   describe('when an offline Player holds the Nickname', () => {
-    /** Flushes the microtask queue: an ack resolves as a promise, then the signal updates. */
-    async function settle() {
-      await Promise.resolve();
-      await Promise.resolve();
-      fixture.detectChanges();
-    }
-
     const button = (label: string) =>
       [...page().querySelectorAll('button')].find(
         (candidate) => candidate.textContent?.trim() === label,

@@ -613,6 +613,13 @@ describe('the Session gateway', () => {
       expect(phone.snapshots[0].you).toBeNull();
     });
 
+    it('treats a token named like an object property as any unknown token', async () => {
+      await startJoining();
+      const phone = await server.connect('play', 'constructor');
+
+      expect(phone.events).toEqual([PLAYER_TOKEN_REJECTED_EVENT]);
+    });
+
     it('refuses a joinSession command from the Host Console', async () => {
       const host = await server.connect('host');
 
@@ -704,13 +711,14 @@ describe('the Session gateway', () => {
     });
 
     describe('rejoining under an offline Player’s Nickname', () => {
-      /** Alice joined and went offline: resolves with her old token. */
+      /** Alice joined and went offline 10 s ago: resolves with her old token. */
       async function aliceOffline(host: TestDisplay<'host'>): Promise<string> {
         const phone = await server.connect('play');
         await phone.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
         const token = (await phone.snapshotWhere((s) => s.you !== null)).you!.token;
         phone.socket.disconnect();
         await host.snapshotWhere((s) => s.players.length === 1 && !s.players[0].online);
+        server.clock.advance(10_000);
         return token;
       }
 
@@ -769,6 +777,21 @@ describe('the Session gateway', () => {
         const alice = await server.connect('play');
         await alice.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
         const phone = await server.connect('play');
+
+        const ack: CommandAck = await phone.socket.emitWithAck(COMMAND_EVENT, {
+          type: 'rejoinSession',
+          nickname: 'Alice',
+        });
+
+        expect(ack).toEqual({ ok: false, error: 'That Nickname is taken.' });
+      });
+
+      it('refuses the rejoin once the old phone has come back before the tap', async () => {
+        const host = await startJoining();
+        const old = await aliceOffline(host);
+        const phone = await server.connect('play');
+        await phone.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+        await server.connect('play', old);
 
         const ack: CommandAck = await phone.socket.emitWithAck(COMMAND_EVENT, {
           type: 'rejoinSession',

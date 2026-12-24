@@ -12,8 +12,7 @@ import {
   initialSession,
   type SessionCommand,
   type SessionState,
-  wasRejoined,
-  wasRemoved,
+  revocationOf,
 } from '../../src/session/core/session.js';
 import { type SnapshotContext, snapshotFor } from '../../src/session/core/snapshots.js';
 import type { LoadedPlaylist, PlaylistItem, Track } from '../../src/music/music-source.js';
@@ -499,7 +498,7 @@ describe('decide', () => {
       },
     );
 
-    it('refuses a Nickname held by an offline Player as one to rejoin under, not a new join', () => {
+    it('refuses a Nickname held by a Player offline for 10 s as one to rejoin under, naming them', () => {
       const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
       const offline = decide(
         withAlice,
@@ -507,11 +506,25 @@ describe('decide', () => {
         3_000,
       ).state;
 
-      const { state, effects, refusal } = decide(offline, join('alice', 'tok-2'), 4_000);
+      const decision = decide(offline, join('alice', 'tok-2'), 13_000);
 
-      expect(state.players).toHaveLength(1);
-      expect(effects).toEqual([]);
-      expect(refusal).toBe('rejoinable');
+      expect(decision).toEqual({
+        state: offline,
+        effects: [],
+        refusal: 'rejoinable',
+        rejoinAs: 'Alice',
+      });
+    });
+
+    it('refuses a Nickname whose Player went offline less than 10 s ago as taken: a locked phone keeps it', () => {
+      const withAlice = decide(joining(), join('Alice', 'tok-1'), 2_000).state;
+      const offline = decide(
+        withAlice,
+        { type: 'playerDisconnected', token: 'tok-1' },
+        3_000,
+      ).state;
+
+      expect(decide(offline, join('alice', 'tok-2'), 12_999).refusal).toBe('taken');
     });
 
     it('offers to rejoin under an offline Player’s Nickname in a full Session: rejoining takes no slot', () => {
@@ -521,7 +534,7 @@ describe('decide', () => {
         3_000,
       ).state;
 
-      expect(decide(full, join('Player 3', 'tok-new'), 4_000).refusal).toBe('rejoinable');
+      expect(decide(full, join('Player 3', 'tok-new'), 13_000).refusal).toBe('rejoinable');
     });
 
     it('refuses the 13th join: the Session is full', () => {
@@ -3130,8 +3143,8 @@ describe('decide', () => {
     it('remembers the removed token until a New Session, so a phone offline then is told later', () => {
       const removed = decide(joining(), remove('Alice'), 3_000).state;
 
-      expect(wasRemoved(removed, 'tok-1')).toBe(true);
-      expect(wasRemoved(removed, 'tok-2')).toBe(false);
+      expect(revocationOf(removed, 'tok-1')).toBe('removed');
+      expect(revocationOf(removed, 'tok-2')).toBeUndefined();
       const results = after(
         removed,
         [4_000, { type: 'startRound' }],
@@ -3139,8 +3152,10 @@ describe('decide', () => {
         [5_000, { type: 'endSession' }],
         [6_000, { type: 'showResults' }],
       );
-      expect(wasRemoved(results, 'tok-1')).toBe(true);
-      expect(wasRemoved(decide(results, { type: 'newSession' }, 7_000).state, 'tok-1')).toBe(false);
+      expect(revocationOf(results, 'tok-1')).toBe('removed');
+      expect(
+        revocationOf(decide(results, { type: 'newSession' }, 7_000).state, 'tok-1'),
+      ).toBeUndefined();
     });
 
     it('ignores a Nickname no Player holds', () => {
@@ -3206,7 +3221,7 @@ describe('decide', () => {
     it('moves the offline Player onto the new token, with their slot, color, points and Guesses', () => {
       const before = revealedWithAliceOffline();
 
-      const { state, effects, refusal } = decide(before, rejoin('alice', 'tok-new'), 11_000);
+      const { state, effects, refusal } = decide(before, rejoin('alice', 'tok-new'), 20_000);
 
       expect(refusal).toBeUndefined();
       expect(effects).toEqual([{ type: 'broadcast' }]);
@@ -3226,21 +3241,20 @@ describe('decide', () => {
     });
 
     it('revokes the old token: it is no Player’s any more, and is known as rejoined', () => {
-      const state = after(revealedWithAliceOffline(), [11_000, rejoin('Alice', 'tok-new')]);
+      const state = after(revealedWithAliceOffline(), [20_000, rejoin('Alice', 'tok-new')]);
 
       expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').you).toBeNull();
-      expect(decide(state, { type: 'playerConnected', token: 'tok-1' }, 12_000).effects).toEqual(
+      expect(decide(state, { type: 'playerConnected', token: 'tok-1' }, 21_000).effects).toEqual(
         [],
       );
-      expect(wasRejoined(state, 'tok-1')).toBe(true);
-      expect(wasRemoved(state, 'tok-1')).toBe(false);
+      expect(revocationOf(state, 'tok-1')).toBe('rejoined');
     });
 
     it('lets the Host overrule the rejoined Player’s Guess on the same Reveal', () => {
       const state = after(
         revealedWithAliceOffline(),
-        [11_000, rejoin('Alice', 'tok-new')],
-        [12_000, { type: 'overruleGuess', round: 1, nickname: 'Alice', field: 'artist' }],
+        [20_000, rejoin('Alice', 'tok-new')],
+        [21_000, { type: 'overruleGuess', round: 1, nickname: 'Alice', field: 'artist' }],
       );
 
       expect(snapshotFor(state, 'host', CONTEXT).players[0]).toEqual({
@@ -3255,7 +3269,7 @@ describe('decide', () => {
         playing(),
         [5_000, { type: 'draftGuess', token: 'tok-1', field: 'title', text: 'Hey' }],
         [6_000, offline('tok-1')],
-        [7_000, rejoin('Alice', 'tok-new')],
+        [16_000, rejoin('Alice', 'tok-new')],
       );
 
       expect(snapshotFor(state, 'play', CONTEXT, 'tok-new').yourDrafts).toEqual({
@@ -3263,7 +3277,7 @@ describe('decide', () => {
         artist: '',
       });
       expect(
-        decide(state, { type: 'passGuess', token: 'tok-new', field: 'title' }, 8_000).refusal,
+        decide(state, { type: 'passGuess', token: 'tok-new', field: 'title' }, 17_000).refusal,
       ).toBeUndefined();
     });
 
@@ -3291,29 +3305,61 @@ describe('decide', () => {
       expect(refusal).toBe('taken');
     });
 
-    it('refuses to rejoin under a Nickname no Player holds any more', () => {
+    it('refuses to rejoin as a Player who went offline less than 10 s ago', () => {
+      const before = after(joining(), [3_000, offline('tok-1')]);
+
+      expect(decide(before, rejoin('Alice', 'tok-new'), 12_999).refusal).toBe('taken');
+    });
+
+    it('joins as a new Player when no Player holds the Nickname any more: the Host removed them', () => {
       const before = after(
         joining(),
         [3_000, offline('tok-1')],
         [4_000, { type: 'removePlayer', nickname: 'Alice' }],
       );
 
-      const { state, effects, refusal } = decide(before, rejoin('Alice', 'tok-new'), 5_000);
+      const { state, refusal } = decide(before, rejoin('Alice', 'tok-new'), 5_000);
 
-      expect(state).toBe(before);
-      expect(effects).toEqual([]);
-      expect(refusal).toBe('nicknameFree');
+      expect(refusal).toBeUndefined();
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-new').you).toEqual({
+        nickname: 'Alice',
+        token: 'tok-new',
+      });
+      expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
+        { nickname: 'Bob', online: true, points: 0 },
+        { nickname: 'Alice', online: true, points: 0 },
+      ]);
     });
 
-    it('refuses to rejoin at the Results: the Session has ended', () => {
-      const before = after(
-        revealedWithAliceOffline(),
-        [11_000, { type: 'endSession' }],
-        [12_000, { type: 'showResults' }],
-      );
-      expect(before.phase).toBe('results');
+    describe('at the Results', () => {
+      const results = () =>
+        after(
+          revealedWithAliceOffline(),
+          [11_000, { type: 'endSession' }],
+          [12_000, { type: 'showResults' }],
+        );
 
-      expect(decide(before, rejoin('Alice', 'tok-new'), 13_000).refusal).toBe('ended');
+      it('offers to rejoin as an offline Player, so their phone can show their final rank', () => {
+        expect(decide(results(), join('Alice', 'tok-new'), 20_000).refusal).toBe('rejoinable');
+      });
+
+      it('rejoins them, with their final rank on their phone', () => {
+        const { state, refusal } = decide(results(), rejoin('Alice', 'tok-new'), 20_000);
+
+        expect(refusal).toBeUndefined();
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-new').yourStanding).toEqual({
+          points: 6,
+          rank: 1,
+        });
+      });
+
+      it('still refuses a new join: the Session has ended', () => {
+        expect(decide(results(), join('Carol', 'tok-new'), 20_000).refusal).toBe('ended');
+      });
+
+      it('refuses a rejoin under a Nickname no Player holds: the Session has ended', () => {
+        expect(decide(results(), rejoin('Carol', 'tok-new'), 20_000).refusal).toBe('ended');
+      });
     });
   });
 });

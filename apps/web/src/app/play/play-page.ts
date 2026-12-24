@@ -31,8 +31,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * removes is told so, then offered the join screen again. A Player whose stored token the server no
  * longer knows, after a restart or a New Session, is told their Session ended and offered the join screen.
  * A Player whose phone lost their token, and who types their Nickname while they are offline, is
- * offered *Rejoin as …?*, which keeps their Points under a new token; a phone still holding the old
- * token is then told the Player rejoined on another phone.
+ * offered *Rejoin as …?*, which keeps their Points under a new token, even at the Results, where it
+ * shows their final rank; a phone still holding the old token is then told the Player rejoined on
+ * another phone.
  */
 @Component({
   selector: 'bs-play-page',
@@ -53,14 +54,16 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
         <button type="button" (click)="removed.set(false)">Back to the join screen</button>
       } @else if (!snapshot.you && snapshot.phase === 'setup') {
         <p>The Session is not open yet. Ask the Host to start it.</p>
-      } @else if (!snapshot.you && snapshot.phase === 'results') {
-        <p>This Session has ended. Join the next one when the Host starts it.</p>
       } @else {
         @if (snapshot.you; as you) {
           <p>
             Joined as <strong>{{ you.nickname }}</strong>
           </p>
         } @else {
+          @if (snapshot.phase === 'results') {
+            <p>This Session has ended. Join the next one when the Host starts it.</p>
+            <p>Lost your place? Type your Nickname to see your final rank.</p>
+          }
           <form (submit)="join($event)">
             <label>
               Nickname
@@ -75,7 +78,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 autocomplete="off"
               />
             </label>
-            <button type="submit">Join</button>
+            <button type="submit">
+              {{ snapshot.phase === 'results' ? 'Find my rank' : 'Join' }}
+            </button>
           </form>
           @if (rejoinAs(); as held) {
             <p role="alert">Rejoin as {{ held }}?</p>

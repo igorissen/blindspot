@@ -37,7 +37,7 @@ import * as v from 'valibot';
 import { stackOf } from '../errors.js';
 import { MUSIC_SOURCE, type MusicSource, MusicSourceError } from '../music/music-source.js';
 import { CLOCK, type Clock } from './clock.js';
-import type { JoinCommand, Refusal, SessionCommand } from './core/session.js';
+import type { JoinCommand, Refusal, Revocation, SessionCommand } from './core/session.js';
 import { EffectRunner } from './effect-runner.js';
 import { isLoopback } from './loopback.js';
 import { SessionStore } from './session.store.js';
@@ -170,9 +170,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
 
   /** What a Player Controller is told when it connects with a token the Session no longer knows. */
   private unknownTokenEvent(token: PlayerToken): string {
-    if (this.store.wasRemoved(token)) return PLAYER_REMOVED_EVENT;
-    if (this.store.wasRejoined(token)) return PLAYER_REJOINED_EVENT;
-    return PLAYER_TOKEN_REJECTED_EVENT;
+    const revocation = this.store.revocationOf(token);
+    return revocation ? REVOCATION_EVENTS[revocation] : PLAYER_TOKEN_REJECTED_EVENT;
   }
 
   handleDisconnect(socket: Socket): void {
@@ -240,7 +239,7 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     }
     try {
       if (command.output.type === 'joinSession' || command.output.type === 'rejoinSession') {
-        return this.handleJoin(socket, command.output);
+        return this.handleJoinOrRejoin(socket, command.output);
       }
       if (isFieldCommand(command.output)) {
         return this.handleGuess(socket, command.output);
@@ -262,17 +261,19 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
    * A socket that already holds a token is refused before the core sees the command: which
    * socket holds which token is the gateway's bookkeeping, and the core knows no sockets.
    */
-  private handleJoin(socket: Socket, { type, nickname }: JoinCommand): CommandAck {
+  private handleJoinOrRejoin(socket: Socket, { type, nickname }: JoinCommand): CommandAck {
     if (this.playSockets.get(socket)) {
       return { ok: false, error: 'This Controller already joined.' };
     }
     const token = randomUUID();
-    const { effects, refusal } = this.store.dispatch({ type, nickname, token });
-    if (refusal === 'rejoinable') {
-      const rejoinAs = this.store.heldNickname(nickname);
-      return { ok: false, error: refusalMessage(refusal), ...(rejoinAs && { rejoinAs }) };
+    const { effects, refusal, rejoinAs } = this.store.dispatch({ type, nickname, token });
+    if (refusal) {
+      return {
+        ok: false,
+        error: refusalMessage(refusal),
+        ...(rejoinAs !== undefined && { rejoinAs }),
+      };
     }
-    if (refusal) return { ok: false, error: refusalMessage(refusal) };
     this.playSockets.set(socket, token);
     // The join or rejoin already put the Player online; just track the socket for disconnect.
     this.tokenSockets.set(token, new Set([socket]));
@@ -375,6 +376,12 @@ interface ConnectedDisplay {
   display: Display;
 }
 
+/** The event a Player Controller is told on connecting with a token the Session revoked, by why. */
+const REVOCATION_EVENTS: Readonly<Record<Revocation, string>> = {
+  removed: PLAYER_REMOVED_EVENT,
+  rejoined: PLAYER_REJOINED_EVENT,
+};
+
 /** A Player Controller command on one Guess field, which the gateway names the Player of by token. */
 type FieldCommand = GuessCommand | DraftCommand;
 
@@ -406,8 +413,6 @@ function refusalMessage(reason: Refusal): string {
       return 'That Nickname is taken.';
     case 'rejoinable':
       return 'That Nickname belongs to a Player who is offline.';
-    case 'nicknameFree':
-      return 'No Player goes by that Nickname any more: join with it instead.';
     case 'invalid':
       return `Nicknames are ${NICKNAME_LIMITS.min}–${NICKNAME_LIMITS.max} characters.`;
     case 'guessingClosed':

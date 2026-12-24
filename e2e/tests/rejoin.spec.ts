@@ -1,18 +1,29 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
-import { startSession } from '../support/session.js';
+import { join, showFinalResults, startSession } from '../support/session.js';
 
-/** Types `nickname` on a phone's join screen and taps Join. */
-async function tryJoin(phone: Page, nickname: string): Promise<void> {
-  await phone.getByLabel('Nickname').fill(nickname);
-  await phone.getByRole('button', { name: 'Join' }).click();
+/** How long a Player must be offline before another phone may rejoin as them, with some slack. */
+const REJOIN_WAIT_MS = 20_000;
+
+/**
+ * Types `nickname` and taps `submit` on a phone until it offers to rejoin as `nickname`: until the
+ * Player has been offline for 10 s, the Nickname is still taken.
+ */
+async function waitForRejoinOffer(phone: Page, nickname: string, submit: string): Promise<void> {
+  await expect(async () => {
+    await phone.getByLabel('Nickname').fill(nickname.toLowerCase());
+    await phone.getByRole('button', { name: submit }).click();
+    await expect(phone.getByRole('alert')).toHaveText(`Rejoin as ${nickname}?`, { timeout: 1_000 });
+  }).toPass({ timeout: REJOIN_WAIT_MS });
 }
 
-test('A Player whose phone lost their token rejoins under their Nickname while offline', async ({
+test('A Player whose phone lost their token rejoins under their Nickname, and again at the Results', async ({
   page: host,
   context,
   openPhone,
 }) => {
+  // Two waits of 10 s for Alice to count as offline, on top of the Session itself.
+  test.setTimeout(90_000);
   const board = await context.newPage();
   await board.goto('/board');
   await host.goto('/host');
@@ -20,17 +31,16 @@ test('A Player whose phone lost their token rejoins under their Nickname while o
 
   const alice = await openPhone('iphone', '/play');
   const bob = await openPhone('pixel', '/play');
-  await tryJoin(alice, 'Alice');
-  await expect(alice.getByText('Joined as Alice')).toBeVisible();
-  await tryJoin(bob, 'Bob');
-  await expect(bob.getByText('Joined as Bob')).toBeVisible();
+  await join(alice, 'Alice');
+  await join(bob, 'Bob');
   const aliceDot = host
     .locator('[data-players] li', { hasText: 'Alice' })
     .locator('[data-online-dot]');
 
   // A Nickname held by an online Player is still refused.
   const stranger = await openPhone('pixel', '/play');
-  await tryJoin(stranger, 'bob');
+  await stranger.getByLabel('Nickname').fill('bob');
+  await stranger.getByRole('button', { name: 'Join' }).click();
   await expect(stranger.getByRole('alert')).toHaveText('That Nickname is taken.');
 
   // Alice's phone goes offline, keeping her token; she picks up a phone with no token at all.
@@ -38,8 +48,7 @@ test('A Player whose phone lost their token rejoins under their Nickname while o
   await alice.close();
   await expect(aliceDot).toHaveAttribute('aria-label', 'offline');
   const fresh = await openPhone('iphone', '/play');
-  await tryJoin(fresh, 'alice');
-  await expect(fresh.getByRole('alert')).toHaveText('Rejoin as Alice?');
+  await waitForRejoinOffer(fresh, 'Alice', 'Join');
   await fresh.getByRole('button', { name: 'Rejoin' }).click();
 
   // She is back as the same Player: online, and still one avatar on the Board.
@@ -53,14 +62,20 @@ test('A Player whose phone lost their token rejoins under their Nickname while o
   await expect(back.getByRole('alert')).toHaveText('Rejoined on another phone.');
   await expect(back.getByLabel('Nickname')).toBeVisible();
 
-  // The Session ends as usual, leaving the shared server in Setup for the next scenario.
+  // The Session ends while her phone is offline again: another phone finds her final rank.
   await host.getByRole('button', { name: 'Start Round' }).click();
   await host.getByRole('button', { name: 'End Round early' }).click();
   await expect(board.locator('[data-phase]')).toHaveText('Reveal');
-  await host.getByRole('button', { name: 'More' }).click();
-  await host.getByRole('menuitem', { name: 'End Session' }).click();
-  await host.getByRole('button', { name: 'Yes, end it' }).click();
-  await host.getByRole('button', { name: 'Final results' }).click();
+  await fresh.close();
+  await expect(aliceDot).toHaveAttribute('aria-label', 'offline');
+  await showFinalResults(host);
+  await expect(board.locator('[data-phase]')).toHaveText('Results');
+  const atResults = await openPhone('iphone', '/play');
+  await waitForRejoinOffer(atResults, 'Alice', 'Find my rank');
+  await atResults.getByRole('button', { name: 'Rejoin' }).click();
+  await expect(atResults.locator('[data-final-rank]')).toContainText('Final rank');
+
+  // A New Session leaves the shared server in Setup for the next scenario.
   await host.getByRole('button', { name: 'New Session' }).click();
   await expect(host.locator('[data-phase]')).toHaveText('Setup');
 });

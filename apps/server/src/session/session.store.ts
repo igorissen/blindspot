@@ -6,11 +6,10 @@ import {
   type Decision,
   initialSession,
   isPlayer,
-  nicknameHolder,
+  type Revocation,
+  revocationOf,
   type SessionCommand,
   type SessionState,
-  wasRejoined,
-  wasRemoved,
 } from './core/session.js';
 import { snapshotFor } from './core/snapshots.js';
 
@@ -49,18 +48,8 @@ export class SessionStore {
     return isPlayer(this.state.players, token);
   }
 
-  /** Whether the Host removed the Player with this token from the Session. */
-  wasRemoved(token: PlayerToken): boolean {
-    return wasRemoved(this.state, token);
-  }
-
-  /** Whether the Player with this token has since rejoined under a new one. */
-  wasRejoined(token: PlayerToken): boolean {
-    return wasRejoined(this.state, token);
-  }
-
-  /** The Nickname, as it appears, of the Player whose Nickname matches `nickname`, if any. */
-  heldNickname(nickname: string): string | undefined {
-    return nicknameHolder(this.state, nickname)?.nickname;
+  /** Why the Session revoked this token: its Player was removed or rejoined elsewhere. */
+  revocationOf(token: PlayerToken): Revocation | undefined {
+    return revocationOf(this.state, token);
   }
 }
