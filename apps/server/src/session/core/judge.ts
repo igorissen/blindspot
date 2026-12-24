@@ -20,9 +20,10 @@ import type { Round } from './session.js';
  */
 export function judge(field: GuessField, guess: Guess | null, track: Track): Judgement {
   if (!guess || guess.status === 'passed') return 'passed';
+  const credits = field === 'title' ? creditNames(track.artists) : [];
   const [answers, guesses] =
     field === 'title'
-      ? [titleForms(track.title, track.artists), titleForms(guess.text, track.artists)]
+      ? [titleForms(track.title, credits), titleForms(guess.text, credits)]
       : [track.artists.map(matchForm), [matchForm(guess.text)]];
   return answers.some((answer) => guesses.some((form) => matches(form, answer)))
     ? 'right'
@@ -98,23 +99,30 @@ function editDistance(from: string, to: string): number {
  * as "(Remastered 2015)" or " - Live". A suffix is introduced by a hyphen-minus, en dash or em dash
  * with whitespace on both sides (#82), so a dash inside a word, as in "Hey-Ya", is not one. The
  * stripped form also drops an unbracketed credit, "feat", "ft" or "featuring" and what follows,
- * but only when that begins with one of `artists` after normalization: "Stay feat. Justin Bieber"
+ * but only when that begins with one of `credits` after normalization: "Stay feat. Justin Bieber"
  * by Justin Bieber, not "Welcome to Ft. Lauderdale".
  */
-function titleForms(title: string, artists: readonly string[]): MatchForm[] {
+function titleForms(title: string, credits: readonly string[]): MatchForm[] {
   const stripped = withoutCredit(
     title.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s[-\u2013\u2014]\s.*$/, ''),
-    artists,
+    credits,
   );
   return [matchForm(title), matchForm(stripped)];
 }
 
-/** `title` cut at the first "feat", "ft" or "featuring" that one of `artists` follows, if any. */
-function withoutCredit(title: string, artists: readonly string[]): string {
-  const names = artists.map(normalize).filter((name) => name !== '');
+/**
+ * The names a "feat." credit in a title may begin with: every one of `artists`, normalized, bar
+ * those normalization empties, such as "!!!", which would otherwise match every credit.
+ */
+function creditNames(artists: readonly string[]): string[] {
+  return artists.map(normalize).filter((name) => name !== '');
+}
+
+/** `title` cut at the first "feat", "ft" or "featuring" that one of the normalized `credits` follows, if any. */
+function withoutCredit(title: string, credits: readonly string[]): string {
   for (const marker of title.matchAll(/\s(?:feat|ft|featuring)\.?\s/gi)) {
     const tail = normalize(title.slice(marker.index + marker[0].length));
-    if (names.some((name) => tail === name || tail.startsWith(`${name} `))) {
+    if (credits.some((name) => tail === name || tail.startsWith(`${name} `))) {
       return title.slice(0, marker.index);
     }
   }
