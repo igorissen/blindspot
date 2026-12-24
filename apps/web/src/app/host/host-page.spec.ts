@@ -645,7 +645,7 @@ describe('the Host Console', () => {
       receive(JOINED);
       receive(STARTING);
       expect(text()).toContain('Starting the track…');
-      expect(socket.sent).not.toContainEqual({ type: 'trackPlaying', round: 1 });
+      expect(socket.sent).not.toContainEqual({ type: 'trackPlaying', round: 1, trackId: TRACK.id });
 
       audio.startPlaying(TRACK.id);
       await flush();
@@ -653,7 +653,7 @@ describe('the Host Console', () => {
 
       expect(audio.waited).toEqual([TRACK.id]);
       expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
-        { type: 'trackPlaying', round: 1 },
+        { type: 'trackPlaying', round: 1, trackId: TRACK.id },
       ]);
     });
 
@@ -700,7 +700,7 @@ describe('the Host Console', () => {
         await flush();
         expect(audio.waited).toEqual([TRACK.id, NEXT_TRACK.id]);
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
-          { type: 'trackPlaying', round: 1 },
+          { type: 'trackPlaying', round: 1, trackId: NEXT_TRACK.id },
         ]);
       });
 
@@ -818,7 +818,7 @@ describe('the Host Console', () => {
         await flush();
 
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
-          { type: 'trackPlaying', round: 1 },
+          { type: 'trackPlaying', round: 1, trackId: TRACK.id },
         ]);
       });
 
@@ -921,8 +921,8 @@ describe('the Host Console', () => {
         await flush();
 
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
-          { type: 'trackPlaying', round: 1 },
-          { type: 'trackPlaying', round: 1 },
+          { type: 'trackPlaying', round: 1, trackId: TRACK.id },
+          { type: 'trackPlaying', round: 1, trackId: TRACK.id },
         ]);
       });
 
@@ -939,7 +939,7 @@ describe('the Host Console', () => {
         audio.startPlaying(TRACK.id);
         await flush();
         expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
-          { type: 'trackPlaying', round: 1 },
+          { type: 'trackPlaying', round: 1, trackId: TRACK.id },
         ]);
       });
 
@@ -1168,7 +1168,7 @@ describe('the Host Console', () => {
       await flush();
 
       expect(text()).toContain('Round 2');
-      expect(socket.sent).toContainEqual({ type: 'trackPlaying', round: 2 });
+      expect(socket.sent).toContainEqual({ type: 'trackPlaying', round: 2, trackId: TRACK.id });
     });
 
     describe('up next', () => {

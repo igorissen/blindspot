@@ -90,10 +90,14 @@ export const CommandSchema = v.variant('type', [
     type: v.literal('removePlayer'),
     nickname: v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
   }),
-  /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
+  /**
+   * The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002).
+   * It names the track, so a report for one the server already skipped opens no Round.
+   */
   v.object({
     type: v.literal('trackPlaying'),
     round: RoundNumberSchema,
+    trackId: v.pipe(v.string(), v.nonEmpty()),
   }),
   /**
    * *Click to resume music*, after a Host Console refresh mid-Round: the server plays the Round's

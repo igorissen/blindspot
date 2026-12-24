@@ -789,7 +789,9 @@ export default class HostPage {
       // A track that fails here is left to the server, which skips it once its playback timeout passes.
       this.audio.whenPlaying(track.id).then(
         () => {
-          if (wait === currentWait) this.session.send({ type: 'trackPlaying', round: number });
+          if (wait === currentWait) {
+            this.session.send({ type: 'trackPlaying', round: number, trackId: track.id });
+          }
         },
         () => undefined,
       );

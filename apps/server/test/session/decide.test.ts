@@ -8,7 +8,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   type Decision,
-  decide,
+  decide as decideCore,
   initialSession,
   type SessionCommand,
   type SessionState,
@@ -16,6 +16,21 @@ import {
 } from '../../src/session/core/session.js';
 import { type SnapshotContext, snapshotFor } from '../../src/session/core/snapshots.js';
 import type { LoadedPlaylist, PlaylistItem, Track } from '../../src/music/music-source.js';
+
+/**
+ * Stands for the track the Round plays at the time in a `trackPlaying` report, so a scenario
+ * needn't know how the Playlist was shuffled.
+ */
+const CURRENT_TRACK = '<current track>';
+
+/** `decide`, with `CURRENT_TRACK` in a playing report read as the Round's track at the time. */
+function decide(state: SessionState, command: SessionCommand, now: number): Decision {
+  const named =
+    command.type === 'trackPlaying' && command.trackId === CURRENT_TRACK
+      ? { ...command, trackId: state.round?.track.id ?? CURRENT_TRACK }
+      : command;
+  return decideCore(state, named, now);
+}
 
 /** Runs commands in order from a fresh Session, one second apart. */
 function run(...commands: SessionCommand[]): SessionState {
@@ -739,7 +754,7 @@ describe('decide', () => {
       };
       const { state, effects } = decide(
         starting(settings),
-        { type: 'trackPlaying', round: 1 },
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
         3_400,
       );
 
@@ -754,8 +769,16 @@ describe('decide', () => {
     });
 
     it('keeps the timer it started when the Host Console reports playing again', () => {
-      const playing = decide(starting(), { type: 'trackPlaying', round: 1 }, 3_400).state;
-      const { state, effects } = decide(playing, { type: 'trackPlaying', round: 1 }, 9_000);
+      const playing = decide(
+        starting(),
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
+        3_400,
+      ).state;
+      const { state, effects } = decide(
+        playing,
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
+        9_000,
+      );
 
       expect(state).toBe(playing);
       expect(effects).toEqual([]);
@@ -763,14 +786,19 @@ describe('decide', () => {
 
     it('ignores a playing report for another Round', () => {
       const before = starting();
-      const { state, effects } = decide(before, { type: 'trackPlaying', round: 2 }, 3_400);
+      const { state, effects } = decide(
+        before,
+        { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK },
+        3_400,
+      );
 
       expect(state).toBe(before);
       expect(effects).toEqual([]);
     });
 
     /** The first Round, its track playing since 3.4 s. */
-    const playing = () => decide(starting(), { type: 'trackPlaying', round: 1 }, 3_400).state;
+    const playing = () =>
+      decide(starting(), { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }, 3_400).state;
 
     it.each<[string, SessionCommand]>([
       ['times out', { type: 'roundTimedOut', round: 1 }],
@@ -805,7 +833,11 @@ describe('decide', () => {
           startPosition: 'fixed',
           fixedOffsetSeconds: 60,
         });
-        const running = decide(before, { type: 'trackPlaying', round: 1 }, 3_400).state;
+        const running = decide(
+          before,
+          { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
+          3_400,
+        ).state;
         const { state, effects } = decide(running, { type: 'resumeMusic', round: 1 }, 15_400);
 
         expect(state).toBe(running);
@@ -1104,7 +1136,7 @@ describe('decide', () => {
         const playingWithoutBob = play(
           offline,
           [12_500, { type: 'startRound' }],
-          [12_600, { type: 'trackPlaying', round: 1 }],
+          [12_600, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
           [13_000, passGuess('tok-1', 'title')],
         );
 
@@ -1123,7 +1155,7 @@ describe('decide', () => {
         const aliceDone = play(
           offline,
           [3_000, { type: 'startRound' }],
-          [3_400, { type: 'trackPlaying', round: 1 }],
+          [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
           [5_000, passGuess('tok-1', 'title')],
           [5_100, passGuess('tok-1', 'artist')],
         );
@@ -1558,7 +1590,7 @@ describe('decide', () => {
         { type: 'startSession' },
         { type: 'joinSession', nickname: 'Alice', token: 'tok-1' },
         { type: 'startRound' },
-        { type: 'trackPlaying', round: 1 },
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
       ];
       return commands.reduce(
         (state, command, index) => decide(state, command, 1_000 * (index + 1)).state,
@@ -1708,7 +1740,7 @@ describe('decide', () => {
         { type: 'joinSession', nickname: 'Bob', token: 'tok-2' },
         { type: 'joinSession', nickname: 'Carol', token: 'tok-3' },
         { type: 'startRound' },
-        { type: 'trackPlaying', round: 1 },
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
       ];
       return commands.reduce(
         (state, command, index) => decide(state, command, 1_000 * (index + 1)).state,
@@ -1946,7 +1978,7 @@ describe('decide', () => {
         [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
         [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
         [3_000, { type: 'startRound' }],
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
       ];
       return commands.reduce(
         (state, [now, command]) => decide(state, command, now).state,
@@ -1977,7 +2009,11 @@ describe('decide', () => {
         { type: 'schedulePlaybackTimeout', round: 2, trackId: before.tracks[1].id, delayMs: 5_000 },
         { type: 'broadcast' },
       ]);
-      const playing = decide(state, { type: 'trackPlaying', round: 2 }, 30_400).state;
+      const playing = decide(
+        state,
+        { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK },
+        30_400,
+      ).state;
       expect(snapshotFor(playing, 'play', CONTEXT, 'tok-1')).toMatchObject({
         round: { number: 2, roundEndsAt: 60_400 },
         yourGuesses: { title: null, artist: null },
@@ -2205,7 +2241,7 @@ describe('decide', () => {
         const steps: [number, SessionCommand][] = [
           [25_000, carol],
           [30_000, { type: 'startRound' }],
-          [30_400, { type: 'trackPlaying', round: 2 }],
+          [30_400, { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK }],
           [40_000, { type: 'endRound' }],
         ];
         const revealed = steps.reduce(
@@ -2225,9 +2261,9 @@ describe('decide', () => {
         [6_000, { type: 'joinSession', nickname: 'Carol', token: 'tok-3' }],
         [20_000, { type: 'endRound' }],
         // The music stays paused through the Reveal: a late report for Round 1 starts nothing.
-        [21_000, { type: 'trackPlaying', round: 1 }],
+        [21_000, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [30_000, { type: 'startRound' }],
-        [30_400, { type: 'trackPlaying', round: 2 }],
+        [30_400, { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK }],
         [31_000, { type: 'sendGuess', token: 'tok-3', field: 'title', text: second.title }],
         [32_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: second.title }],
         [40_000, { type: 'endRound' }],
@@ -2331,18 +2367,32 @@ describe('decide', () => {
 
     it('ignores a timeout once the track plays, and a report for a track already skipped', () => {
       const before = firstRoundStarting();
-      const playing = after(before, [3_400, { type: 'trackPlaying', round: 1 }]);
+      const playing = after(before, [
+        3_400,
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
+      ]);
       expect(decide(playing, timedOut(before), 8_000)).toEqual({ state: playing, effects: [] });
 
       const skipped = after(before, [3_200, failed(before)]);
       expect(decide(skipped, timedOut(before), 8_000)).toEqual({ state: skipped, effects: [] });
     });
 
+    it('opens no Round on a playing report for a track it already skipped', () => {
+      const before = firstRoundStarting();
+      const skipped = after(before, [8_000, timedOut(before)]);
+
+      const late: SessionCommand = { type: 'trackPlaying', round: 1, trackId: before.tracks[0].id };
+      expect(decide(skipped, late, 8_100)).toEqual({ state: skipped, effects: [] });
+    });
+
     it('starts the timer once the next track plays, and forgets the failures', () => {
       const before = firstRoundStarting();
       const skipped = after(before, [3_200, failed(before)]);
 
-      const state = after(skipped, [3_600, { type: 'trackPlaying', round: 1 }]);
+      const state = after(skipped, [
+        3_600,
+        { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK },
+      ]);
 
       expect(snapshotFor(state, 'board', CONTEXT).round).toEqual({
         number: 1,
@@ -2379,7 +2429,7 @@ describe('decide', () => {
     it('stops play on the last Reveal after 3 failures in a row, which the Board shows again', () => {
       const revealed = after(
         firstRoundStarting(),
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Track t1' }],
         [10_000, { type: 'endRound' }],
       );
@@ -2396,7 +2446,7 @@ describe('decide', () => {
     it('takes the voided Round’s number again after stopping where a Round was voided', () => {
       const voided = after(
         firstRoundStarting(),
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [5_000, { type: 'voidRound' }],
         [6_000, { type: 'startRound' }],
       );
@@ -2450,7 +2500,7 @@ describe('decide', () => {
     it('keeps the Guesses of a Player who rejoined while the Round was starting on the Reveal play stops at', () => {
       const revealed = after(
         firstRoundStarting(),
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [5_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Track t1' }],
         [10_000, { type: 'endRound' }],
         [11_000, { type: 'playerDisconnected', token: 'tok-1' }],
@@ -2482,7 +2532,7 @@ describe('decide', () => {
       };
       const revealed = after(
         firstRoundStarting(two),
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [10_000, { type: 'endRound' }],
         [20_000, { type: 'startRound' }],
       );
@@ -2515,7 +2565,7 @@ describe('decide', () => {
         [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
         [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
         [3_000, { type: 'startRound' }],
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
       );
     }
 
@@ -2529,7 +2579,7 @@ describe('decide', () => {
       return after(
         firstRevealed(),
         [30_000, { type: 'startRound' }],
-        [30_400, { type: 'trackPlaying', round: 2 }],
+        [30_400, { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK }],
         [50_000, { type: 'endRound' }],
       );
     }
@@ -2589,7 +2639,7 @@ describe('decide', () => {
           state = after(
             state,
             [openedAt - 500, { type: 'startRound' }],
-            [openedAt, { type: 'trackPlaying', round: number }],
+            [openedAt, { type: 'trackPlaying', round: number, trackId: CURRENT_TRACK }],
           );
           const track = state.tracks[index];
           for (const [token, field, kind, seconds] of steps) {
@@ -2878,7 +2928,7 @@ describe('decide', () => {
           firstRevealed(),
           [25_000, { type: 'setRoundSettings', settings }],
           [30_000, { type: 'startRound' }],
-          [30_400, { type: 'trackPlaying', round: 2 }],
+          [30_400, { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK }],
           [50_000, { type: 'endRound' }],
           [60_000, { type: 'showResults' }],
         );
@@ -2970,7 +3020,7 @@ describe('decide', () => {
         [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
         [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
         [3_000, { type: 'startRound' }],
-        [4_000, { type: 'trackPlaying', round: 1 }],
+        [4_000, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [10_000, { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Yesterday' }],
         [10_500, { type: 'passGuess', token: 'tok-1', field: 'artist' }],
         [11_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text: 'Track t1' }],
@@ -3046,7 +3096,7 @@ describe('decide', () => {
         [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
         [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
         [3_000, { type: 'startRound' }],
-        [4_000, { type: 'trackPlaying', round: 1 }],
+        [4_000, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [10_000, { type: 'draftGuess', token: 'tok-1', field: 'title', text: 'Track one' }],
         [11_000, { type: 'sendGuess', token: 'tok-2', field: 'title', text: 'Track t1' }],
         [20_000, { type: 'endRound' }],
@@ -3106,7 +3156,7 @@ describe('decide', () => {
         () =>
           [
             { type: 'startRound' },
-            { type: 'trackPlaying', round: 2 },
+            { type: 'trackPlaying', round: 2, trackId: CURRENT_TRACK },
             { type: 'sendGuess', token: 'tok-1', field: 'title', text: 'Nope' },
           ].reduce(
             (state, command, index) =>
@@ -3146,7 +3196,7 @@ describe('decide', () => {
         [2_000, { type: 'joinSession', nickname: 'Alice', token: 'tok-1' }],
         [2_100, { type: 'joinSession', nickname: 'Bob', token: 'tok-2' }],
         [3_000, { type: 'startRound' }],
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
       );
     }
 
@@ -3319,7 +3369,7 @@ describe('decide', () => {
       after(
         joining(),
         [3_000, { type: 'startRound' }],
-        [3_400, { type: 'trackPlaying', round: 1 }],
+        [3_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
       );
 
     it('drops the Player’s Guesses mid-Round, which ends once everyone left has finished', () => {
@@ -3418,7 +3468,7 @@ describe('decide', () => {
       const results = after(
         removed,
         [4_000, { type: 'startRound' }],
-        [4_400, { type: 'trackPlaying', round: 1 }],
+        [4_400, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
         [5_000, { type: 'endSession' }],
         [6_000, { type: 'showResults' }],
       );
@@ -3467,7 +3517,7 @@ describe('decide', () => {
       after(
         joining(),
         [3_000, { type: 'startRound' }],
-        [4_000, { type: 'trackPlaying', round: 1 }],
+        [4_000, { type: 'trackPlaying', round: 1, trackId: CURRENT_TRACK }],
       );
 
     /**

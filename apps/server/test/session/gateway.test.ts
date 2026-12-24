@@ -878,7 +878,9 @@ describe('the Session gateway', () => {
 
       server.clock.advance(800);
       const playingAt = server.clock.now();
-      expect(await send(host, { type: 'trackPlaying', round: 1 })).toEqual({ ok: true });
+      expect(await send(host, { type: 'trackPlaying', round: 1, trackId: 'only-track' })).toEqual({
+        ok: true,
+      });
 
       const timed = (snapshot: { round: { roundEndsAt: number | null } | null }) =>
         snapshot.round?.roundEndsAt != null;
@@ -893,7 +895,7 @@ describe('the Session gateway', () => {
     async function playing(music?: FakeMusicSource) {
       const displays = await joined(music);
       await send(displays.host, { type: 'startRound' });
-      await send(displays.host, { type: 'trackPlaying', round: 1 });
+      await send(displays.host, { type: 'trackPlaying', round: 1, trackId: 'only-track' });
       return displays;
     }
 
@@ -976,7 +978,7 @@ describe('the Session gateway', () => {
         await bob.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Bob' });
         await bob.snapshotWhere((snapshot) => snapshot.you !== null);
         await send(displays.host, { type: 'startRound' });
-        await send(displays.host, { type: 'trackPlaying', round: 1 });
+        await send(displays.host, { type: 'trackPlaying', round: 1, trackId: 'only-track' });
         await bob.snapshotWhere((snapshot) => snapshot.round?.roundEndsAt != null);
         return { ...displays, alice: displays.player, bob };
       }
@@ -1373,13 +1375,17 @@ describe('the Session gateway', () => {
       expect(server.music.plays[1].trackId).not.toBe(firstTrackId);
     });
 
-    it('opens the Round once the next track plays, with no skip after it', async () => {
-      const { host, board } = await joined();
+    it('opens the Round once the next track plays, not on a late report for the skipped one', async () => {
+      const { host, board, firstTrackId } = await joined();
       await send(host, { type: 'startRound' });
       server.clock.advance(5_000);
-      await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 1);
+      const skipped = await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 1);
 
-      await send(host, { type: 'trackPlaying', round: 1 });
+      await send(host, { type: 'trackPlaying', round: 1, trackId: firstTrackId });
+      await send(host, { type: 'listPlaylists' }); // a round trip, so a broadcast would have arrived
+      expect(board.snapshots.at(-1)?.round?.roundEndsAt).toBeNull();
+
+      await send(host, { type: 'trackPlaying', round: 1, trackId: skipped.round!.track.id });
       const opened = await board.snapshotWhere((snapshot) => snapshot.round?.roundEndsAt != null);
       server.clock.advance(5_000);
       await send(host, { type: 'listPlaylists' });

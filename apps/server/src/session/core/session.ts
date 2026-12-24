@@ -402,7 +402,7 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'skipTrack':
       return skipTrack(state, command.trackId);
     case 'trackPlaying':
-      return startTimer(state, command.round, now);
+      return startTimer(state, command.round, command.trackId, now);
     case 'resumeMusic':
       return resumeMusic(state, command.round, now);
     case 'trackFailed':
@@ -598,15 +598,16 @@ function isBetweenRoundsPhase(phase: Phase): phase is BetweenRoundsPhase {
 }
 
 /**
- * Starts the Round's timer at the first "playing" report for it (ADR 0002), and schedules its
- * timeout: the Round opens, and the tracks that failed before it are forgotten. A later report, or
- * one for another Round, changes nothing.
+ * Starts the Round's timer at the first "playing" report for its track (ADR 0002), and schedules
+ * its timeout: the Round opens, and the tracks that failed before it are forgotten. A later report,
+ * or one for another Round or for a track it skipped, changes nothing.
  */
-function startTimer(state: SessionState, number: number, now: number): Decision {
+function startTimer(state: SessionState, number: number, trackId: string, now: number): Decision {
   const { phase, round } = state;
   if (phase !== 'round' || round?.number !== number || round.endsAt !== null) {
     return { state, effects: [] };
   }
+  if (round.track.id !== trackId) return { state, effects: [] };
   return {
     state: {
       ...state,
