@@ -19,6 +19,9 @@ import {
 /** The longest raw Nickname accepted before trimming: well past the limit, so the core words the refusal. */
 const MAX_NICKNAME_INPUT_LENGTH = 100;
 
+/** A Round's number, which commands name so one that crossed the Round's end changes nothing: 1 for the first. */
+const RoundNumberSchema = v.pipe(v.number(), v.integer(), v.minValue(1));
+
 export const DisplayAuthSchema = v.object({
   display: v.picklist(DISPLAYS),
   /** A Player Controller reconnects with the token the server issued at join. */
@@ -75,7 +78,7 @@ export const CommandSchema = v.variant('type', [
    */
   v.object({
     type: v.literal('overruleGuess'),
-    round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    round: RoundNumberSchema,
     nickname: v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
     field: v.picklist(GUESS_FIELDS),
   }),
@@ -90,7 +93,7 @@ export const CommandSchema = v.variant('type', [
   /** The Host Console's player reports the Round's track playing: its timer starts then (ADR 0002). */
   v.object({
     type: v.literal('trackPlaying'),
-    round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    round: RoundNumberSchema,
   }),
   /**
    * *Click to resume music*, after a Host Console refresh mid-Round: the server plays the Round's
@@ -99,7 +102,7 @@ export const CommandSchema = v.variant('type', [
    */
   v.object({
     type: v.literal('resumeMusic'),
-    round: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    round: RoundNumberSchema,
   }),
   /**
    * The Nickname is checked by the Session core, which trims it and words a refusal the Player

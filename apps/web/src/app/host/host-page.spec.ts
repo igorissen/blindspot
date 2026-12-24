@@ -638,6 +638,7 @@ describe('the Host Console', () => {
     });
 
     it('reports the track playing once, when the audio starts it', async () => {
+      receive(JOINED);
       receive(STARTING);
       expect(text()).toContain('Starting the track…');
       expect(socket.sent).not.toContainEqual({ type: 'trackPlaying', round: 1 });
@@ -653,6 +654,7 @@ describe('the Host Console', () => {
     });
 
     it('waits again on the next snapshot when the audio fails to start the track', async () => {
+      receive(JOINED);
       receive(STARTING);
 
       audio.failPlaying(1);
@@ -714,6 +716,22 @@ describe('the Host Console', () => {
         receive({ ...PLAYING, round: { ...PLAYING.round!, number: 2 } });
 
         expect(offersResume()).toBe(false);
+      });
+
+      it('reports the track playing only once the Host resumed it, when it had not played yet', async () => {
+        receive(STARTING);
+        audio.startPlaying(1);
+        await flush();
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([]);
+
+        click('Click to resume music');
+        await flush();
+        audio.startPlaying(1);
+        await flush();
+
+        expect(socket.sent.filter(({ type }) => type === 'trackPlaying')).toEqual([
+          { type: 'trackPlaying', round: 1 },
+        ]);
       });
 
       it('is not offered for a Round the Host started from this page', () => {
@@ -804,6 +822,7 @@ describe('the Host Console', () => {
       });
 
       it('reports the track playing for the Round that takes the voided Round’s number', async () => {
+        receive(JOINED);
         receive(STARTING);
         audio.startPlaying(1);
         await flush();
@@ -820,6 +839,7 @@ describe('the Host Console', () => {
       });
 
       it('drops the voided Round’s wait for its track, so only the next Round’s playing counts', async () => {
+        receive(JOINED);
         receive(STARTING);
         receive(VOIDED);
         receive(STARTING);

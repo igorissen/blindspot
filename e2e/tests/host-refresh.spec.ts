@@ -17,19 +17,23 @@ test('The Host refreshes the Host Console mid-Round, and one click resumes the m
   await expect(alice.getByText('Joined as Alice')).toBeVisible();
 
   await host.getByRole('button', { name: 'Start Round' }).click();
-  const boardCountdown = board.locator('[data-countdown]');
-  await expect(boardCountdown).toBeVisible();
+  const countdown = (page: typeof host) => page.locator('[data-countdown]');
+  const secondsLeft = async (page: typeof host) => Number(await countdown(page).textContent());
+  await expect(countdown(board)).toBeVisible();
   await expect(host.getByRole('button', { name: 'Click to resume music' })).toHaveCount(0);
 
-  // The refresh leaves the Round running: the countdown carries on from where it was, not from the top.
+  // Let the 30 s Round run a few seconds, so a timer that restarted would show.
+  await expect.poll(() => secondsLeft(board), { timeout: 10_000 }).toBeLessThanOrEqual(27);
+
+  // The refresh leaves the Round running: the countdown carries on, it doesn't start over.
   await host.reload();
   const resume = host.getByRole('button', { name: 'Click to resume music' });
   await expect(resume).toBeVisible();
-  await expect(host.locator('[data-countdown]')).toBeVisible();
-  const before = Number(await boardCountdown.textContent());
+  await expect(countdown(host)).toBeVisible();
+  expect(await secondsLeft(host)).toBeLessThanOrEqual(27);
   await resume.click();
   await expect(resume).toHaveCount(0);
-  expect(Number(await host.locator('[data-countdown]').textContent())).toBeLessThanOrEqual(before);
+  expect(await secondsLeft(board)).toBeLessThanOrEqual(27);
 
   // Leave the server's one Session in Setup for the next scenario.
   await host.getByRole('button', { name: 'More' }).click();

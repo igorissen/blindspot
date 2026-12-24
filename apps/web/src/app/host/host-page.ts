@@ -728,6 +728,23 @@ export default class HostPage {
       this.winnerSound.setVolume(volume);
     });
 
+    // Offer to resume the music when the first snapshot finds a Round playing: this page just opened
+    // on it, silent. Read on every snapshot, so a Round started here later is never offered. A
+    // plain effect rather than a linkedSignal: one is computed only when read, and the template
+    // reads it only mid-Round, so it would miss the snapshots before. It runs before the playing
+    // report below, which waits for the resume.
+    let firstSnapshot = true;
+    effect(() => {
+      const snapshot = this.snapshot();
+      if (!snapshot) return;
+      const playing = snapshot.phase === 'round' ? (snapshot.round?.number ?? null) : null;
+      untracked(() => {
+        if (firstSnapshot) this.roundToResume.set(playing);
+        else if (this.roundToResume() !== playing) this.roundToResume.set(null);
+        firstSnapshot = false;
+      });
+    });
+
     // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
     let reportedRound = 0;
     // Which wait for a track is current: a voided Round's wait no longer is, since the Round after
@@ -742,6 +759,8 @@ export default class HostPage {
       }
       if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
       if (round.number <= reportedRound) return;
+      // A page opened mid-Round plays nothing until the Host's resume click: report from then on.
+      if (this.roundToResume() === round.number) return;
       const { number } = round;
       reportedRound = number;
       const wait = ++currentWait;
@@ -754,20 +773,6 @@ export default class HostPage {
           if (wait === currentWait) reportedRound = number - 1;
         },
       );
-    });
-
-    // Offer to resume the music when the first snapshot finds a Round playing: this page just opened
-    // on it, silent. Read on every snapshot, so a Round started here later is never offered.
-    let firstSnapshot = true;
-    effect(() => {
-      const snapshot = this.snapshot();
-      if (!snapshot) return;
-      const playing = snapshot.phase === 'round' ? (snapshot.round?.number ?? null) : null;
-      untracked(() => {
-        if (firstSnapshot) this.roundToResume.set(playing);
-        else if (this.roundToResume() !== playing) this.roundToResume.set(null);
-        firstSnapshot = false;
-      });
     });
 
     // Play the winner sound once, as the Session moves from the Reveal, or a voided last Round, to
