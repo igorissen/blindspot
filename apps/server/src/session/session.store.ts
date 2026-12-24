@@ -6,9 +6,10 @@ import {
   type Decision,
   initialSession,
   isPlayer,
+  type Revocation,
+  revocationOf,
   type SessionCommand,
   type SessionState,
-  wasRemoved,
 } from './core/session.js';
 import { snapshotFor } from './core/snapshots.js';
 
@@ -47,8 +48,8 @@ export class SessionStore {
     return isPlayer(this.state.players, token);
   }
 
-  /** Whether the Host removed the Player with this token from the Session. */
-  wasRemoved(token: PlayerToken): boolean {
-    return wasRemoved(this.state, token);
+  /** Why the Session revoked this token: its Player was removed or rejoined elsewhere. */
+  revocationOf(token: PlayerToken): Revocation | undefined {
+    return revocationOf(this.state, token);
   }
 }

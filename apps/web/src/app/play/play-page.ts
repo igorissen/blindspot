@@ -30,6 +30,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * Player's final rank. A voided Round shows it was skipped and scored nothing. A Player the Host
  * removes is told so, then offered the join screen again. A Player whose stored token the server no
  * longer knows, after a restart or a New Session, is told their Session ended and offered the join screen.
+ * A Player whose phone lost their token, and who types their Nickname while they are offline, is
+ * offered *Rejoin as …?*, which keeps their Points under a new token, even at the Results, where it
+ * shows their final rank; a phone still holding the old token is then told the Player rejoined on
+ * another phone.
  */
 @Component({
   selector: 'bs-play-page',
@@ -42,19 +46,24 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       @if (sessionEnded() && !removed()) {
         <p role="alert">This game has ended. Join the new one.</p>
       }
+      @if (rejoinedElsewhere()) {
+        <p role="alert">Rejoined on another phone.</p>
+      }
       @if (removed()) {
         <p role="alert">Removed by the Host</p>
         <button type="button" (click)="removed.set(false)">Back to the join screen</button>
       } @else if (!snapshot.you && snapshot.phase === 'setup') {
         <p>The Session is not open yet. Ask the Host to start it.</p>
-      } @else if (!snapshot.you && snapshot.phase === 'results') {
-        <p>This Session has ended. Join the next one when the Host starts it.</p>
       } @else {
         @if (snapshot.you; as you) {
           <p>
             Joined as <strong>{{ you.nickname }}</strong>
           </p>
         } @else {
+          @if (snapshot.phase === 'results') {
+            <p>This Session has ended. Join the next one when the Host starts it.</p>
+            <p>Lost your place? Type your Nickname to see your final rank.</p>
+          }
           <form (submit)="join($event)">
             <label>
               Nickname
@@ -62,16 +71,21 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 name="nickname"
                 type="text"
                 [value]="nickname()"
-                (input)="nickname.set($any($event.target).value)"
+                (input)="editNickname($any($event.target).value)"
                 [minLength]="nicknameLimits.min"
                 [maxLength]="nicknameLimits.max"
                 required
                 autocomplete="off"
               />
             </label>
-            <button type="submit">Join</button>
+            <button type="submit">
+              {{ snapshot.phase === 'results' ? 'Find my rank' : 'Join' }}
+            </button>
           </form>
-          @if (joinError(); as error) {
+          @if (rejoinAs(); as held) {
+            <p role="alert">Rejoin as {{ held }}?</p>
+            <button type="button" (click)="rejoin(held)">Rejoin</button>
+          } @else if (joinError(); as error) {
             <p role="alert">{{ error }}</p>
           }
         }
@@ -197,6 +211,11 @@ export default class PlayPage {
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly nickname = signal('');
   protected readonly joinError = signal<string | undefined>(undefined);
+  /**
+   * The Nickname of the offline Player the server offered to rejoin as, after a join with it was
+   * refused; cleared once the Player edits the Nickname or answers.
+   */
+  protected readonly rejoinAs = signal<string | undefined>(undefined);
   protected readonly nicknameLimits = NICKNAME_LIMITS;
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
@@ -261,6 +280,11 @@ export default class PlayPage {
    * so until the Player joins the new one.
    */
   protected readonly sessionEnded = signal(false);
+  /**
+   * Whether the server said this phone's token was given up when its Player rejoined on another
+   * phone: it says so until the Player joins again.
+   */
+  protected readonly rejoinedElsewhere = signal(false);
 
   constructor() {
     this.session.onPlayerRemoved(() => {
@@ -271,6 +295,10 @@ export default class PlayPage {
       localStorage.removeItem(PLAYER_TOKEN_KEY);
       this.sessionEnded.set(true);
     });
+    this.session.onPlayerRejoined(() => {
+      localStorage.removeItem(PLAYER_TOKEN_KEY);
+      this.rejoinedElsewhere.set(true);
+    });
 
     // Keep the token in localStorage as soon as the server issues one, so a
     // reload or a phone lock reconnects the Player instead of asking to join.
@@ -279,6 +307,7 @@ export default class PlayPage {
       if (!you) return;
       localStorage.setItem(PLAYER_TOKEN_KEY, you.token);
       this.sessionEnded.set(false);
+      this.rejoinedElsewhere.set(false);
     });
   }
 
@@ -315,11 +344,26 @@ export default class PlayPage {
     }
   }
 
+  protected editNickname(nickname: string): void {
+    this.nickname.set(nickname);
+    this.rejoinAs.set(undefined);
+  }
+
   protected async join(event: Event): Promise<void> {
     event.preventDefault();
     this.joinError.set(undefined);
+    this.rejoinAs.set(undefined);
     // The server trims the Nickname and words any refusal.
     const ack = await this.session.sendWithAck({ type: 'joinSession', nickname: this.nickname() });
+    if (ack.ok) return;
+    if (ack.rejoinAs) this.rejoinAs.set(ack.rejoinAs);
+    else this.joinError.set(ack.error);
+  }
+
+  /** *Rejoin as …?*: takes over the offline Player holding `nickname`, keeping their Points. */
+  protected async rejoin(nickname: string): Promise<void> {
+    this.rejoinAs.set(undefined);
+    const ack = await this.session.sendWithAck({ type: 'rejoinSession', nickname });
     if (!ack.ok) this.joinError.set(ack.error);
   }
 }

@@ -9,6 +9,7 @@ import {
   type DisplayClosed,
   isLaptopDisplay,
   type LaptopDisplay,
+  PLAYER_REJOINED_EVENT,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
   SNAPSHOT_EVENT,
@@ -26,6 +27,7 @@ export interface SessionSocket {
   on(event: typeof DISPLAY_CLOSED_EVENT, listener: (closed: DisplayClosed) => void): void;
   on(event: typeof PLAYER_REMOVED_EVENT, listener: () => void): void;
   on(event: typeof PLAYER_TOKEN_REJECTED_EVENT, listener: () => void): void;
+  on(event: typeof PLAYER_REJOINED_EVENT, listener: () => void): void;
   emit(event: typeof COMMAND_EVENT, command: Command): void;
   emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck>;
   disconnect(): void;
@@ -76,6 +78,11 @@ export interface SessionConnection<D extends Display> {
    * with: the Session it joined has ended, by a server restart or a New Session.
    */
   onPlayerTokenRejected(listener: () => void): void;
+  /**
+   * Calls `listener` when the token this Player Controller reconnected with was given up: its Player
+   * rejoined under a new one from another Controller.
+   */
+  onPlayerRejoined(listener: () => void): void;
 }
 
 function closedMessage(display: LaptopDisplay, { reason }: DisplayClosed): string {
@@ -107,6 +114,7 @@ export function injectSession<D extends Display>(display: D): SessionConnection<
     closedMessage: closed.asReadonly(),
     onPlayerRemoved: (listener) => socket.on(PLAYER_REMOVED_EVENT, listener),
     onPlayerTokenRejected: (listener) => socket.on(PLAYER_TOKEN_REJECTED_EVENT, listener),
+    onPlayerRejoined: (listener) => socket.on(PLAYER_REJOINED_EVENT, listener),
   };
 }
 

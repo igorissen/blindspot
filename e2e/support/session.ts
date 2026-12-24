@@ -17,3 +17,18 @@ export async function startSession(host: Page): Promise<void> {
     await expect(host.locator('[data-phase]')).toHaveText('Joining', { timeout: 1_000 });
   }).toPass({ timeout: 10_000 });
 }
+
+/** Joins the Session as `nickname` from a phone, and waits until it is in. */
+export async function join(phone: Page, nickname: string): Promise<void> {
+  await phone.getByLabel('Nickname').fill(nickname);
+  await phone.getByRole('button', { name: 'Join' }).click();
+  await expect(phone.getByText(`Joined as ${nickname}`)).toBeVisible();
+}
+
+/** Ends the Session from a Reveal on the Host Console, confirming it, and shows the Final results. */
+export async function showFinalResults(host: Page): Promise<void> {
+  await host.getByRole('button', { name: 'More' }).click();
+  await host.getByRole('menuitem', { name: 'End Session' }).click();
+  await host.getByRole('button', { name: 'Yes, end it' }).click();
+  await host.getByRole('button', { name: 'Final results' }).click();
+}

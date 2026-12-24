@@ -1,4 +1,5 @@
 import {
+  PLAYER_REJOINED_EVENT,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
   type PlayerSnapshot,
@@ -49,6 +50,13 @@ describe('the Player Controller', () => {
 
   function receive(snapshot: PlayerSnapshot) {
     socket.emit(SNAPSHOT_EVENT, snapshot);
+    fixture.detectChanges();
+  }
+
+  /** Flushes the microtask queue: an ack resolves as a promise, then the signal updates. */
+  async function settle() {
+    await Promise.resolve();
+    await Promise.resolve();
     fixture.detectChanges();
   }
 
@@ -113,10 +121,7 @@ describe('the Player Controller', () => {
     socket.nextAck({ ok: false, error: 'That Nickname is taken.' });
 
     join('Alice');
-    // Flush the microtask queue: the ack resolves as a promise, then the signal updates.
-    await Promise.resolve();
-    await Promise.resolve();
-    fixture.detectChanges();
+    await settle();
 
     expect(alert()).toBe('That Nickname is taken.');
   });
@@ -218,12 +223,6 @@ describe('the Player Controller', () => {
         fixture.detectChanges();
       }
 
-      const flush = async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-        fixture.detectChanges();
-      };
-
       it('stacks a Title field above an Artist field, each with its own Send and Pass', () => {
         receive(GUESSING);
 
@@ -323,7 +322,7 @@ describe('the Player Controller', () => {
         socket.nextAck({ ok: false, error: 'You already sent or passed this field.' });
 
         fieldButton('title', 'Pass')?.click();
-        await flush();
+        await settle();
 
         expect(alert()).toBe('You already sent or passed this field.');
       });
@@ -341,7 +340,7 @@ describe('the Player Controller', () => {
         receive(GUESSING);
         socket.nextAck({ ok: false, error: 'Guessing is closed.' });
         fieldButton('title', 'Pass')?.click();
-        await flush();
+        await settle();
 
         receive({ ...GUESSING, round: { number: 2, roundEndsAt: 61_000 } });
 
@@ -542,11 +541,107 @@ describe('the Player Controller', () => {
       expect(finalRank()).toBe('You won! Final rank 1 · 9 points');
     });
 
-    it('tells a Controller with no Player that the Session has ended, with nothing to join', () => {
+    it('tells a Controller with no Player that the Session has ended, and offers to find their rank', () => {
       receive({ ...RESULTS, you: null, yourStanding: null });
 
       expect(text()).toContain('This Session has ended.');
-      expect(page().querySelector('input[name="nickname"]')).toBeNull();
+      expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
+      expect(page().querySelector('button[type="submit"]')?.textContent?.trim()).toBe(
+        'Find my rank',
+      );
+    });
+
+    it('offers to rejoin as the offline Player whose Nickname is typed, to show their final rank', async () => {
+      receive({ ...RESULTS, you: null, yourStanding: null });
+      socket.nextAck({
+        ok: false,
+        error: 'That Nickname belongs to a Player who is offline.',
+        rejoinAs: 'Alice',
+      });
+
+      join('alice');
+      await settle();
+
+      expect(socket.sent).toContainEqual({ type: 'joinSession', nickname: 'alice' });
+      expect(alert()).toBe('Rejoin as Alice?');
+    });
+  });
+
+  describe('when an offline Player holds the Nickname', () => {
+    const button = (label: string) =>
+      [...page().querySelectorAll('button')].find(
+        (candidate) => candidate.textContent?.trim() === label,
+      ) as HTMLButtonElement | undefined;
+
+    async function offered() {
+      receive(JOINING);
+      socket.nextAck({
+        ok: false,
+        error: 'That Nickname belongs to a Player who is offline.',
+        rejoinAs: 'Alice',
+      });
+      join('alice');
+      await settle();
+    }
+
+    it('offers to rejoin as that Player', async () => {
+      await offered();
+
+      expect(alert()).toBe('Rejoin as Alice?');
+      expect(button('Rejoin')).toBeDefined();
+    });
+
+    it('sends a rejoinSession command with the Player’s Nickname on the Player’s tap', async () => {
+      await offered();
+
+      button('Rejoin')!.click();
+      await settle();
+
+      expect(socket.sent.at(-1)).toEqual({ type: 'rejoinSession', nickname: 'Alice' });
+      expect(button('Rejoin')).toBeUndefined();
+    });
+
+    it('shows the refusal when the server refuses the rejoin', async () => {
+      await offered();
+      socket.nextAck({ ok: false, error: 'That Nickname is taken.' });
+
+      button('Rejoin')!.click();
+      await settle();
+
+      expect(alert()).toBe('That Nickname is taken.');
+      expect(button('Rejoin')).toBeUndefined();
+    });
+
+    it('drops the offer once the Player edits the Nickname', async () => {
+      await offered();
+
+      const input = page().querySelector('input[name="nickname"]') as HTMLInputElement;
+      input.value = 'Alicia';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(button('Rejoin')).toBeUndefined();
+    });
+  });
+
+  describe('when the Player rejoined from another phone', () => {
+    beforeEach(() => {
+      localStorage.setItem(PLAYER_TOKEN_KEY, 'tok-old');
+      open();
+      socket.emit(PLAYER_REJOINED_EVENT, undefined);
+      receive(JOINING);
+    });
+
+    it('says so, forgets the token and offers the join screen', () => {
+      expect(alert()).toBe('Rejoined on another phone.');
+      expect(localStorage.getItem(PLAYER_TOKEN_KEY)).toBeNull();
+      expect(page().querySelector('input[name="nickname"]')).not.toBeNull();
+    });
+
+    it('stops saying so once the Player joins again', () => {
+      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
+
+      expect(alert()).toBeUndefined();
     });
   });
 

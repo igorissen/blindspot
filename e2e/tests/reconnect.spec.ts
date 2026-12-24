@@ -1,17 +1,10 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
-import { startSession } from '../support/session.js';
+import { join, showFinalResults, startSession } from '../support/session.js';
 
 /** The Player Controller's section for one Guess field. */
 const field = (phone: Page, name: 'title' | 'artist') =>
   phone.locator(`[data-guess-field="${name}"]`);
-
-/** Joins the Session as `nickname` from a phone, and waits until it is in. */
-async function join(phone: Page, nickname: string): Promise<void> {
-  await phone.getByLabel('Nickname').fill(nickname);
-  await phone.getByRole('button', { name: 'Join' }).click();
-  await expect(phone.getByText(`Joined as ${nickname}`)).toBeVisible();
-}
 
 test('A Player reloads mid-Round on an iPhone, goes offline, and comes back after the Session ended', async ({
   page: host,
@@ -67,10 +60,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
 
   // The Session ends and a New Session begins: her old token is no longer known. The New Session stays
   // in Setup, as every scenario leaves the one server it shares with the next.
-  await host.getByRole('button', { name: 'More' }).click();
-  await host.getByRole('menuitem', { name: 'End Session' }).click();
-  await host.getByRole('button', { name: 'Yes, end it' }).click();
-  await host.getByRole('button', { name: 'Final results' }).click();
+  await showFinalResults(host);
   await host.getByRole('button', { name: 'New Session' }).click();
   await expect(host.locator('[data-phase]')).toHaveText('Setup');
 
