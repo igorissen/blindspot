@@ -11,8 +11,11 @@ export interface HostAudio {
   unlock(): void;
   /** Sets how loud the track plays, from 0 (silent) to 1 (full), without pausing it. */
   setVolume(volume: number): void;
-  /** Resolves once the track the server started for `round` is playing here. */
-  whenPlaying(round: number): Promise<void>;
+  /**
+   * Resolves once the track the server started, `trackId`, is playing here. A Round may try more
+   * than one track before one plays: the server skips each that fails.
+   */
+  whenPlaying(trackId: string): Promise<void>;
 }
 
 /** The audio under `MUSIC_SOURCE=fake`: it plays no sound, and its track is playing as soon as it is asked for. */

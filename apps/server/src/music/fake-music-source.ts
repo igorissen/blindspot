@@ -28,19 +28,25 @@ export interface FakePlaylist {
 
 /**
  * The in-memory music source behind `MUSIC_SOURCE=fake` and the tests: no
- * Spotify, no sound. It records every `play` and `pause`, and a test can make
- * its next call to a method fail.
+ * Spotify, no sound. It records every `play` and `pause` that succeeds, and a
+ * test can make its next call to a method fail, or every play of one track.
  */
 export class FakeMusicSource implements MusicSource {
   readonly plays: { trackId: string; offsetMs: number }[] = [];
   pauses = 0;
   private readonly failures = new Map<keyof MusicSource, Error>();
+  private readonly failingTracks = new Set<string>();
 
   constructor(private readonly playlists: FakePlaylist[] = DEMO_PLAYLISTS) {}
 
   /** Makes the next call to `method` reject with `error`. */
   failNext(method: keyof MusicSource, error = new Error(`The fake ${method} failed`)): void {
     this.failures.set(method, error);
+  }
+
+  /** Makes every play of `trackId` reject, as a track Spotify lists as playable but can't play. */
+  failTrack(trackId: string): void {
+    this.failingTracks.add(trackId);
   }
 
   signIn(): SignIn {
@@ -67,6 +73,7 @@ export class FakeMusicSource implements MusicSource {
 
   async play(trackId: string, offsetMs: number): Promise<void> {
     this.throwIfFailing('play');
+    if (this.failingTracks.has(trackId)) throw new Error(`The fake can't play track ${trackId}`);
     this.plays.push({ trackId, offsetMs });
   }
 

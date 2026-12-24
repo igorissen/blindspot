@@ -312,10 +312,16 @@ export interface TrackDetails {
   coverUrl: string | null;
 }
 
-/** The track the next Round plays, as the Host Console shows it between Rounds, by the id a Skip names. */
-export interface UpNext extends TrackDetails {
+/**
+ * A track as the Host Console shows it, with its id: a Skip names the track up next by it, and the
+ * Host Console's audio waits for the Round's track by it.
+ */
+export interface HostTrack extends TrackDetails {
   id: string;
 }
+
+/** The track the next Round plays, as the Host Console shows it between Rounds. */
+export type UpNext = HostTrack;
 
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
@@ -329,7 +335,7 @@ export interface HostSnapshot extends SnapshotBase {
    * The current Round with its track and every Player's Guesses as they arrive, in join order,
    * which the Host Console always shows; `null` before the first Round.
    */
-  round: (RoundTimer & { track: TrackDetails; guesses: NamedGuesses[] }) | null;
+  round: (RoundTimer & { track: HostTrack; guesses: NamedGuesses[] }) | null;
   /**
    * How many tracks of the Session have no Round yet, so *Start Round* is unavailable once it is 0;
    * 0 in Setup, before the Playlist is shuffled.
@@ -342,6 +348,16 @@ export interface HostSnapshot extends SnapshotBase {
   upNext: UpNext | null;
   /** Every Player's final Standing, best first, at the Results; `null` until then. */
   standings: HostStanding[] | null;
+  /**
+   * The tracks that failed to play in a row since a track last played, oldest first: each was
+   * skipped before its Round opened, with a toast.
+   */
+  failedTracks: TrackDetails[];
+  /**
+   * Whether play stopped between Rounds because too many tracks failed to play in a row, until the
+   * Host starts a Round again. Play also stops, with this `false`, once no track is left to try.
+   */
+  playbackStopped: boolean;
 }
 
 /** One Player's line in the final Standings the Host Console shows. */

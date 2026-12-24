@@ -3,6 +3,7 @@ import {
   type BoardPlayerCard,
   type GuessField,
   type HostSnapshot,
+  type HostTrack,
   type HostStanding,
   type NamedGuesses,
   type PlayerDrafts,
@@ -58,6 +59,8 @@ const PROJECTIONS: {
     tracksLeft: tracksLeft(state),
     upNext: upNext(state),
     standings: resultsStandings(state)?.map(toStanding) ?? null,
+    failedTracks: state.failedTracks.map(trackDetails),
+    playbackStopped: state.playbackStopped,
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -183,7 +186,7 @@ function hostRound(state: SessionState, round: Round): HostSnapshot['round'] {
   const { players } = state;
   return {
     ...roundTimer(round),
-    track: trackDetails(round.track),
+    track: hostTrack(round.track),
     guesses: takingPart(round, players).map((player) => judgedGuesses(state, round, player)),
   };
 }
@@ -307,7 +310,12 @@ function revealedGuesses<T>(
 /** The next Round's track, which only the Host Console sees, with the id a Skip names it by. */
 function upNext(state: SessionState): UpNext | null {
   const track = nextTrack(state);
-  return track && { id: track.id, ...trackDetails(track) };
+  return track && hostTrack(track);
+}
+
+/** A track as only the Host Console sees it: with its id. */
+function hostTrack(track: Track): HostTrack {
+  return { id: track.id, ...trackDetails(track) };
 }
 
 function trackDetails({ title, artists, coverUrl }: Track): TrackDetails {

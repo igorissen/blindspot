@@ -31,6 +31,8 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     tracksLeft: 10,
     upNext: null,
     standings: null,
+    failedTracks: [],
+    playbackStopped: false,
   },
   board: {
     phase: 'joining',

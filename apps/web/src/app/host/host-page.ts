@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   linkedSignal,
@@ -86,6 +87,12 @@ import { WINNER_SOUND } from './winner-sound';
         </button>
       }
       <p data-phase>{{ phase() }}</p>
+      @if (skippedToast(); as toast) {
+        <p role="status" data-toast>{{ toast }}</p>
+      }
+      @if (snapshot()?.playbackStopped) {
+        <p role="alert">Playback keeps failing: check Spotify</p>
+      }
 
       @if (snapshot(); as snapshot) {
         @if (snapshot.players.length > 0) {
@@ -577,6 +584,8 @@ export default class HostPage {
    * it or the Round ends; a Round started from this page plays here already.
    */
   protected readonly roundToResume = signal<number | null>(null);
+  /** The toast naming the last track skipped because it failed to play, while it shows. */
+  protected readonly skippedToast = signal<string | null>(null);
   /** Whether the Host is asked to confirm *End Session*: Esc or Cancel keeps the Session going. */
   protected readonly confirmingEnd = signal(false);
   /** Why the server refused *Final results*, shown beside the button. */
@@ -637,6 +646,15 @@ export default class HostPage {
           run: () => this.session.send({ type: 'startSession' }),
         };
       case 'joining':
+        // Only tracks failing to play leave Joining with none: a Skip keeps the last one.
+        if (snapshot.tracksLeft === 0) {
+          return {
+            label: 'Start Round',
+            disabled: true,
+            hint: 'No track is left to play: go back to Setup to pick a Playlist.',
+            run: () => undefined,
+          };
+        }
         if (snapshot.players.length === 0) {
           return {
             label: 'Start Round',
@@ -745,34 +763,55 @@ export default class HostPage {
       });
     });
 
-    // Report each Round's track playing once, when the audio starts it: the server starts the timer then.
-    let reportedRound = 0;
-    // Which wait for a track is current: a voided Round's wait no longer is, since the Round after
-    // it takes its number and must report only its own track playing.
+    // Report each track the server tries for a Round playing once, when the audio starts it: the
+    // server starts the timer then. A Round tries the next track in its place when one fails, and
+    // the Round after a voided one takes its number, so a wait is for one track of one Round.
+    let waitKey: string | null = null;
+    // Which wait is current: only it may report, so a track the server skipped, or the track of a
+    // Round that ended, never starts the timer of the next.
     let currentWait = 0;
     effect(() => {
       const snapshot = this.snapshot();
       const round = snapshot?.round;
-      if (snapshot?.phase === 'voided' && round) {
-        reportedRound = round.number - 1;
+      if (snapshot?.phase !== 'round' || !round) {
+        waitKey = null;
         currentWait++;
+        return;
       }
-      if (snapshot?.phase !== 'round' || !round || round.roundEndsAt !== null) return;
-      if (round.number <= reportedRound) return;
+      if (round.roundEndsAt !== null) return;
       // A page opened mid-Round plays nothing until the Host's resume click: report from then on.
       if (this.roundToResume() === round.number) return;
-      const { number } = round;
-      reportedRound = number;
+      const { number, track } = round;
+      const key = `${number}:${track.id}`;
+      if (key === waitKey) return;
+      waitKey = key;
       const wait = ++currentWait;
-      this.audio.whenPlaying(number).then(
+      // A track that fails here is left to the server, which skips it once its playback timeout passes.
+      this.audio.whenPlaying(track.id).then(
         () => {
-          if (wait === currentWait) this.session.send({ type: 'trackPlaying', round: number });
+          if (wait === currentWait) {
+            this.session.send({ type: 'trackPlaying', round: number, trackId: track.id });
+          }
         },
-        // Wait again on the next snapshot: skipping a track that never plays comes with #55.
-        () => {
-          if (wait === currentWait) reportedRound = number - 1;
-        },
+        () => undefined,
       );
+    });
+
+    // Toast each track the server skipped because it failed to play, as its failure arrives, for
+    // a few seconds: a later snapshot of the same failures leaves it to go away on time.
+    // A page opening on earlier failures toasts none of them: only those that arrive while it is open.
+    let failedCount: number | undefined;
+    let toastTimer: ReturnType<typeof setTimeout> | undefined;
+    inject(DestroyRef).onDestroy(() => clearTimeout(toastTimer));
+    effect(() => {
+      const failed = this.snapshot()?.failedTracks;
+      if (!failed) return;
+      const grew = failedCount !== undefined && failed.length > failedCount;
+      failedCount = failed.length;
+      if (!grew) return;
+      this.skippedToast.set(`Track “${failed[failed.length - 1].title}” couldn’t play, skipped`);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => this.skippedToast.set(null), TOAST_MS);
     });
 
     // Play the winner sound once, as the Session moves from the Reveal, or a voided last Round, to
@@ -1002,6 +1041,9 @@ function storedVolume(): number {
   const { volume } = loadHostPreferences();
   return typeof volume === 'number' && volume >= 0 && volume <= 100 ? volume : 100;
 }
+
+/** How long the toast for a skipped track shows. */
+const TOAST_MS = 6_000;
 
 function percent(fraction: number): number {
   return Math.round(fraction * 100);

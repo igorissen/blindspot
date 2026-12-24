@@ -55,6 +55,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   private readonly tokenSockets = new Map<PlayerToken, Set<Socket>>();
   /** Cancels the Round timeout scheduled last: only one Round runs at a time. */
   private cancelTimeout: (() => void) | undefined;
+  /** Cancels the playback timeout scheduled last: only the track asked for last can still start. */
+  private cancelPlaybackTimeout: (() => void) | undefined;
   private readonly effects = new EffectRunner(
     {
       broadcast: () => this.broadcast(),
@@ -90,14 +92,16 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             }),
           ),
         ),
-      playTrack: ({ trackId, offsetMs }) => {
-        // A track that fails to play is skipped by a later ticket (#55): for now it is logged.
-        this.music
-          .play(trackId, offsetMs)
-          .catch((error: unknown) =>
-            this.logger.error(`The music source failed to play track ${trackId}`, stackOf(error)),
-          );
-      },
+      playTrack: ({ round, trackId, offsetMs }) =>
+        this.reportBack(
+          this.music.play(trackId, offsetMs).then(
+            () => undefined,
+            (error: unknown) => {
+              this.logger.error(`The music source failed to play track ${trackId}`, stackOf(error));
+              return { type: 'trackFailed', round, trackId };
+            },
+          ),
+        ),
       pauseAudio: () => {
         this.music
           .pause()
@@ -113,6 +117,17 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             this.dispatch({ type: 'roundTimedOut', round });
           } catch (error) {
             this.logger.error(`The timeout of Round ${round} failed`, stackOf(error));
+          }
+        });
+      },
+      schedulePlaybackTimeout: ({ round, trackId, delayMs }) => {
+        this.cancelPlaybackTimeout?.();
+        this.cancelPlaybackTimeout = this.clock.schedule(delayMs, () => {
+          this.cancelPlaybackTimeout = undefined;
+          try {
+            this.dispatch({ type: 'playbackTimedOut', round, trackId });
+          } catch (error) {
+            this.logger.error(`The playback timeout of track ${trackId} failed`, stackOf(error));
           }
         });
       },
@@ -305,10 +320,13 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     return refusal;
   }
 
-  /** Feeds the core the command an adapter reports once its work is done. A failure is logged, never left unhandled. */
-  private reportBack(command: Promise<SessionCommand>): void {
+  /**
+   * Feeds the core the command an adapter reports once its work is done, if it has one to report.
+   * A failure is logged, never left unhandled.
+   */
+  private reportBack(command: Promise<SessionCommand | undefined>): void {
     command
-      .then((settled) => this.dispatch(settled))
+      .then((settled) => settled && this.dispatch(settled))
       .catch((error: unknown) => this.logger.error('An adapter report failed', stackOf(error)));
   }
 

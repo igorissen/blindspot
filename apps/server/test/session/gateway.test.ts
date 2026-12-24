@@ -96,6 +96,8 @@ describe('the Session gateway', () => {
         tracksLeft: 0,
         upNext: null,
         standings: null,
+        failedTracks: [],
+        playbackStopped: false,
       },
     ]);
   });
@@ -351,6 +353,8 @@ describe('the Session gateway', () => {
         // The server shuffles with a random seed, so either playable track may be up next.
         upNext: expect.objectContaining({ id: expect.stringMatching(/^p[14]$/) }),
         standings: null,
+        failedTracks: [],
+        playbackStopped: false,
       },
       {
         phase: 'joining',
@@ -874,7 +878,9 @@ describe('the Session gateway', () => {
 
       server.clock.advance(800);
       const playingAt = server.clock.now();
-      expect(await send(host, { type: 'trackPlaying', round: 1 })).toEqual({ ok: true });
+      expect(await send(host, { type: 'trackPlaying', round: 1, trackId: 'only-track' })).toEqual({
+        ok: true,
+      });
 
       const timed = (snapshot: { round: { roundEndsAt: number | null } | null }) =>
         snapshot.round?.roundEndsAt != null;
@@ -889,7 +895,7 @@ describe('the Session gateway', () => {
     async function playing(music?: FakeMusicSource) {
       const displays = await joined(music);
       await send(displays.host, { type: 'startRound' });
-      await send(displays.host, { type: 'trackPlaying', round: 1 });
+      await send(displays.host, { type: 'trackPlaying', round: 1, trackId: 'only-track' });
       return displays;
     }
 
@@ -972,7 +978,7 @@ describe('the Session gateway', () => {
         await bob.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Bob' });
         await bob.snapshotWhere((snapshot) => snapshot.you !== null);
         await send(displays.host, { type: 'startRound' });
-        await send(displays.host, { type: 'trackPlaying', round: 1 });
+        await send(displays.host, { type: 'trackPlaying', round: 1, trackId: 'only-track' });
         await bob.snapshotWhere((snapshot) => snapshot.round?.roundEndsAt != null);
         return { ...displays, alice: displays.player, bob };
       }
@@ -1293,6 +1299,117 @@ describe('the Session gateway', () => {
         error: 'Wait for at least one Player to join before the first Round.',
       });
       expect(server.music.plays).toEqual([]);
+    });
+  });
+
+  describe('a track that fails to play', () => {
+    /** Five playable tracks, so play can stop after 3 failures with tracks left. */
+    const five = () =>
+      new FakeMusicSource([
+        {
+          id: 'five',
+          name: 'Five',
+          items: ['f1', 'f2', 'f3', 'f4', 'f5'].map((id) => ({
+            kind: 'track' as const,
+            id,
+            title: `Song ${id}`,
+            artists: ['Band'],
+          })),
+        },
+      ]);
+
+    /** A Session in Joining with Alice in, from a Host Console and a Board, its tracks shuffled. */
+    async function joined() {
+      await server.close();
+      server = await startTestServer({ music: five() });
+      const host = await server.connect('host');
+      await send(host, { type: 'pickPlaylist', playlistId: 'five' });
+      await host.snapshotWhere(loadedParty);
+      await send(host, { type: 'startSession' });
+      const board = await server.connect('board');
+      const player = await server.connect('play');
+      await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+      const { upNext } = await host.snapshotWhere((snapshot) => snapshot.players.length === 1);
+      return { host, board, firstTrackId: upNext!.id };
+    }
+
+    /** The track the Host Console shows for the Round still starting. */
+    const starting = (host: TestDisplay<'host'>) =>
+      host.snapshotWhere((snapshot) => snapshot.phase === 'round');
+
+    it('skips a track the music source fails to play, and plays the next one in the same Round', async () => {
+      const { host, board, firstTrackId } = await joined();
+      server.music.failTrack(firstTrackId);
+
+      expect(await send(host, { type: 'startRound' })).toEqual({ ok: true });
+
+      const skipped = await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 1);
+      expect(skipped.phase).toBe('round');
+      expect(skipped.round?.number).toBe(1);
+      expect(skipped.failedTracks[0].title).toBe(`Song ${firstTrackId}`);
+      expect(server.music.plays).toHaveLength(1);
+      expect(server.music.plays[0].trackId).not.toBe(firstTrackId);
+      await send(host, { type: 'listPlaylists' }); // a round trip, so the skip's broadcast has arrived
+      expect(board.snapshots.at(-1)).toMatchObject({
+        phase: 'round',
+        round: { number: 1, roundEndsAt: null },
+      });
+    });
+
+    it('skips a track the Host Console has not reported playing within 5 s', async () => {
+      const { host, firstTrackId } = await joined();
+      await send(host, { type: 'startRound' });
+      await starting(host);
+
+      server.clock.advance(4_999);
+      await send(host, { type: 'listPlaylists' }); // a round trip, so a late broadcast would have arrived
+      expect(host.snapshots.at(-1)?.failedTracks).toEqual([]);
+      server.clock.advance(1);
+
+      const skipped = await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 1);
+      expect(skipped.failedTracks[0].title).toBe(`Song ${firstTrackId}`);
+      expect(server.music.plays.map(({ trackId }) => trackId)).toEqual([
+        firstTrackId,
+        server.music.plays[1].trackId,
+      ]);
+      expect(server.music.plays[1].trackId).not.toBe(firstTrackId);
+    });
+
+    it('opens the Round once the next track plays, not on a late report for the skipped one', async () => {
+      const { host, board, firstTrackId } = await joined();
+      await send(host, { type: 'startRound' });
+      server.clock.advance(5_000);
+      const skipped = await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 1);
+
+      await send(host, { type: 'trackPlaying', round: 1, trackId: firstTrackId });
+      await send(host, { type: 'listPlaylists' }); // a round trip, so a broadcast would have arrived
+      expect(board.snapshots.at(-1)?.round?.roundEndsAt).toBeNull();
+
+      await send(host, { type: 'trackPlaying', round: 1, trackId: skipped.round!.track.id });
+      const opened = await board.snapshotWhere((snapshot) => snapshot.round?.roundEndsAt != null);
+      server.clock.advance(5_000);
+      await send(host, { type: 'listPlaylists' });
+
+      expect(opened.round?.number).toBe(1);
+      expect(server.music.plays).toHaveLength(2);
+      expect(host.snapshots.at(-1)?.failedTracks).toEqual([]);
+    });
+
+    it('stops between Rounds after 3 failures in a row, and pauses the music', async () => {
+      const { host, board } = await joined();
+      await send(host, { type: 'startRound' });
+
+      server.clock.advance(15_000);
+
+      const stopped = await host.snapshotWhere((snapshot) => snapshot.failedTracks.length === 3);
+      expect(stopped.phase).toBe('joining');
+      expect(stopped.playbackStopped).toBe(true);
+      expect(stopped.tracksLeft).toBe(2);
+      expect(server.music.plays).toHaveLength(3);
+      expect(server.music.pauses).toBe(1);
+      expect((await board.snapshotWhere((snapshot) => snapshot.phase === 'joining')).round).toBe(
+        null,
+      );
     });
   });
 });
