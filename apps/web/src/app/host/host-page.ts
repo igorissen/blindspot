@@ -30,6 +30,7 @@ import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { pointsLabel, pointsWon } from '../session/score-labels';
+import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
@@ -718,6 +719,8 @@ export default class HostPage {
   private playlistToRestore = loadHostPreferences().playlistId;
 
   constructor() {
+    keepScreenAwake();
+
     // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
     effect(() => {
       const volume = this.volume() / 100;

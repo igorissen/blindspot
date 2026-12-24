@@ -2,6 +2,8 @@ import { DISPLAY_CLOSED_EVENT, type HostSnapshot, SNAPSHOT_EVENT } from '@blinds
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
+import { FakeWakeLock } from '../session/fake-wake-lock';
+import { SCREEN_WAKE_LOCK } from '../session/screen-wake-lock';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
 import { HOST_AUDIO, type HostAudio } from './host-audio';
@@ -96,18 +98,21 @@ describe('the Host Console', () => {
   let socket: FakeSessionSocket;
   let audio: RecordingHostAudio;
   let winnerSound: RecordingWinnerSound;
+  let wakeLock: FakeWakeLock;
 
   /** Opens the Host Console, as a fresh page load would. */
   function open() {
     const sockets = fakeSessionSockets();
     audio = new RecordingHostAudio();
     winnerSound = new RecordingWinnerSound();
+    wakeLock = new FakeWakeLock();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
         { provide: HOST_AUDIO, useValue: audio },
         { provide: WINNER_SOUND, useValue: winnerSound },
+        { provide: SCREEN_WAKE_LOCK, useValue: wakeLock },
       ],
     });
     fixture = TestBed.createComponent(HostPage);
@@ -174,6 +179,37 @@ describe('the Host Console', () => {
     receive({ ...LISTED, signIn });
 
     expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
+  });
+
+  describe('the Screen Wake Lock', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+    it('keeps the laptop awake while the Host Console is open', async () => {
+      await settle();
+
+      expect(wakeLock.held).toBe(1);
+    });
+
+    it('takes the lock again when the Host Console is back in view', async () => {
+      await settle();
+
+      wakeLock.hidePage();
+      await settle();
+      expect(wakeLock.held).toBe(0);
+      wakeLock.showPage();
+      await settle();
+
+      expect(wakeLock.held).toBe(1);
+    });
+
+    it('lets the lock go once the Host Console closes', async () => {
+      await settle();
+
+      fixture.destroy();
+      await settle();
+
+      expect(wakeLock.held).toBe(0);
+    });
   });
 
   describe('while the Host is signed out of Spotify', () => {
