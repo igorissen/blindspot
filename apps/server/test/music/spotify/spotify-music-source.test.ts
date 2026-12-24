@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MusicSourceError } from '../../../src/music/music-source.js';
 import { SpotifyAuth } from '../../../src/music/spotify/spotify-auth.js';
 import { SpotifyMusicSource } from '../../../src/music/spotify/spotify-music-source.js';
 import {
+  DEVICE,
   FakeSpotifyFetch,
   FRIDAY_NIGHT_CLASSICS,
   SPOTIFY_TOKEN_URL,
@@ -18,6 +19,8 @@ const FRIDAY_PLAYLIST = WEB_API.playlist(FRIDAY);
 const FRIDAY_ITEMS = WEB_API.items(FRIDAY);
 const FRIDAY_ITEMS_PAGE_2 = WEB_API.itemsPage2(FRIDAY);
 const TOP_HITS = TODAYS_TOP_HITS;
+const PLAY = WEB_API.play(DEVICE);
+const PAUSE = WEB_API.pause(DEVICE);
 
 describe('the Spotify music source', () => {
   let spotify: FakeSpotifyFetch;
@@ -198,6 +201,100 @@ describe('the Spotify music source', () => {
       expect(
         spotify.requests.filter(({ url }) => url.startsWith('https://api.spotify.com')),
       ).toEqual([]);
+    });
+  });
+
+  describe('playing on the Host Console', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('starts the track on the Host Console’s device at the Round’s start position', async () => {
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY);
+
+      await music.play('4uLU6hMCjMI75M1A2tKUQC', 42_000);
+
+      const [request] = spotify.requests.filter(({ url }) => url === PLAY);
+      expect(request?.method).toBe('PUT');
+      expect(request?.headers.get('authorization')).toBe(
+        'Bearer BQAccessTokenFromTheAuthorizationCode',
+      );
+      expect(request?.headers.get('content-type')).toBe('application/json');
+      expect(JSON.parse(request?.body ?? '')).toEqual({
+        uris: ['spotify:track:4uLU6hMCjMI75M1A2tKUQC'],
+        position_ms: 42_000,
+      });
+    });
+
+    it('plays on the device the Host Console reported last, as a reload gives it a new one', async () => {
+      music.useDevice('an-earlier-device');
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY);
+
+      await music.play('4uLU6hMCjMI75M1A2tKUQC', 0);
+
+      expect(spotify.requests.map(({ url }) => url)).toContain(PLAY);
+    });
+
+    it('waits for the Host Console’s device when it has not reported one yet', async () => {
+      spotify.respondEmpty(PLAY);
+
+      const playing = music.play('4uLU6hMCjMI75M1A2tKUQC', 0);
+      music.useDevice(DEVICE);
+      await playing;
+
+      expect(spotify.requests.map(({ url }) => url)).toContain(PLAY);
+    });
+
+    it('gives up on a device well before the server’s playback timeout skips the track', async () => {
+      vi.useFakeTimers();
+
+      const playing = music.play('4uLU6hMCjMI75M1A2tKUQC', 0);
+      const failed = expect(playing).rejects.toThrow(
+        'The Host Console’s player isn’t ready. Reload the Host Console.',
+      );
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      await failed;
+      await expect(playing).rejects.toThrow(MusicSourceError);
+    });
+
+    it('tells the Host Blindspot needs Spotify Premium when playing answers 403 PREMIUM_REQUIRED', async () => {
+      music.useDevice(DEVICE);
+      spotify.respond(PLAY, 'error-premium-required', 403);
+
+      await expect(music.play('4uLU6hMCjMI75M1A2tKUQC', 0)).rejects.toThrow(
+        'Blindspot needs Spotify Premium.',
+      );
+    });
+
+    it('fails when Spotify no longer knows the device', async () => {
+      music.useDevice(DEVICE);
+      spotify.respond(PLAY, 'error-device-not-found', 404);
+
+      await expect(music.play('4uLU6hMCjMI75M1A2tKUQC', 0)).rejects.toThrow(
+        `Spotify answered 404 to ${PLAY}`,
+      );
+    });
+
+    it('pauses the Host Console’s device', async () => {
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PAUSE);
+
+      await music.pause();
+
+      const [request] = spotify.requests.filter(({ url }) => url === PAUSE);
+      expect(request?.method).toBe('PUT');
+      expect(request?.headers.get('authorization')).toBe(
+        'Bearer BQAccessTokenFromTheAuthorizationCode',
+      );
+    });
+
+    it('pauses nothing before the Host Console reported a device, since nothing plays there', async () => {
+      await music.pause();
+
+      expect(spotify.requests.filter(({ url }) => url.includes('/me/player'))).toEqual([]);
     });
   });
 });

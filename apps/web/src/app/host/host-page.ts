@@ -827,6 +827,7 @@ export default class HostPage {
     effect(() => {
       const snapshot = this.snapshot();
       if (!snapshot) return;
+      this.audio.connect(snapshot.signIn);
       if (!askedForPlaylists && snapshot.signIn.status !== 'signedOut') {
         askedForPlaylists = true;
         this.session.send({ type: 'listPlaylists' });

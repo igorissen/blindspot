@@ -22,20 +22,28 @@ describe('the production build', () => {
 
   const read = (file: string) => readFileSync(join(browserDir, file), 'utf8');
 
+  /** `files` and every file they import statically, as a browser loads them. */
+  const withStaticImports = (files: string[]): Set<string> => {
+    const pending = [...files];
+    const loaded = new Set<string>();
+    while (pending.length > 0) {
+      const file = pending.pop()!;
+      if (loaded.has(file)) continue;
+      loaded.add(file);
+      pending.push(...[...read(file).matchAll(STATIC_IMPORT)].map(([, src]) => src));
+    }
+    return loaded;
+  };
+
   beforeAll(() => {
     outDir = mkdtempSync(join(tmpdir(), 'blindspot-web-build-'));
     execFileSync('npx', ['ng', 'build', '--output-path', outDir], { stdio: 'pipe' });
     browserDir = join(outDir, 'browser');
 
     // What a phone loads before navigating: index.html's scripts and everything they import statically.
-    const pending = [...read('index.html').matchAll(INDEX_SCRIPT)].map(([, src]) => src);
-    initialFiles = new Set();
-    while (pending.length > 0) {
-      const file = pending.pop()!;
-      if (initialFiles.has(file)) continue;
-      initialFiles.add(file);
-      pending.push(...[...read(file).matchAll(STATIC_IMPORT)].map(([, src]) => src));
-    }
+    initialFiles = withStaticImports(
+      [...read('index.html').matchAll(INDEX_SCRIPT)].map(([, src]) => src),
+    );
     allFiles = readdirSync(browserDir).filter((file) => file.endsWith('.js'));
   }, 120_000);
 
@@ -58,5 +66,15 @@ describe('the production build', () => {
     const filesWithValibot = allFiles.filter((file) => /valibot|ValiError/i.test(read(file)));
 
     expect(filesWithValibot).toEqual([]);
+  });
+
+  it('ships no Spotify code to the Player Controller: only the Host Console plays music (ADR 0002)', () => {
+    const isSpotify = (file: string) =>
+      /sdk\.scdn\.co|onSpotifyWebPlaybackSDKReady|\/api\/spotify\//.test(read(file));
+    const playPage = allFiles.filter((file) => read(file).includes('bs-play-page'));
+    const loadedByPhones = withStaticImports([...initialFiles, ...playPage]);
+
+    expect(allFiles.filter(isSpotify)).not.toHaveLength(0);
+    expect([...loadedByPhones].filter(isSpotify)).toEqual([]);
   });
 });

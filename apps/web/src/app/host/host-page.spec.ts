@@ -33,12 +33,18 @@ class RecordingWinnerSound implements WinnerSound {
 /** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
 class RecordingHostAudio implements HostAudio {
   unlocks = 0;
+  /** Every sign-in the audio was readied with, oldest first. */
+  readonly connections: HostSnapshot['signIn'][] = [];
   /** Every volume set, from 0 to 1, oldest first. */
   readonly volumes: number[] = [];
   /** The id of every track waited for, oldest first. */
   readonly waited: string[] = [];
   /** The waits not settled yet, oldest first: a page may wait for the same track twice. */
   private readonly pending: { trackId: string; resolve: () => void; reject: () => void }[] = [];
+
+  connect(signIn: HostSnapshot['signIn']): void {
+    this.connections.push(signIn);
+  }
 
   unlock(): void {
     this.unlocks++;
@@ -182,6 +188,16 @@ describe('the Host Console', () => {
     receive({ ...LISTED, signIn });
 
     expect(socket.sent).toEqual([{ type: 'listPlaylists' }]);
+  });
+
+  it('readies the audio with each snapshot’s sign-in, so Spotify’s player connects once the Host signs in', () => {
+    receive(SIGNED_OUT);
+    receive({ ...LISTED, signIn: { status: 'signedIn' } });
+
+    expect(audio.connections).toEqual([
+      { status: 'signedOut', error: null },
+      { status: 'signedIn' },
+    ]);
   });
 
   describe('the Screen Wake Lock', () => {
