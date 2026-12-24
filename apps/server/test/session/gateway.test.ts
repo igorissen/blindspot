@@ -7,6 +7,7 @@ import {
   type DisplayClosed,
   type HostSnapshot,
   PLAYER_COLORS,
+  PLAYER_REJOINED_EVENT,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
   type RoundSettings,
@@ -700,6 +701,96 @@ describe('the Session gateway', () => {
       const back = await server.connect('play', token);
 
       expect(back.events).toEqual([PLAYER_REMOVED_EVENT]);
+    });
+
+    describe('rejoining under an offline Player’s Nickname', () => {
+      /** Alice joined and went offline: resolves with her old token. */
+      async function aliceOffline(host: TestDisplay<'host'>): Promise<string> {
+        const phone = await server.connect('play');
+        await phone.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+        const token = (await phone.snapshotWhere((s) => s.you !== null)).you!.token;
+        phone.socket.disconnect();
+        await host.snapshotWhere((s) => s.players.length === 1 && !s.players[0].online);
+        return token;
+      }
+
+      it('offers to rejoin as the offline Player when a join uses their Nickname', async () => {
+        const host = await startJoining();
+        await aliceOffline(host);
+        const phone = await server.connect('play');
+
+        const ack: CommandAck = await phone.socket.emitWithAck(COMMAND_EVENT, {
+          type: 'joinSession',
+          nickname: ' alice ',
+        });
+
+        expect(ack).toEqual({
+          ok: false,
+          error: 'That Nickname belongs to a Player who is offline.',
+          rejoinAs: 'Alice',
+        });
+      });
+
+      it('issues a new token on rejoin and brings the Player back online', async () => {
+        const host = await startJoining();
+        const old = await aliceOffline(host);
+        const phone = await server.connect('play');
+
+        const ack: CommandAck = await phone.socket.emitWithAck(COMMAND_EVENT, {
+          type: 'rejoinSession',
+          nickname: 'alice',
+        });
+
+        expect(ack).toEqual({ ok: true });
+        const you = (await phone.snapshotWhere((s) => s.you !== null)).you!;
+        expect(you.nickname).toBe('Alice');
+        expect(you.token).not.toBe(old);
+        const back = await host.snapshotWhere((s) => s.players[0]?.online === true);
+        expect(back.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
+
+        phone.socket.disconnect();
+        await host.snapshotWhere((s) => s.players[0]?.online === false);
+      });
+
+      it('tells a Controller that comes back with the old token its Player rejoined elsewhere', async () => {
+        const host = await startJoining();
+        const old = await aliceOffline(host);
+        const phone = await server.connect('play');
+        await phone.socket.emitWithAck(COMMAND_EVENT, { type: 'rejoinSession', nickname: 'Alice' });
+
+        const stale = await server.connect('play', old);
+
+        expect(stale.events).toEqual([PLAYER_REJOINED_EVENT]);
+        expect(stale.snapshots[0].you).toBeNull();
+      });
+
+      it('refuses to rejoin as a Player who is online', async () => {
+        await startJoining();
+        const alice = await server.connect('play');
+        await alice.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
+        const phone = await server.connect('play');
+
+        const ack: CommandAck = await phone.socket.emitWithAck(COMMAND_EVENT, {
+          type: 'rejoinSession',
+          nickname: 'Alice',
+        });
+
+        expect(ack).toEqual({ ok: false, error: 'That Nickname is taken.' });
+      });
+
+      it('refuses a rejoin from a Controller that already joined', async () => {
+        const host = await startJoining();
+        await aliceOffline(host);
+        const bob = await server.connect('play');
+        await bob.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Bob' });
+
+        const ack: CommandAck = await bob.socket.emitWithAck(COMMAND_EVENT, {
+          type: 'rejoinSession',
+          nickname: 'Alice',
+        });
+
+        expect(ack).toEqual({ ok: false, error: 'This Controller already joined.' });
+      });
     });
 
     it('refuses removePlayer from a Player Controller', async () => {

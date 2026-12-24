@@ -75,6 +75,11 @@ export interface SessionState {
    * offline then is told when it comes back with one.
    */
   removedTokens: PlayerToken[];
+  /**
+   * The tokens Players held before they rejoined under a new one, so a Player Controller that comes
+   * back with an old one is told its Player rejoined elsewhere.
+   */
+  rejoinedTokens: PlayerToken[];
   /** The Round playing or last revealed, `null` before the first Round. */
   round: Round | null;
   /**
@@ -174,27 +179,35 @@ export type AdapterCommand =
   | { type: 'roundTimedOut'; round: number };
 
 /**
- * A command the core decides on. `joinSession` carries the token the gateway
- * generated for the join from the Player's connected Controller: the core stays
- * pure and never invents a token itself.
+ * A command the core decides on. `joinSession` and `rejoinSession` carry the token the gateway
+ * generated for the Player's connected Controller: the core stays pure and never invents a token
+ * itself.
  */
 export type SessionCommand =
   | Exclude<Command, { type: PlayerCommand['type'] }>
-  | { type: 'joinSession'; nickname: string; token: PlayerToken }
+  | WithToken<Extract<Command, { type: 'joinSession' | 'rejoinSession' }>>
   | WithToken<GuessCommand>
   | WithToken<DraftCommand>
   | AdapterCommand;
 
 /** The commands a Player Controller sends: the gateway adds the token its socket holds. */
-type PlayerCommand = Extract<Command, { type: 'joinSession' }> | GuessCommand | DraftCommand;
+type PlayerCommand =
+  Extract<Command, { type: 'joinSession' | 'rejoinSession' }> | GuessCommand | DraftCommand;
 
 type WithToken<C> = C & { token: PlayerToken };
 
 /**
  * Why a join was refused, for the gateway to word into a message: the Session is not open yet or
- * has ended, it is full, or the Nickname is taken or invalid.
+ * has ended, it is full, or the Nickname is taken or invalid. A Nickname held by an offline Player
+ * is `rejoinable`: the Player Controller offers *Rejoin as …?* instead.
  */
-export type JoinRefusal = 'setup' | 'ended' | 'full' | 'taken' | 'invalid';
+export type JoinRefusal = 'setup' | 'ended' | 'full' | 'taken' | 'rejoinable' | 'invalid';
+
+/**
+ * Why a rejoin was refused: as a join, when the Session is not open or has ended or the Player is
+ * online again; or `nicknameFree` when no Player holds the Nickname any more, so the Controller joins with it.
+ */
+export type RejoinRefusal = Extract<JoinRefusal, 'setup' | 'ended' | 'taken'> | 'nicknameFree';
 
 /**
  * Why a Guess was refused: guessing is closed (before the track plays, or after the Round),
@@ -206,7 +219,7 @@ export type GuessRefusal = 'guessingClosed' | 'notJoined' | 'notInRound' | 'lock
  * Why a command was refused, for the gateway to word into a message: a join, a Guess, a first Round
  * with no Player, or a Round once every track has played or been skipped.
  */
-export type Refusal = JoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft';
+export type Refusal = JoinRefusal | RejoinRefusal | GuessRefusal | 'noPlayers' | 'noTracksLeft';
 
 export type Effect =
   /** Push a fresh snapshot to every connected display. */
@@ -258,6 +271,7 @@ export function initialSession(seed: number): SessionState {
     seed,
     players: [],
     removedTokens: [],
+    rejoinedTokens: [],
     round: null,
     roundScores: [],
   };
@@ -352,6 +366,8 @@ export function decide(state: SessionState, command: SessionCommand, now: number
       return overruleGuess(state, command.round, command.nickname, command.field);
     case 'joinSession':
       return join(state, command.nickname, command.token);
+    case 'rejoinSession':
+      return rejoin(state, command.nickname, command.token, now);
     case 'removePlayer':
       return removePlayer(state, command.nickname, now);
     case 'playerConnected':
@@ -634,9 +650,8 @@ function isLoading(state: SessionState, reference: string): boolean {
  * Decides a join: the phase must be open, the Nickname valid and free, and a slot free.
  * The joining Controller is connected, so the Player starts online.
  *
- * A Nickname held by an offline Player is refused too: reclaiming it is *Rejoin as …?*
- * (PRD #29), which revokes the old token. Until that exists, a second Player with the
- * same Nickname would take another slot and show twice on the Host Console.
+ * A Nickname held by an offline Player is refused as `rejoinable`: reclaiming it is *Rejoin as …?*
+ * (#52), a `rejoinSession`, so the Player keeps their slot and Points instead of showing twice.
  */
 function join(state: SessionState, rawNickname: string, token: PlayerToken): Decision {
   if (state.phase === 'setup') return refuse(state, 'setup');
@@ -645,21 +660,71 @@ function join(state: SessionState, rawNickname: string, token: PlayerToken): Dec
   if (nickname.length < NICKNAME_LIMITS.min || nickname.length > NICKNAME_LIMITS.max) {
     return refuse(state, 'invalid');
   }
+  // A held Nickname is checked first: rejoining under it takes no new slot.
+  const holder = nicknameHolder(state, nickname);
+  if (holder) return refuse(state, holder.offlineSince === null ? 'taken' : 'rejoinable');
   // One neon color per slot, so with none free the Session is full; a removed Player frees theirs.
   const color = PLAYER_COLORS.find((free) => state.players.every((other) => other.color !== free));
   if (!color) return refuse(state, 'full');
-  const normalizedNickname = normalize(nickname);
-  if (state.players.some((player) => player.normalizedNickname === normalizedNickname)) {
-    return refuse(state, 'taken');
-  }
   const player: Player = {
     token,
     nickname,
-    normalizedNickname,
+    normalizedNickname: normalize(nickname),
     color,
     offlineSince: null,
   };
   return { state: { ...state, players: [...state.players, player] }, effects: [BROADCAST] };
+}
+
+/**
+ * *Rejoin as …?* (#52): the Controller behind `token` takes over the offline Player who holds
+ * `rawNickname`, after its phone lost their token. The Player keeps their slot, color, Points,
+ * Guesses, Drafts and Host Calls under the new token, and comes back online; the old token is
+ * revoked. An offline Player's token has no Controller holding it, so no Controller needs telling now.
+ */
+function rejoin(
+  state: SessionState,
+  rawNickname: string,
+  token: PlayerToken,
+  now: number,
+): Decision {
+  if (state.phase === 'setup') return refuse(state, 'setup');
+  if (state.phase === 'results') return refuse(state, 'ended');
+  const holder = nicknameHolder(state, rawNickname);
+  if (!holder) return refuse(state, 'nicknameFree');
+  if (holder.offlineSince === null) return refuse(state, 'taken');
+  const old = holder.token;
+  const rekey = (other: PlayerToken) => (other === old ? token : other);
+  const players = state.players.map((player) =>
+    player === holder ? { ...player, token, offlineSince: null } : player,
+  );
+  const round = state.round && rekeyRound(state.round, rekey);
+  const roundScores = state.roundScores.map((scores) => ({
+    ...scores,
+    byPlayer: rekeyRecord(scores.byPlayer, rekey),
+  }));
+  const rejoinedTokens = [...state.rejoinedTokens, old];
+  return endIfEveryoneFinished({ ...state, players, round, roundScores, rejoinedTokens }, now);
+}
+
+/** `round` with every token passed through `rekey`. */
+function rekeyRound(round: Round, rekey: (token: PlayerToken) => PlayerToken): Round {
+  return {
+    ...round,
+    playerTokens: round.playerTokens.map(rekey),
+    guesses: round.guesses.map((made) => ({ ...made, token: rekey(made.token) })),
+    drafts: round.drafts.map((made) => ({ ...made, token: rekey(made.token) })),
+    judgements: round.judgements && rekeyRecord(round.judgements, rekey),
+    hostCalls: round.hostCalls.map((call) => ({ ...call, token: rekey(call.token) })),
+  };
+}
+
+/** `record` with every key passed through `rekey`. */
+function rekeyRecord<T>(
+  record: Record<PlayerToken, T>,
+  rekey: (token: PlayerToken) => PlayerToken,
+): Record<PlayerToken, T> {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [rekey(key), value]));
 }
 
 /**
@@ -794,6 +859,17 @@ export function isHostCall(round: Round, token: PlayerToken, field: GuessField):
 /** Whether `token` belonged to a Player the Host removed from this Session. */
 export function wasRemoved({ removedTokens }: SessionState, token: PlayerToken): boolean {
   return removedTokens.includes(token);
+}
+
+/** The Player whose Nickname matches `rawNickname` after Guess normalization, if any. */
+export function nicknameHolder(state: SessionState, rawNickname: string): Player | undefined {
+  const normalizedNickname = normalize(rawNickname);
+  return state.players.find((player) => player.normalizedNickname === normalizedNickname);
+}
+
+/** Whether `token` belonged to a Player who has since rejoined under a new token. */
+export function wasRejoined({ rejoinedTokens }: SessionState, token: PlayerToken): boolean {
+  return rejoinedTokens.includes(token);
 }
 
 /** Whether `token` belongs to a Player of the Session. */

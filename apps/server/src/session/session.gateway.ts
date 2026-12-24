@@ -13,6 +13,7 @@ import {
   type LaptopDisplay,
   MAX_PLAYERS,
   NICKNAME_LIMITS,
+  PLAYER_REJOINED_EVENT,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
   type PlayerToken,
@@ -150,13 +151,10 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
         // leaves the Controller free to join again.
         const token = playerToken && this.store.hasPlayer(playerToken) ? playerToken : undefined;
         this.playSockets.set(socket, token);
-        // A Player removed while their Controller was offline is told now; any other unknown
-        // token is from a Session that has ended, by a restart or a New Session.
-        if (playerToken && !token) {
-          socket.emit(
-            this.store.wasRemoved(playerToken) ? PLAYER_REMOVED_EVENT : PLAYER_TOKEN_REJECTED_EVENT,
-          );
-        }
+        // A Player removed while their Controller was offline, or who rejoined from another
+        // Controller since, is told now; any other unknown token is from a Session that has ended,
+        // by a restart or a New Session.
+        if (playerToken && !token) socket.emit(this.unknownTokenEvent(playerToken));
         // addTokenSocket broadcasts when the first socket for the token connects,
         // which already sends this socket its snapshot. Otherwise, send it directly.
         const broadcasted = token ? this.addTokenSocket(token, socket) : false;
@@ -168,6 +166,13 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
     } catch (error) {
       this.logger.error('A display failed to connect', stackOf(error));
     }
+  }
+
+  /** What a Player Controller is told when it connects with a token the Session no longer knows. */
+  private unknownTokenEvent(token: PlayerToken): string {
+    if (this.store.wasRemoved(token)) return PLAYER_REMOVED_EVENT;
+    if (this.store.wasRejoined(token)) return PLAYER_REJOINED_EVENT;
+    return PLAYER_TOKEN_REJECTED_EVENT;
   }
 
   handleDisconnect(socket: Socket): void {
@@ -234,8 +239,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
       return { ok: false, error: `Only the ${DISPLAY_NAMES[sender]} can send ${type}.` };
     }
     try {
-      if (command.output.type === 'joinSession') {
-        return this.handleJoin(socket, command.output.nickname);
+      if (command.output.type === 'joinSession' || command.output.type === 'rejoinSession') {
+        return this.handleJoin(socket, command.output);
       }
       if (isFieldCommand(command.output)) {
         return this.handleGuess(socket, command.output);
@@ -249,21 +254,27 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   /**
-   * Joins the Player Controller behind `socket` with `nickname`. The gateway generates the
-   * token (the core stays pure), then words any refusal the core returns into a message.
+   * Joins the Player Controller behind `socket` with `nickname`, or rejoins it as the offline Player
+   * who holds it. The gateway generates the token (the core stays pure), then words any refusal the
+   * core returns into a message; a join refused because an offline Player holds the Nickname names
+   * them, so the Controller can offer *Rejoin as …?*.
    *
    * A socket that already holds a token is refused before the core sees the command: which
    * socket holds which token is the gateway's bookkeeping, and the core knows no sockets.
    */
-  private handleJoin(socket: Socket, nickname: string): CommandAck {
+  private handleJoin(socket: Socket, { type, nickname }: JoinCommand): CommandAck {
     if (this.playSockets.get(socket)) {
       return { ok: false, error: 'This Controller already joined.' };
     }
     const token = randomUUID();
-    const { effects, refusal } = this.store.dispatch({ type: 'joinSession', nickname, token });
+    const { effects, refusal } = this.store.dispatch({ type, nickname, token });
+    if (refusal === 'rejoinable') {
+      const rejoinAs = this.store.nicknameHolder(nickname);
+      return { ok: false, error: refusalMessage(refusal), ...(rejoinAs && { rejoinAs }) };
+    }
     if (refusal) return { ok: false, error: refusalMessage(refusal) };
     this.playSockets.set(socket, token);
-    // The join already added the Player online; just track the socket for disconnect.
+    // The join or rejoin already put the Player online; just track the socket for disconnect.
     this.tokenSockets.set(token, new Set([socket]));
     this.effects.run(effects);
     return { ok: true };
@@ -364,6 +375,9 @@ interface ConnectedDisplay {
   display: Display;
 }
 
+/** A Player Controller's join, or rejoin as an offline Player, for which the gateway issues a token. */
+type JoinCommand = Extract<Command, { type: 'joinSession' | 'rejoinSession' }>;
+
 /** A Player Controller command on one Guess field, which the gateway names the Player of by token. */
 type FieldCommand = GuessCommand | DraftCommand;
 
@@ -393,6 +407,10 @@ function refusalMessage(reason: Refusal): string {
       return `This Session is full: it has ${MAX_PLAYERS} Players.`;
     case 'taken':
       return 'That Nickname is taken.';
+    case 'rejoinable':
+      return 'That Nickname belongs to a Player who is offline.';
+    case 'nicknameFree':
+      return 'No Player goes by that Nickname any more: join with it instead.';
     case 'invalid':
       return `Nicknames are ${NICKNAME_LIMITS.min}–${NICKNAME_LIMITS.max} characters.`;
     case 'guessingClosed':

@@ -206,8 +206,12 @@ export interface RacingPlayer extends BoardPlayerCard {
   marks: Record<GuessField, RaceMark | null>;
 }
 
-/** The server's acknowledgement of a command. */
-export type CommandAck = { ok: true } | { ok: false; error: string };
+/**
+ * The server's acknowledgement of a command. A join refused because an offline Player holds the
+ * Nickname names that Player in `rejoinAs`, as they appear, so the Player Controller can offer
+ * *Rejoin as …?* (#52).
+ */
+export type CommandAck = { ok: true } | { ok: false; error: string; rejoinAs?: string };
 
 /** Fields every snapshot carries. `serverNow` lets a display line its countdown up with the server's clock. */
 interface SnapshotBase {
@@ -437,3 +441,8 @@ export const PLAYER_REMOVED_EVENT = 'playerRemoved';
  * offers the join screen.
  */
 export const PLAYER_TOKEN_REJECTED_EVENT = 'playerTokenRejected';
+/**
+ * Sent to a Player Controller that connects with a token its Player gave up by rejoining under a
+ * new one from another Controller (#52). The phone says so and offers the join screen.
+ */
+export const PLAYER_REJOINED_EVENT = 'playerRejoined';

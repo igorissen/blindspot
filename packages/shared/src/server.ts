@@ -112,6 +112,14 @@ export const CommandSchema = v.variant('type', [
     type: v.literal('joinSession'),
     nickname: v.pipe(v.string(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
   }),
+  /**
+   * *Rejoin as …?*, once a join was refused because an offline Player holds the Nickname: the
+   * Controller takes that Player over under a new token, keeping their Points (#52).
+   */
+  v.object({
+    type: v.literal('rejoinSession'),
+    nickname: v.pipe(v.string(), v.maxLength(MAX_NICKNAME_INPUT_LENGTH)),
+  }),
   /** The Player Controller sends a Guess for one field, which locks it. The Send button needs text. */
   v.object({
     type: v.literal('sendGuess'),
@@ -155,6 +163,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   overruleGuess: 'host',
   removePlayer: 'host',
   joinSession: 'play',
+  rejoinSession: 'play',
   draftGuess: 'play',
   sendGuess: 'play',
   passGuess: 'play',
