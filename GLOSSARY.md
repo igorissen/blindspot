@@ -15,7 +15,7 @@ A person who joins a **Session** from a **Player Controller** and submits **Gues
 _Avoid_: User, participant, contestant
 
 **Nickname**:
-The name a **Player** types to join a **Session**, shown on the **Host Console** and on the **Board** next to the Player's avatar. It is trimmed and 1–16 characters long, and differs from every other Player's Nickname in the Session after **Guess** normalization.
+The name a **Player** types to join a **Session**, shown on the **Host Console** and on the **Board** next to the Player's avatar. It is trimmed and 1–16 characters long, and differs from every other Player's Nickname in the Session after **Guess** normalization. A Nickname held by an offline Player can't be joined with, but the **Player Controller** offers to rejoin as that Player: their phone may have lost what kept them in. Rejoining keeps their slot, neon color and **Points**, and the phone that held them before no longer does.
 _Avoid_: Username, handle, display name
 
 ### Displays
