@@ -1,0 +1,183 @@
+import type { Page, TestInfo } from '@playwright/test';
+import { expect, test } from '../support/phones.js';
+import { type RoundPlayer, playRoundToReveal } from '../support/reveal.js';
+import { showFinalResults } from '../support/session.js';
+
+/** The TV sizes the Board must fit at the Reveal: 16:9 and 16:10. 4K scales to the same canvas. */
+const TV_SIZES = [
+  { width: 1920, height: 1080 },
+  { width: 1920, height: 1200 },
+];
+
+/** A Nickname as wide as one can be: 16 W's, the longest a Nickname may be. */
+const WIDEST = 'W'.repeat(16);
+
+/** A wrong Guess, long enough to fill its field. */
+const LONG_GUESS = 'Somewhere Over The Neon Rainbow Tonight';
+
+/**
+ * `count` Players with 16-character Nicknames, every one starting with W. The 4th and 8th get the
+ * Title right, the 4th first, so they rank 1st and 2nd; everyone else ties on 0 Points, in join order.
+ */
+function players(count: number): RoundPlayer[] {
+  return Array.from({ length: count }, (_, index) => ({
+    nickname: index === 0 ? WIDEST : `WWWWWWWWWWWWW ${String(index + 1).padStart(2, '0')}`,
+    guess: ({ title }) =>
+      index === 3 || index === 7
+        ? { title, artist: null }
+        : { title: `${LONG_GUESS} ${index + 1}`, artist: `${LONG_GUESS} band` },
+  }));
+}
+
+/** What the Board's Reveal measures at one size, in canvas px where it says so. */
+interface RevealMeasures {
+  layout: string | null;
+  /** Each drawn part of the Reveal that is not wholly inside the Stage. */
+  clipped: string[];
+  /** Each Nickname that is cut short in its row. */
+  cutNicknames: string[];
+  /** The narrowest Guess field, in canvas px. */
+  narrowestGuess: number;
+  /** The smallest text drawn, in canvas px, and what it says. */
+  smallestText: { size: number; text: string };
+}
+
+/** Measures the Board's Reveal as the TV draws it. */
+function measure(board: Page): Promise<RevealMeasures> {
+  return board.evaluate(() => {
+    const stage = document.querySelector('.stage')!.getBoundingClientRect();
+    // One canvas px, as the Board's --px works it out.
+    const px = Math.min(innerWidth / 1920, innerHeight / 1080);
+    const revealed = document.querySelector('.revealed')!;
+    const visible = (element: Element) => !element.closest('.visually-hidden');
+
+    const clipped = [...revealed.querySelectorAll('*')]
+      .filter(visible)
+      .filter((element) => {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) return false;
+        // Half a pixel of slack for subpixel layout.
+        return (
+          box.top < stage.top - 0.5 ||
+          box.left < stage.left - 0.5 ||
+          box.bottom > stage.bottom + 0.5 ||
+          box.right > stage.right + 0.5
+        );
+      })
+      .map((element) => `${element.tagName.toLowerCase()}.${element.className}`);
+
+    const cutNicknames = [...revealed.querySelectorAll<HTMLElement>('.rows .nickname')]
+      .filter((nickname) => nickname.scrollWidth > nickname.clientWidth)
+      .map((nickname) => nickname.textContent ?? '');
+
+    const narrowestGuess = Math.min(
+      ...[...revealed.querySelectorAll('.rows .guess')].map(
+        (guess) => guess.getBoundingClientRect().width / px,
+      ),
+    );
+
+    let smallestText = { size: Infinity, text: '' };
+    const texts = document.createTreeWalker(revealed, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const parent = node.parentElement!;
+      if (!node.textContent?.trim() || !visible(parent)) continue;
+      const size = parseFloat(getComputedStyle(parent).fontSize) / px;
+      if (size < smallestText.size) smallestText = { size, text: node.textContent.trim() };
+    }
+
+    return {
+      layout: revealed.getAttribute('data-layout'),
+      clipped,
+      cutNicknames,
+      narrowestGuess,
+      smallestText,
+    };
+  });
+}
+
+/**
+ * Checks the Reveal fits the Board at each TV size, with nothing clipped, every Nickname in full,
+ * each Guess field at least 300 canvas px wide and no text below 26 canvas px. Attaches a screenshot
+ * of each size.
+ */
+async function expectRevealFits(
+  board: Page,
+  layout: 'roomy' | 'compact',
+  testInfo: TestInfo,
+): Promise<void> {
+  for (const size of TV_SIZES) {
+    await board.setViewportSize(size);
+    // The QR code and the cover settle in once they load.
+    await expect(board.locator('[data-join-qr] img')).toBeVisible();
+    const measures = await measure(board);
+    const at = `${size.width}×${size.height}`;
+
+    expect(measures.layout, at).toBe(layout);
+    expect(measures.clipped, at).toEqual([]);
+    expect(measures.cutNicknames, at).toEqual([]);
+    expect(measures.narrowestGuess, at).toBeGreaterThanOrEqual(300);
+    expect(
+      measures.smallestText.size,
+      `${at}: “${measures.smallestText.text}”`,
+    ).toBeGreaterThanOrEqual(26);
+
+    const name = `reveal-${layout}-${size.width}x${size.height}.png`;
+    const path = testInfo.outputPath(name);
+    await board.screenshot({ path });
+    await testInfo.attach(name, { path, contentType: 'image/png' });
+  }
+}
+
+/** Ends the Session from the Reveal, leaving it in Setup for the next scenario. */
+async function backToSetup(host: Page): Promise<void> {
+  await showFinalResults(host);
+  await host.getByRole('button', { name: 'New Session' }).click();
+  await expect(host.locator('[data-phase]')).toHaveText('Setup');
+}
+
+test('The Board fits a Reveal of 12 Players on a 16:9 and a 16:10 TV, in the Standings order', async ({
+  page: host,
+  context,
+  openPhone,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const board = await context.newPage();
+  const twelve = players(12);
+
+  await playRoundToReveal({ host, board, openPhone }, twelve);
+
+  // The two right Titles first, then everyone on 0 Points sharing 3rd, in join order.
+  const rows = board.locator('[data-revealed-guesses] > li');
+  await expect(rows).toHaveCount(12);
+  const tied = twelve.filter((_, index) => index !== 3 && index !== 7);
+  await expect(rows.locator('.nickname')).toHaveText([
+    twelve[3].nickname,
+    twelve[7].nickname,
+    ...tied.map(({ nickname }) => nickname),
+  ]);
+  await expect(rows.locator('[data-rank]')).toHaveText(['1', '2', ...tied.map(() => '3')]);
+  await expect(rows.locator('[data-points]').nth(2)).toHaveText('+0');
+  await expect(rows.locator('[data-total]').nth(2)).toHaveText('0');
+  await expect(rows.locator('[data-grade-slot]')).toHaveCount(12);
+  await expect(board.locator('[data-join-slot]')).toBeVisible();
+
+  await expectRevealFits(board, 'compact', testInfo);
+
+  await backToSetup(host);
+});
+
+test('The Board keeps the large cover for a Reveal of 6 Players, and it fits', async ({
+  page: host,
+  context,
+  openPhone,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const board = await context.newPage();
+
+  await playRoundToReveal({ host, board, openPhone }, players(6));
+
+  await expect(board.locator('[data-revealed-guesses] > li')).toHaveCount(6);
+  await expectRevealFits(board, 'roomy', testInfo);
+
+  await backToSetup(host);
+});

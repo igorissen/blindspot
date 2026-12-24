@@ -14,11 +14,13 @@ export const PHONES = {
 
 export type Phone = keyof typeof PHONES;
 
+/**
+ * Opens `path` on a new emulated phone, as a separate browser context.
+ * Playwright traces it with the test, like any context from its own `playwright` fixture. */
+export type OpenPhone = (phone: Phone, path: string) => Promise<Page>;
+
 type Fixtures = {
-  /**
-   * Opens `path` on a new emulated phone, as a separate browser context.
-   * Playwright traces it with the test, like any context from its own `playwright` fixture. */
-  openPhone: (phone: Phone, path: string) => Promise<Page>;
+  openPhone: OpenPhone;
 };
 
 export const test = base.extend<Fixtures>({
