@@ -1,7 +1,9 @@
 import { COMMAND_EVENT, type Command, type CommandAck } from '@blindspot/shared';
+import { request } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEVICE,
   FakeSpotifyFetch,
   FRIDAY_NIGHT_CLASSICS,
   SPOTIFY_TOKEN_URL,
@@ -10,8 +12,6 @@ import {
 import { startTestServer, type TestDisplay, type TestServer } from '../../support/test-server.js';
 
 const FRIDAY = FRIDAY_NIGHT_CLASSICS;
-/** The id the Web Playback SDK gave the Host Console's "Blindspot" device. */
-const DEVICE = 'bf1c0dd8e4a5d1f3c2b7a9e6d5c4b3a2f1e0d9c8';
 
 /** An address of this machine on its network, as a phone on the LAN would reach it. */
 const lanAddress = Object.values(networkInterfaces())
@@ -76,6 +76,39 @@ describe('Spotify playback in the Host Console', () => {
 
         expect(response.status).toBe(403);
         expect(await response.text()).not.toContain('BQAccessTokenFromTheAuthorizationCode');
+      },
+    );
+  });
+
+  /** GETs `path` over loopback with the `Host` header a browser would send for `host`. */
+  const getAs = (host: string, path: string) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const { port } = new URL(server.baseUrl);
+      request({ host: '127.0.0.1', port, path, headers: { host } }, (response) => {
+        let body = '';
+        response.on('data', (chunk: Buffer) => (body += chunk.toString()));
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body }));
+      })
+        .on('error', reject)
+        .end();
+    });
+
+  describe('a page that reaches the laptop under another name', () => {
+    it('never hands the token to a page whose domain was rebound to 127.0.0.1', async () => {
+      await signIn();
+
+      const { status, body } = await getAs('rebound.example:8888', '/api/spotify/token');
+
+      expect(status).toBe(403);
+      expect(body).not.toContain('BQAccessTokenFromTheAuthorizationCode');
+    });
+
+    it.each(['127.0.0.1:8888', '[::1]:8888'])(
+      'hands it to the Host Console at %s',
+      async (host) => {
+        await signIn();
+
+        expect((await getAs(host, '/api/spotify/token')).status).toBe(200);
       },
     );
   });

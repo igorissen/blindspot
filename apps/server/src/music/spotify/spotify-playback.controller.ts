@@ -18,13 +18,26 @@ import { isLoopback } from '../../session/loopback.js';
 import { NotSignedInError, SpotifyAuth } from './spotify-auth.js';
 import { SpotifyMusicSource } from './spotify-music-source.js';
 
-/** Lets through only requests from the laptop itself, where the Host Console runs (ADR 0002, ADR 0003). */
+/**
+ * Lets through only requests from the laptop itself, where the Host Console runs (ADR 0002,
+ * ADR 0003), to a page opened at a loopback address: a site whose domain was rebound to 127.0.0.1
+ * connects from the laptop too, but names its own domain in `Host`.
+ */
 @Injectable()
 class LoopbackOnly implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<{ socket: { remoteAddress?: string } }>();
-    return isLoopback(request.socket.remoteAddress ?? '');
+    const request = context.switchToHttp().getRequest<{
+      socket: { remoteAddress?: string };
+      headers: { host?: string };
+    }>();
+    return isLoopback(request.socket.remoteAddress ?? '') && namesLoopback(request.headers.host);
   }
+}
+
+/** Whether a `Host` header names a loopback address, such as `127.0.0.1:8888` or `[::1]:8888`. */
+function namesLoopback(host: string | undefined): boolean {
+  const hostname = host === undefined ? undefined : URL.parse(`http://${host}`)?.hostname;
+  return hostname !== undefined && isLoopback(hostname.replace(/^\[(.*)\]$/, '$1'));
 }
 
 const DeviceSchema = v.object({ deviceId: v.pipe(v.string(), v.nonEmpty(), v.maxLength(200)) });
