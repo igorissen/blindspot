@@ -21,9 +21,23 @@ const PLAYLIST_NOT_FOUND =
 const NOT_A_PLAYLIST_LINK =
   'That isn’t a Spotify Playlist link. Copy it from Share › Copy link to playlist.';
 const PREMIUM_REQUIRED = 'Blindspot needs Spotify Premium.';
+const NO_DEVICE = 'The Host Console’s player isn’t ready. Reload the Host Console.';
+/**
+ * How long a play waits for the Host Console to report its device: a play right after a reload,
+ * such as the Host's *Click to resume music*, can come before the new Web Playback SDK player is ready.
+ */
+const DEVICE_WAIT_MS = 10_000;
 
-/** Spotify behind the `MusicSource` seam (ADR 0001): the Host's Playlists through the Web API. */
+/**
+ * Spotify behind the `MusicSource` seam (ADR 0001): the Host's Playlists through the Web API, and
+ * playback on the Web Playback SDK device the Host Console runs (ADR 0002).
+ */
 export class SpotifyMusicSource implements MusicSource {
+  /** The Host Console's "Blindspot" device, once it has reported one. */
+  private deviceId: string | null = null;
+  /** Plays waiting for the Host Console to report its device. */
+  private readonly waitingForDevice = new Set<(deviceId: string) => void>();
+
   constructor(
     private readonly auth: SpotifyAuth,
     private readonly fetch: typeof globalThis.fetch,
@@ -64,12 +78,45 @@ export class SpotifyMusicSource implements MusicSource {
     return { id: details.id, name: details.name, items: items.map(toPlaylistItem) };
   }
 
-  async play(): Promise<void> {
-    throw new Error('Playing through Spotify is not built yet.');
+  /**
+   * Plays on the Web Playback SDK device the Host Console reported last: each reload of it starts
+   * a new device. Plays waiting for a device go to this one.
+   */
+  useDevice(deviceId: string): void {
+    this.deviceId = deviceId;
+    for (const resume of this.waitingForDevice) resume(deviceId);
+    this.waitingForDevice.clear();
   }
 
+  /** Starts the track on the Host Console's device, `offsetMs` into it. */
+  async play(trackId: string, offsetMs: number): Promise<void> {
+    const deviceId = await this.device();
+    await this.send(`${API}/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+      uris: [`spotify:track:${trackId}`],
+      position_ms: offsetMs,
+    });
+  }
+
+  /** Pauses the Host Console's device. With no device reported, nothing plays there to pause. */
   async pause(): Promise<void> {
-    throw new Error('Pausing Spotify is not built yet.');
+    if (this.deviceId === null) return;
+    await this.send(`${API}/me/player/pause?device_id=${encodeURIComponent(this.deviceId)}`);
+  }
+
+  /** The Host Console's device, waiting up to `DEVICE_WAIT_MS` for it to report one. */
+  private device(): Promise<string> {
+    if (this.deviceId !== null) return Promise.resolve(this.deviceId);
+    return new Promise((resolve, reject) => {
+      const resume = (deviceId: string) => {
+        clearTimeout(timeout);
+        resolve(deviceId);
+      };
+      const timeout = setTimeout(() => {
+        this.waitingForDevice.delete(resume);
+        reject(new MusicSourceError(NO_DEVICE));
+      }, DEVICE_WAIT_MS);
+      this.waitingForDevice.add(resume);
+    });
   }
 
   /** Follows `next` from `url` and returns the items of every page. */
@@ -90,12 +137,30 @@ export class SpotifyMusicSource implements MusicSource {
     });
     const body: unknown = await response.json().catch(() => null);
     if (response.ok) return body as Body;
-    const reason = errorReason(body);
-    if (response.status === 403 && reason === 'PREMIUM_REQUIRED') {
-      throw new MusicSourceError(PREMIUM_REQUIRED);
-    }
-    throw new SpotifyApiError(url, response.status, reason);
+    throw apiError(url, response.status, body);
   }
+
+  /** PUTs a playback command to a Web API URL with the Host's access token, and a JSON body if given. */
+  private async send(url: string, body?: object): Promise<void> {
+    const response = await this.fetch(url, {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${await this.auth.accessToken()}`,
+        ...(body && { 'content-type': 'application/json' }),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    if (response.ok) return;
+    throw apiError(url, response.status, await response.json().catch(() => null));
+  }
+}
+
+/** The error a Web API call Spotify refused becomes: the Host's own message for a missing Premium. */
+function apiError(url: string, status: number, body: unknown): Error {
+  const reason = errorReason(body);
+  if (status === 403 && reason === 'PREMIUM_REQUIRED')
+    return new MusicSourceError(PREMIUM_REQUIRED);
+  return new SpotifyApiError(url, status, reason);
 }
 
 /** A Spotify id: 22 base-62 characters. */

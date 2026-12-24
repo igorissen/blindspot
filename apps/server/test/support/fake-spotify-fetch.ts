@@ -5,6 +5,8 @@ export interface RecordedRequest {
   url: string;
   method: string;
   headers: Headers;
+  /** The raw request body, empty when there is none. */
+  body: string;
   form: URLSearchParams;
 }
 
@@ -21,7 +23,8 @@ export type SpotifyFixture =
   | 'playlist-items'
   | 'playlist-items-page-2'
   | 'error-premium-required'
-  | 'error-not-found';
+  | 'error-not-found'
+  | 'error-device-not-found';
 
 /**
  * Stands in for `fetch` in front of Spotify: it answers each request with the
@@ -40,6 +43,11 @@ export class FakeSpotifyFetch {
     return this.queue(url, () => new Response(body, { status, headers: JSON_HEADERS }));
   }
 
+  /** Answers the next request to `url` with no body, as Spotify answers a playback command it carried out. */
+  respondEmpty(url: string, status = 204): this {
+    return this.queue(url, () => new Response(null, { status }));
+  }
+
   /** Makes the next request to `url` fail as a network error would. */
   failNetwork(url: string): this {
     return this.queue(url, () => {
@@ -49,13 +57,13 @@ export class FakeSpotifyFetch {
 
   readonly fetch: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
+    const body = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
     this.requests.push({
       url,
       method: init?.method ?? 'GET',
       headers: new Headers(init?.headers),
-      form: new URLSearchParams(
-        typeof init?.body === 'string' ? init.body : String(init?.body ?? ''),
-      ),
+      body,
+      form: new URLSearchParams(body),
     });
     const next = this.queued.get(url)?.shift();
     if (!next) throw new Error(`FakeSpotifyFetch has no response queued for ${url}`);
@@ -79,6 +87,8 @@ export const WEB_API = {
   playlist: (id: string) => `https://api.spotify.com/v1/playlists/${id}?fields=id,name,owner(id)`,
   items: (id: string) =>
     `https://api.spotify.com/v1/playlists/${id}/items?market=from_token&additional_types=episode&limit=50`,
+  play: (deviceId: string) => `https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`,
+  pause: (deviceId: string) => `https://api.spotify.com/v1/me/player/pause?device_id=${deviceId}`,
   itemsPage2: (id: string) =>
     `https://api.spotify.com/v1/playlists/${id}/items?offset=50&limit=50&market=from_token&additional_types=episode`,
 };

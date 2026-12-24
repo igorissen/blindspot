@@ -1322,7 +1322,7 @@ describe('decide', () => {
     });
 
     describe('snapshots', () => {
-      it('always shows the Host Console the current track', () => {
+      it('always shows the Host Console the current track, with the id its audio waits for', () => {
         const state = playing();
         const { id } = state.tracks[0];
 
