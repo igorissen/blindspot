@@ -205,7 +205,21 @@ test('The Board fits a Reveal of 12 Players on a 16:9, a 16:10 and a 4K TV, in t
   // Every Player played the Round, so each row shows their Grade badge, popping in.
   const badges = rows.locator('[data-grade-slot] [data-grade]');
   await expect(badges).toHaveCount(12);
-  await expect(badges).toHaveText(Array(12).fill(/^(Perfect|Great|Good|Missed)$/));
+  // The first right Title scores 3 Points, the second 2, and everyone else none.
+  await expect(badges).toHaveText(['Great', 'Good', ...tied.map(() => 'Missed')]);
+  // Each Grade in its own colours, from the design canvas: pink, cyan, and faint white.
+  expect(
+    await badges.evaluateAll((all) =>
+      all.slice(0, 3).map((badge) => {
+        const { backgroundColor, color } = getComputedStyle(badge);
+        return [backgroundColor, color];
+      }),
+    ),
+  ).toEqual([
+    ['rgb(255, 46, 147)', 'rgb(20, 5, 46)'],
+    ['rgb(31, 229, 255)', 'rgb(20, 5, 46)'],
+    ['rgba(255, 255, 255, 0.1)', 'rgb(201, 187, 242)'],
+  ]);
   expect(await gradeAnimations(board)).toEqual(Array(12).fill(expect.stringMatching(/grade-pop$/)));
   await expect(board.locator('[data-join-slot]')).toBeVisible();
 
