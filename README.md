@@ -44,3 +44,4 @@ Set `MUSIC_SOURCE=fake` to run Blindspot with its in-memory music source: made-u
 - `npm test`, `npm run typecheck`, `npm run lint` and `npm run format:check` run from the root.
 - `npm run test:coverage` runs the unit tests with a coverage report, as CI does.
 - `npm run e2e` runs the Playwright tests against `npm start` (or a server already on port 8888). Install the browsers once with `npx playwright install chromium webkit`. Scenarios that need phones open them with `openPhone` from `e2e/support/phones.ts`: an iPhone in WebKit or a Pixel in Chromium.
+- `docs/manual-test.md` is the checklist to run by hand, with real Spotify, real phones and the TV, before tagging a release and after any change to the Spotify adapter or the Host Console's player.
