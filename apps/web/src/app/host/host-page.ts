@@ -46,8 +46,10 @@ import { WINNER_SOUND } from './winner-sound';
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
- * Player's points at the Reveal. If the music stops, a "Music stopped" banner offers Sign in again
- * and Reconnect, and no Round starts until it works again. From the ⋯ menu, once the Host confirms, End Session reveals the
+ * Player's points at the Reveal. If the music stops, on the server or in Spotify here, a
+ * "Music stopped" banner offers Sign in again and Reconnect, and no Round starts until it works
+ * again. If Spotify can't start playing here at all, it says why: the account isn't Premium, or this
+ * browser or address can't play Spotify. From the ⋯ menu, once the Host confirms, End Session reveals the
  * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
  * final Standings and play the winner sound as they arrive, and from them a New Session starts again.
  */
@@ -94,6 +96,25 @@ import { WINNER_SOUND } from './winner-sound';
       @if (snapshot()?.playbackStopped) {
         <p role="alert">Playback keeps failing: check Spotify</p>
       }
+      @switch (audio.failure()) {
+        @case ('premium') {
+          <div role="alert" data-audio-failure>
+            <p><strong>Blindspot needs Spotify Premium</strong></p>
+            <p>Spotify plays music in a browser only for Premium accounts.</p>
+            <a href="/login">Sign in with a Premium account</a>
+          </div>
+        }
+        @case ('browser') {
+          <!-- A hard stop: nothing falls back to Spotify Connect (ADR 0002). -->
+          <div role="alert" data-audio-failure>
+            <p><strong>Spotify can’t play in this browser</strong></p>
+            <p>
+              Open {{ hostConsoleAddress }} in an up-to-date Chrome, Edge, Firefox or Safari on the
+              laptop running Blindspot.
+            </p>
+          </div>
+        }
+      }
       @if (snapshot()?.musicStop; as stop) {
         <!-- The Round on runs to its timer: the Host decides what happens to it. -->
         <div role="alert" data-music-stopped>
@@ -103,8 +124,9 @@ import { WINNER_SOUND } from './winner-sound';
             <p>The Round waits for the music.</p>
           }
           <a href="/login">Sign in again</a>
-          <button type="button" [disabled]="stop.reconnecting" (click)="reconnectMusic()">
-            {{ stop.reconnecting ? 'Reconnecting…' : 'Reconnect' }}
+          @let reconnecting = stop.reconnecting || readyingAudio();
+          <button type="button" [disabled]="reconnecting" (click)="reconnectMusic()">
+            {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
           </button>
         </div>
       }
@@ -709,7 +731,14 @@ export default class HostPage {
         };
     }
   });
-  private readonly audio = inject(HOST_AUDIO);
+  protected readonly audio = inject(HOST_AUDIO);
+  /** Whether *Reconnect* is readying Spotify here, before the server tries the music source. */
+  protected readonly readyingAudio = signal(false);
+  /**
+   * Where the Host Console plays Spotify: at 127.0.0.1, a secure context Spotify accepts, on this
+   * page's port (ADR 0002).
+   */
+  protected readonly hostConsoleAddress = `http://127.0.0.1${location.port ? `:${location.port}` : ''}/host`;
   /**
    * The volume of the track and the winner sound, from 0 to 100: full on a first visit, then as the
    * Host last left it.
@@ -759,6 +788,9 @@ export default class HostPage {
   constructor() {
     keepScreenAwake();
 
+    // Spotify failing here mid-Session stops the music as a failure the server sees would.
+    this.audio.onStop((reason) => this.session.send({ type: 'musicStopped', reason }));
+
     // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
     effect(() => {
       const volume = this.volume() / 100;
@@ -781,16 +813,6 @@ export default class HostPage {
         else if (this.roundToResume() !== playing) this.roundToResume.set(null);
         firstSnapshot = false;
       });
-    });
-
-    // A page that opens on stopped music asks the server to reconnect it once: the Host is back from
-    // Sign in again, or reloaded the page. Music that stops while the page is open waits for them.
-    let sawFirstSnapshot = false;
-    effect(() => {
-      const snapshot = this.snapshot();
-      if (!snapshot || sawFirstSnapshot) return;
-      sawFirstSnapshot = true;
-      if (snapshot.musicStop) untracked(() => this.reconnectMusic());
     });
 
     // Report each track the server tries for a Round playing once, when the audio starts it: the
@@ -854,10 +876,15 @@ export default class HostPage {
     });
 
     let askedForPlaylists = false;
+    let sawFirstSnapshot = false;
     effect(() => {
       const snapshot = this.snapshot();
       if (!snapshot) return;
       this.audio.connect(snapshot.signIn);
+      // A page that opens on stopped music reconnects it once, after readying its audio: the Host is
+      // back from Sign in again, or reloaded the page. Music that stops while it is open waits for them.
+      if (!sawFirstSnapshot && snapshot.musicStop) untracked(() => this.reconnectMusic());
+      sawFirstSnapshot = true;
       if (!askedForPlaylists && snapshot.signIn.status !== 'signedOut') {
         askedForPlaylists = true;
         this.session.send({ type: 'listPlaylists' });
@@ -951,9 +978,17 @@ export default class HostPage {
     this.session.send({ type: 'resumeMusic', round });
   }
 
-  /** *Reconnect*: the server tries the music source again, and the banner goes once it works. */
+  /**
+   * *Reconnect*: readies Spotify here again if it stopped, then the server tries the music source
+   * again, and the banner goes once it works. If it fails again, it stops the music again itself.
+   */
   protected reconnectMusic(): void {
-    this.session.send({ type: 'reconnectMusic' });
+    if (this.readyingAudio()) return;
+    this.readyingAudio.set(true);
+    void this.audio.reconnect().then((ready) => {
+      this.readyingAudio.set(false);
+      if (ready) this.session.send({ type: 'reconnectMusic' });
+    });
   }
 
   /** Goes back to Setup from Joining, unlocking the Playlist. */

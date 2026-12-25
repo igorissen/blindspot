@@ -19,6 +19,9 @@ import {
 /** The longest raw Nickname accepted before trimming: well past the limit, so the core words the refusal. */
 const MAX_NICKNAME_INPUT_LENGTH = 100;
 
+/** The longest reason the Host Console may give for its audio stopping: a sentence for the Host. */
+const MAX_MUSIC_STOP_REASON_LENGTH = 300;
+
 /** A Round's number, which commands name so one that crossed the Round's end changes nothing: 1 for the first. */
 const RoundNumberSchema = v.pipe(v.number(), v.integer(), v.minValue(1));
 
@@ -114,6 +117,14 @@ export const CommandSchema = v.variant('type', [
    */
   v.object({ type: v.literal('reconnectMusic') }),
   /**
+   * The Host Console's audio stopped working mid-Session, such as Spotify signing the tab out:
+   * the music stops as it does for a failure the server sees, with `reason` for the Host to act on.
+   */
+  v.object({
+    type: v.literal('musicStopped'),
+    reason: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(MAX_MUSIC_STOP_REASON_LENGTH)),
+  }),
+  /**
    * The Nickname is checked by the Session core, which trims it and words a refusal the Player
    * can read; the schema only bounds it, so a phone can't send megabytes.
    */
@@ -165,6 +176,7 @@ export const COMMAND_SENDERS: Readonly<Record<Command['type'], Display>> = {
   trackPlaying: 'host',
   resumeMusic: 'host',
   reconnectMusic: 'host',
+  musicStopped: 'host',
   endRound: 'host',
   voidRound: 'host',
   endSession: 'host',

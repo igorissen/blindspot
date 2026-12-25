@@ -1,4 +1,4 @@
-import { InjectionToken } from '@angular/core';
+import { computed, InjectionToken, type Signal, signal } from '@angular/core';
 import type { SignIn } from '@blindspot/shared';
 import { SpotifyHostAudio } from './spotify-host-audio';
 
@@ -10,10 +10,27 @@ import { SpotifyHostAudio } from './spotify-host-audio';
  */
 export interface HostAudio {
   /**
+   * Why the audio can never start here until the Host fixes it outside Blindspot, `null` while
+   * nothing stops it: Spotify refused their account (`premium`), or this browser, or this address,
+   * can't play Spotify (`browser`).
+   */
+  readonly failure: Signal<HostAudioFailure | null>;
+  /**
    * Called with each snapshot's sign-in: readies the audio for the music source the server runs,
    * once the Host has signed in to it.
    */
   connect(signIn: SignIn): void;
+  /**
+   * Calls `listener` each time the audio stops working mid-Session, with why, worded for the Host:
+   * the server then stops the music, with its "Music stopped" banner.
+   */
+  onStop(listener: (reason: string) => void): void;
+  /**
+   * Called on *Reconnect*, before the server tries the music source again: readies the audio again
+   * if it stopped or failed. Resolves `true` once it can play, `false` if it failed again, which
+   * stops the music again or shows a `failure`.
+   */
+  reconnect(): Promise<boolean>;
   /** Called inside the Host's *Start Round* click: browsers let a page play audio only after one. */
   unlock(): void;
   /** Sets how loud the track plays, from 0 (silent) to 1 (full), without pausing it. */
@@ -25,9 +42,15 @@ export interface HostAudio {
   whenPlaying(trackId: string): Promise<void>;
 }
 
+/** Why the Host Console's audio can't start: see `HostAudio.failure`. */
+export type HostAudioFailure = 'premium' | 'browser';
+
 /** The audio under `MUSIC_SOURCE=fake`: it plays no sound, and its track is playing as soon as it is asked for. */
 export const fakeHostAudio: HostAudio = {
+  failure: signal(null).asReadonly(),
   connect: () => undefined,
+  onStop: () => undefined,
+  reconnect: () => Promise.resolve(true),
   unlock: () => undefined,
   setVolume: () => undefined,
   whenPlaying: () => Promise.resolve(),
@@ -40,25 +63,31 @@ export const fakeHostAudio: HostAudio = {
 export function musicSourceAudio(
   spotify: () => HostAudio = () => new SpotifyHostAudio(),
 ): HostAudio {
-  let source: HostAudio | undefined;
+  // A signal, so `failure` follows the source's own once the first snapshot picks it.
+  const source = signal<HostAudio | undefined>(undefined);
   let volume = 1;
+  const stopListeners: ((reason: string) => void)[] = [];
   return {
+    failure: computed(() => source()?.failure() ?? null),
+    onStop: (listener) => stopListeners.push(listener),
+    reconnect: () => source()?.reconnect() ?? Promise.resolve(true),
     connect(signIn) {
-      if (!source) {
-        source = signIn.status === 'notNeeded' ? fakeHostAudio : spotify();
-        source.setVolume(volume);
+      let current = source();
+      if (!current) {
+        current = signIn.status === 'notNeeded' ? fakeHostAudio : spotify();
+        current.setVolume(volume);
+        current.onStop((reason) => stopListeners.forEach((listener) => listener(reason)));
+        source.set(current);
       }
-      source.connect(signIn);
+      current.connect(signIn);
     },
-    unlock: () => source?.unlock(),
+    unlock: () => source()?.unlock(),
     setVolume(next) {
       volume = next;
-      source?.setVolume(next);
+      source()?.setVolume(next);
     },
     whenPlaying: (trackId) =>
-      source
-        ? source.whenPlaying(trackId)
-        : Promise.reject(new Error('No music source is known yet')),
+      source()?.whenPlaying(trackId) ?? Promise.reject(new Error('No music source is known yet')),
   };
 }
 
