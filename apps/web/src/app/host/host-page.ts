@@ -46,9 +46,9 @@ import { WINNER_SOUND } from './winner-sound';
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
- * Player's points at the Reveal. If the music stops, on the server or in Spotify's player here, a
+ * Player's points at the Reveal. If the music stops, on the server or in Spotify here, a
  * "Music stopped" banner offers Sign in again and Reconnect, and no Round starts until it works
- * again. If Spotify's player can't start at all, it says why: the account isn't Premium, or this
+ * again. If Spotify can't start playing here at all, it says why: the account isn't Premium, or this
  * browser or address can't play Spotify. From the ⋯ menu, once the Host confirms, End Session reveals the
  * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
  * final Standings and play the winner sound as they arrive, and from them a New Session starts again.
@@ -732,7 +732,7 @@ export default class HostPage {
     }
   });
   protected readonly audio = inject(HOST_AUDIO);
-  /** Whether *Reconnect* is readying Spotify's player, before the server tries the music source. */
+  /** Whether *Reconnect* is readying Spotify here, before the server tries the music source. */
   protected readonly readyingAudio = signal(false);
   /**
    * Where the Host Console plays Spotify: at 127.0.0.1, a secure context Spotify accepts, on this
@@ -788,7 +788,7 @@ export default class HostPage {
   constructor() {
     keepScreenAwake();
 
-    // Spotify's player failing mid-Session stops the music as a failure the server sees would.
+    // Spotify failing here mid-Session stops the music as a failure the server sees would.
     this.audio.onStop((reason) => this.session.send({ type: 'musicStopped', reason }));
 
     // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
@@ -979,8 +979,8 @@ export default class HostPage {
   }
 
   /**
-   * *Reconnect*: readies Spotify's player again if it stopped, then the server tries the music source
-   * again, and the banner goes once it works. A player that fails again stops the music again itself.
+   * *Reconnect*: readies Spotify here again if it stopped, then the server tries the music source
+   * again, and the banner goes once it works. If it fails again, it stops the music again itself.
    */
   protected reconnectMusic(): void {
     if (this.readyingAudio()) return;

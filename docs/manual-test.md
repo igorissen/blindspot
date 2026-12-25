@@ -2,7 +2,7 @@
 
 The automated tests run against a fake music source and emulated phones. This checklist covers what they can't: real Spotify, real phones, the TV and the winner sound.
 
-Run it before tagging v1, and after any change to the Spotify adapter (`apps/server/src/music/spotify/`) or the Host Console's player (`apps/web/src/app/host/`). Tick every box. Anything that fails is a bug to file, not a box to skip.
+Run it before tagging v1, and after any change to the Spotify adapter (`apps/server/src/music/spotify/`) or the Host Console's audio (`apps/web/src/app/host/`). Tick every box. Anything that fails is a bug to file, not a box to skip.
 
 ## What you need
 
@@ -23,14 +23,11 @@ Start with `npm install && npm start`.
 - [ ] Paste the same Playlist's link from **Share › Copy link to playlist**. It loads too.
 - [ ] Open the Spotify app on your phone and look at its devices list: it shows a device named **Blindspot**.
 
-## Spotify errors
+## Spotify can't start
 
-- [ ] **Premium**: log out of spotify.com in the laptop's browser, then click **Sign in to Spotify** and sign in with the free account. The Host Console says **Blindspot needs Spotify Premium** and offers to sign in with a Premium account. Sign back in with the Premium account and the message goes.
-- [ ] **Unsupported browser**: in Firefox, turn off **Settings › General › Play DRM-controlled content**, then open `http://127.0.0.1:8888/host`. Once signed in, the Host Console says **Spotify can't play in this browser** and names `http://127.0.0.1:8888/host`. Turn DRM back on.
+- [ ] **Premium**: log out of spotify.com in the laptop's browser, open `http://127.0.0.1:8888/login` and sign in with the free account. Back on the Host Console, it says **Blindspot needs Spotify Premium** and offers **Sign in with a Premium account**. Log out of spotify.com again, click it and sign in with the Premium account: the message goes.
+- [ ] **Unsupported browser**: in Firefox, turn off **Settings › General › Play DRM-controlled content**, then open `http://127.0.0.1:8888/host`. Once signed in, the Host Console says **Spotify can’t play in this browser** and names `http://127.0.0.1:8888/host`. Turn DRM back on.
 - [ ] **Wrong address**: on the laptop, open the Host Console at the laptop's LAN IP, such as `http://192.168.1.20:8888/host`. It refuses to open and says the Host Console opens only at 127.0.0.1.
-- [ ] **Music stopped, Reconnect**: during a Round, turn the laptop's Wi-Fi off for 30 seconds. The Host Console shows the **Music stopped** banner with why, **Sign in again** and **Reconnect**, and the Round runs on. Turn the Wi-Fi back on and click **Reconnect**: the banner goes and the Round's track plays again from where it would be by now.
-- [ ] **Music stopped, Sign in again**: while the banner shows, click **Sign in again**, sign in, and come back to the Host Console. The banner goes on its own.
-- [ ] **Start Round** is unavailable while the banner shows, and says why.
 
 ## A Session on real phones and the TV
 
@@ -48,6 +45,13 @@ Start with `npm install && npm start`.
 - [ ] Skip the track up next, void a Round, and end a Round early. Each does what it says.
 - [ ] If your Playlist has a track Spotify can't play, a Round reaches it and the Host Console toasts that it was skipped.
 - [ ] Reload the Host Console mid-Round. It offers **Click to resume music**, and the track plays on from where it would be by now.
+
+## The music stopping
+
+- [ ] **Sign out everywhere**: during a Round, open your account on spotify.com in another browser or on your phone and click **Sign out everywhere**. Spotify decides how soon it signs out the Host Console's tab: give it two minutes, and note in the run if nothing happens. The Host Console shows the **Music stopped** banner with why, **Sign in again** and **Reconnect**, and the Round runs on to its timer.
+- [ ] Click **End Round early**. At the Reveal, **Start Round** is unavailable while the banner shows, and says why.
+- [ ] Click **Reconnect**. It says **Reconnecting…**, then either the banner goes, or it stays and says **Still stopped:** with why, and **Reconnect** works again.
+- [ ] If the banner stayed, click **Sign in again**, sign in with the Premium account and come back to the Host Console. The banner goes on its own, and **Start Round** works again.
 
 ## The Results and the winner sound
 

@@ -87,18 +87,22 @@ export function loadWebPlaybackSdk(): Promise<SdkPlayerClass> {
 
 /**
  * Why each SDK event that stops the music did, for the Host: what Blindspot sees doesn't tell
- * whether *Sign in again* or *Reconnect* fixes it, so the banner offers both.
+ * whether *Sign in again* or *Reconnect* fixes it, so the banner offers both. A `playback_error`
+ * is one track failing, which the server skips once its playback timeout passes: it stops nothing.
  */
-const STOP_REASONS: Readonly<
-  Record<'authentication_error' | 'playback_error' | 'not_ready', string>
-> = {
-  authentication_error: 'Spotify signed out the player in this tab.',
-  playback_error: 'Spotify’s player in this tab failed to play.',
-  not_ready: 'Spotify’s player in this tab went offline.',
+const STOP_REASONS: Readonly<Record<'authentication_error' | 'not_ready', string>> = {
+  authentication_error: 'Spotify signed out this tab.',
+  not_ready: 'Spotify went offline in this tab.',
 };
 
 /** Why a reconnect's new player failed to start, when Spotify said nothing more. */
-const START_FAILED = 'Spotify’s player could not start in this tab.';
+const START_FAILED = 'Spotify could not start playing in this tab.';
+
+/**
+ * How long a new player has to report its device before it is given up on: Spotify says nothing
+ * when it never readies one, so *Reconnect* would wait for ever.
+ */
+const READY_TIMEOUT_MS = 20_000;
 
 /** One Web Playback SDK player, from its creation until it stops or a reconnect replaces it. */
 interface Connection {
@@ -106,7 +110,7 @@ interface Connection {
   /** Whether it stopped or failed: it plays nothing more, and a reconnect replaces it. */
   ended: boolean;
   /** Whether a reconnect created it: one that fails to start then stops the music. */
-  reconnecting: boolean;
+  fromReconnect: boolean;
   /** Resolves with `true` once its device is reported, or `false` once it ended first. */
   ready: Promise<boolean>;
   settle: (ready: boolean) => void;
@@ -187,11 +191,22 @@ export class SpotifyHostAudio implements HostAudio {
   }
 
   /** Loads the SDK if need be, then creates and connects a player as the current connection. */
-  private start(reconnecting: boolean): Connection {
+  private start(fromReconnect: boolean): Connection {
     let settle!: (ready: boolean) => void;
     const ready = new Promise<boolean>((resolve) => (settle = resolve));
-    const connection: Connection = { player: undefined, ended: false, reconnecting, ready, settle };
+    const connection: Connection = {
+      player: undefined,
+      ended: false,
+      fromReconnect,
+      ready,
+      settle,
+    };
     this.connection = connection;
+    const timeout = setTimeout(
+      () => this.abandon(connection, new Error('Spotify never readied the player')),
+      READY_TIMEOUT_MS,
+    );
+    void ready.then(() => clearTimeout(timeout));
     this.playing = new Set();
     if (!this.secureContext()) {
       this.fail(connection, 'browser', 'The page is not a secure context');
@@ -204,9 +219,7 @@ export class SpotifyHostAudio implements HostAudio {
           enableMediaSession: false,
           volume: this.volume,
           getOAuthToken: (provide) => {
-            this.accessToken().then(provide, (error: unknown) =>
-              console.error('Could not get a Spotify access token for the player', error),
-            );
+            this.accessToken().then(provide, (error: unknown) => this.abandon(connection, error));
           },
         });
         const current = () => this.connection === connection && !connection.ended;
@@ -226,7 +239,7 @@ export class SpotifyHostAudio implements HostAudio {
           this.stop(connection, STOP_REASONS.authentication_error, message),
         );
         player.addListener('playback_error', ({ message }) =>
-          this.stop(connection, STOP_REASONS.playback_error, message),
+          console.error('Spotify failed to play a track', message),
         );
         player.addListener('not_ready', ({ device_id }) =>
           this.stop(connection, STOP_REASONS.not_ready, `Device ${device_id} went offline`),
@@ -237,22 +250,26 @@ export class SpotifyHostAudio implements HostAudio {
       .then((connected) => {
         if (!connected) throw new Error('The Web Playback SDK could not connect');
       })
-      .catch((error: unknown) => {
-        if (connection.reconnecting) return this.stop(connection, START_FAILED, error);
-        // A first player that fails to start is tried again on the next signed-in snapshot.
-        console.error('The Spotify player failed to start', error);
-        connection.ended = true;
-        connection.settle(false);
-        if (this.connection === connection) this.connection = undefined;
-      });
+      .catch((error: unknown) => this.abandon(connection, error));
     return connection;
+  }
+
+  /**
+   * Gives up on `connection`, which failed to start: one a reconnect created stops the music again;
+   * a first one is tried again on the next signed-in snapshot.
+   */
+  private abandon(connection: Connection, error: unknown): void {
+    if (connection.fromReconnect) return this.stop(connection, START_FAILED, error);
+    if (this.connection !== connection || connection.ended) return;
+    console.error('The Spotify player failed to start', error);
+    this.end(connection);
+    this.connection = undefined;
   }
 
   /** Ends `connection` for good, until a reconnect: the Host must fix `failure` outside Blindspot. */
   private fail(connection: Connection, failure: HostAudioFailure, detail: string): void {
     console.error(`The Spotify player can’t start: ${failure}`, detail);
-    connection.ended = true;
-    connection.settle(false);
+    this.end(connection);
     this.failed.set(failure);
   }
 
@@ -260,10 +277,15 @@ export class SpotifyHostAudio implements HostAudio {
   private stop(connection: Connection, reason: string, detail: unknown): void {
     if (this.connection !== connection || connection.ended) return;
     console.error(`The Spotify player stopped: ${reason}`, detail);
-    connection.ended = true;
-    connection.settle(false);
+    this.end(connection);
     this.playing = new Set();
     for (const listener of this.stopListeners) listener(reason);
+  }
+
+  /** Marks `connection` as playing nothing more, and settles its wait for a device. */
+  private end(connection: Connection): void {
+    connection.ended = true;
+    connection.settle(false);
   }
 
   /** Notes what plays here now, and settles the waits for it. */
@@ -299,9 +321,6 @@ export class SpotifyHostAudio implements HostAudio {
         if (!response.ok) throw new Error(`The server answered ${response.status}`);
         connection.settle(true);
       })
-      .catch((error: unknown) => {
-        console.error('Could not report the Spotify device', error);
-        if (connection.reconnecting) this.stop(connection, START_FAILED, error);
-      });
+      .catch((error: unknown) => this.abandon(connection, error));
   }
 }

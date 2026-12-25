@@ -1474,11 +1474,11 @@ describe('the Session gateway', () => {
       const { host } = await playing();
 
       expect(
-        await send(host, { type: 'musicStopped', reason: 'Spotify signed the player out.' }),
+        await send(host, { type: 'musicStopped', reason: 'Spotify signed out this tab.' }),
       ).toEqual({ ok: true });
 
       const stopped = await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
-      expect(stopped.musicStop?.reason).toBe('Spotify signed the player out.');
+      expect(stopped.musicStop?.reason).toBe('Spotify signed out this tab.');
       expect(stopped.phase).toBe('round');
       const working = reconnected(host);
       await send(host, { type: 'reconnectMusic' });

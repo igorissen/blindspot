@@ -56,7 +56,7 @@ class RecordingHostAudio implements HostAudio {
     this.stopListeners.push(listener);
   }
 
-  /** Stops the audio, as Spotify's player does when it fails mid-Session. */
+  /** Stops the audio, as Spotify does when it fails in the Host Console mid-Session. */
   stop(reason: string): void {
     for (const listener of this.stopListeners) listener(reason);
   }
@@ -226,7 +226,7 @@ describe('the Host Console', () => {
     ]);
   });
 
-  describe('when Spotify’s player can’t start', () => {
+  describe('when Spotify can’t start playing here', () => {
     const alert = () => page().querySelector<HTMLElement>('[data-audio-failure]');
 
     it('says Blindspot needs Spotify Premium, and offers to sign in with another account', () => {
@@ -855,14 +855,14 @@ describe('the Host Console', () => {
         expect(banner()?.textContent).not.toContain('The Round waits for the music.');
       });
 
-      it('tells the server when Spotify’s player stops, so the music stops with why', () => {
+      it('tells the server when Spotify stops playing here, so the music stops with why', () => {
         receive(PLAYING);
 
-        audio.stop('Spotify signed out the player in this tab.');
+        audio.stop('Spotify signed out this tab.');
 
         expect(socket.sent).toContainEqual({
           type: 'musicStopped',
-          reason: 'Spotify signed out the player in this tab.',
+          reason: 'Spotify signed out this tab.',
         });
       });
 
@@ -873,7 +873,7 @@ describe('the Host Console', () => {
         expect(banner()?.textContent).toContain('The Round waits for the music.');
       });
 
-      it('readies Spotify’s player again when the Host clicks Reconnect, then asks the server to reconnect the music', async () => {
+      it('readies Spotify here again when the Host clicks Reconnect, then asks the server to reconnect the music', async () => {
         receive(PLAYING);
         receive(stopped(PLAYING));
 
@@ -888,7 +888,7 @@ describe('the Host Console', () => {
         expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
       });
 
-      it('leaves the music stopped when Spotify’s player fails to reconnect, for the Host to try again', async () => {
+      it('leaves the music stopped when Spotify fails to start here again, for the Host to try again', async () => {
         receive(PLAYING);
         receive(stopped(PLAYING));
 
@@ -940,7 +940,6 @@ describe('the Host Console', () => {
       it('leaves reconnecting to the Host when the music stops while the page is open', async () => {
         receive(PLAYING);
         receive(stopped(PLAYING));
-        audio.finishReconnect(true);
         await settle();
 
         expect(audio.reconnects).toBe(0);

@@ -117,7 +117,7 @@ export const CommandSchema = v.variant('type', [
    */
   v.object({ type: v.literal('reconnectMusic') }),
   /**
-   * The Host Console's audio stopped working mid-Session, such as Spotify signing its player out:
+   * The Host Console's audio stopped working mid-Session, such as Spotify signing the tab out:
    * the music stops as it does for a failure the server sees, with `reason` for the Host to act on.
    */
   v.object({

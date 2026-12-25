@@ -87,6 +87,8 @@ function state(
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 describe('the Host Console’s Spotify audio', () => {
+  /** What the server answers for the Host's access token. */
+  let tokenStatus: number;
   let requests: { url: string; method: string; body: unknown }[];
   let audio: SpotifyHostAudio;
 
@@ -103,6 +105,7 @@ describe('the Host Console’s Spotify audio', () => {
     // A player that fails or stops logs why, besides telling the Host.
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     requests = [];
+    tokenStatus = 200;
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const url = String(input);
       requests.push({
@@ -110,6 +113,9 @@ describe('the Host Console’s Spotify audio', () => {
         method: init?.method ?? 'GET',
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       });
+      if (url === '/api/spotify/token' && tokenStatus !== 200) {
+        return new Response(null, { status: tokenStatus });
+      }
       return url === '/api/spotify/token'
         ? Response.json({ accessToken: 'BQAccessToken' })
         : new Response(null, { status: 204 });
@@ -317,7 +323,7 @@ describe('the Host Console’s Spotify audio', () => {
     expect(player().activations).toBe(1);
   });
 
-  describe('when Spotify’s player fails', () => {
+  describe('when Spotify fails in the Host Console', () => {
     it('says Blindspot needs Spotify Premium when Spotify refuses the Host’s account', async () => {
       await connect();
       expect(audio.failure()).toBeNull();
@@ -355,13 +361,8 @@ describe('the Host Console’s Spotify audio', () => {
     });
 
     it.each<[string, SdkErrorEvent | 'not_ready', string]>([
-      [
-        'Spotify refuses its token',
-        'authentication_error',
-        'Spotify signed out the player in this tab.',
-      ],
-      ['a track fails to play', 'playback_error', 'Spotify’s player in this tab failed to play.'],
-      ['it goes offline', 'not_ready', 'Spotify’s player in this tab went offline.'],
+      ['Spotify refuses its token', 'authentication_error', 'Spotify signed out this tab.'],
+      ['it goes offline', 'not_ready', 'Spotify went offline in this tab.'],
     ])('stops the music, with why, when %s', async (_, event, reason) => {
       const stops: string[] = [];
       audio.onStop((stopped) => stops.push(stopped));
@@ -417,13 +418,13 @@ describe('the Host Console’s Spotify audio', () => {
     });
 
     it('ignores the replaced player, which goes offline as it disconnects', async () => {
-      player().emit('playback_error', { message: 'Cannot play' });
+      player().emit('not_ready', { device_id: 'device-1' });
       reconnect();
       await settle();
 
       player().emit('not_ready', { device_id: 'device-1' });
 
-      expect(stops).toEqual(['Spotify’s player in this tab failed to play.']);
+      expect(stops).toEqual(['Spotify went offline in this tab.']);
     });
 
     it('stops the music again when the new player fails too', async () => {
@@ -435,10 +436,7 @@ describe('the Host Console’s Spotify audio', () => {
       await settle();
 
       expect(ready()).toBe(false);
-      expect(stops).toEqual([
-        'Spotify signed out the player in this tab.',
-        'Spotify signed out the player in this tab.',
-      ]);
+      expect(stops).toEqual(['Spotify signed out this tab.', 'Spotify signed out this tab.']);
     });
 
     it('stops the music again when the new player can’t connect', async () => {
@@ -449,7 +447,7 @@ describe('the Host Console’s Spotify audio', () => {
       await settle();
 
       expect(ready()).toBe(false);
-      expect(stops.at(-1)).toBe('Spotify’s player could not start in this tab.');
+      expect(stops.at(-1)).toBe('Spotify could not start playing in this tab.');
     });
 
     it('tries a new player after Spotify refused the account, and forgets the refusal', async () => {
@@ -461,5 +459,60 @@ describe('the Host Console’s Spotify audio', () => {
       expect(FakeSdkPlayer.created).toHaveLength(2);
       expect(audio.failure()).toBeNull();
     });
+
+    it('stops the music again when the new player can’t get a token from the server', async () => {
+      player().emit('authentication_error', { message: 'Invalid token scopes.' });
+      tokenStatus = 500;
+
+      const ready = reconnect();
+      await settle();
+      void latest().token();
+      await settle();
+
+      expect(ready()).toBe(false);
+      expect(stops.at(-1)).toBe('Spotify could not start playing in this tab.');
+    });
+
+    it('gives up on a new player Spotify never readies, so Reconnect never hangs', async () => {
+      player().emit('authentication_error', { message: 'Invalid token scopes.' });
+      vi.useFakeTimers();
+      try {
+        const ready = reconnect();
+        await vi.advanceTimersByTimeAsync(19_000);
+        expect(ready()).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(ready()).toBe(false);
+        expect(stops.at(-1)).toBe('Spotify could not start playing in this tab.');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it('plays nothing on a track failing in Spotify’s player: the server skips the track', async () => {
+    const stops: string[] = [];
+    audio.onStop((reason) => stops.push(reason));
+    await connect();
+
+    player().emit('playback_error', { message: 'Failed to play the track' });
+
+    expect(stops).toEqual([]);
+  });
+
+  it('readies a first player that Spotify never readies on the next signed-in snapshot', async () => {
+    vi.useFakeTimers();
+    try {
+      audio.connect({ status: 'signedIn' });
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      audio.connect({ status: 'signedIn' });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(FakeSdkPlayer.created).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
