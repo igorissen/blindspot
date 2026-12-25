@@ -7,12 +7,16 @@ const QR_RESOLUTION_PX = 600;
 
 /**
  * The Join URL as the Board shows it between Rounds: a QR code above "Scan to join" and the
- * address to type. Large in Joining, and small at the Reveal so a late Player can still join.
+ * address to type. Large in Joining, and small at the Reveal so a late Player can still join:
+ * `strip` puts the words beside the QR code, for the Reveal's header strip above 6 Players.
  */
 @Component({
   selector: 'bs-join-code',
   imports: [OnBeat],
-  host: { '[class.small]': "size() === 'small'" },
+  host: {
+    '[class.small]': "size() !== 'large'",
+    '[class.strip]': "size() === 'strip'",
+  },
   template: `
     @if (qrCodeDataUrl(); as qrCode) {
       <div data-join-qr class="qr-card" [bsOnBeat]="clockOffset()">
@@ -86,9 +90,26 @@ const QR_RESOLUTION_PX = 600;
       font-size: calc(26 * var(--px));
     }
 
+    /* The Board draws no text below 26 canvas px at the Reveal, so it reads from across the room. */
     :host(.small) .or-open {
       margin: 0;
-      font-size: calc(20 * var(--px));
+      font-size: calc(26 * var(--px));
+    }
+
+    /* The words on the left of the QR code, so it fits a header strip 160 canvas px tall. */
+    :host(.strip) {
+      flex-direction: row-reverse;
+      gap: calc(24 * var(--px));
+      text-align: right;
+    }
+
+    :host(.strip) .qr-card {
+      padding: calc(10 * var(--px));
+    }
+
+    :host(.strip) .qr-card img {
+      width: calc(116 * var(--px));
+      height: calc(116 * var(--px));
     }
 
     /* The QR code wobbles on the 120 BPM beat, unless the OS asks for reduced motion. */
@@ -113,7 +134,8 @@ export class JoinCode {
   readonly joinUrl = input.required<string>();
   /** The server's clock minus this browser's, so the QR code wobbles on the server's beat. */
   readonly clockOffset = input.required<number>();
-  readonly size = input<'large' | 'small'>('large');
+  /** `strip` is the small QR code with its words beside it rather than below: it takes every `small` style. */
+  readonly size = input<'large' | 'small' | 'strip'>('large');
   protected readonly qrCodeDataUrl = signal<string | undefined>(undefined);
 
   constructor() {
