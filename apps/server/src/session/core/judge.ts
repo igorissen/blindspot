@@ -13,15 +13,17 @@ import type { Round } from './session.js';
 /**
  * How a Guess for `field` is judged against `track` at the Reveal (#42), as plain strings (ADR
  * 0001): right when it matches the title, or any one credited artist, after Guess normalization.
- * A title and a Guess of it are each compared both in full and stripped of brackets and suffixes.
+ * A title and a Guess of it are each compared both in full and stripped of brackets, suffixes and
+ * a "feat." credit to one of its artists.
  * An answer form that normalization empties, such as the artist "!!!", is matched instead through
  * its fallback form, exactly, with no typos (#81). No Guess counts as passed.
  */
 export function judge(field: GuessField, guess: Guess | null, track: Track): Judgement {
   if (!guess || guess.status === 'passed') return 'passed';
+  const credits = field === 'title' ? creditNames(track.artists) : [];
   const [answers, guesses] =
     field === 'title'
-      ? [titleForms(track.title), titleForms(guess.text)]
+      ? [titleForms(track.title, credits), titleForms(guess.text, credits)]
       : [track.artists.map(matchForm), [matchForm(guess.text)]];
   return answers.some((answer) => guesses.some((form) => matches(form, answer)))
     ? 'right'
@@ -93,17 +95,38 @@ function editDistance(from: string, to: string): number {
 }
 
 /**
- * The forms of a title, or of a Guess of it: in full, and without its brackets, suffix and "feat."
- * credit, such as "(Remastered 2015)" or " - Live". A suffix is introduced by a hyphen-minus, en
- * dash or em dash with whitespace on both sides (#82), so a dash inside a word, as in "Hey-Ya", is
- * not one.
+ * The forms of a title, or of a Guess of it: in full, and without its brackets and suffix, such
+ * as "(Remastered 2015)" or " - Live". A suffix is introduced by a hyphen-minus, en dash or em dash
+ * with whitespace on both sides (#82), so a dash inside a word, as in "Hey-Ya", is not one. The
+ * stripped form also drops an unbracketed credit, "feat", "ft" or "featuring" and what follows,
+ * but only when that begins with one of `credits` after normalization: "Stay feat. Justin Bieber"
+ * by Justin Bieber, not "Welcome to Ft. Lauderdale".
  */
-function titleForms(title: string): MatchForm[] {
-  const stripped = title
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/\s[-\u2013\u2014]\s.*$/, '')
-    .replace(/\s(?:feat|ft|featuring)\.?\s.*$/i, '');
+function titleForms(title: string, credits: readonly string[]): MatchForm[] {
+  const stripped = withoutCredit(
+    title.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ').replace(/\s[-\u2013\u2014]\s.*$/, ''),
+    credits,
+  );
   return [matchForm(title), matchForm(stripped)];
+}
+
+/**
+ * The names a "feat." credit in a title may begin with: every one of `artists`, normalized, bar
+ * those normalization empties, such as "!!!", which would otherwise match every credit.
+ */
+function creditNames(artists: readonly string[]): string[] {
+  return artists.map(normalize).filter((name) => name !== '');
+}
+
+/** `title` cut at the first "feat", "ft" or "featuring" that one of the normalized `credits` follows, if any. */
+function withoutCredit(title: string, credits: readonly string[]): string {
+  for (const marker of title.matchAll(/\s(?:feat|ft|featuring)\.?\s/gi)) {
+    const tail = normalize(title.slice(marker.index + marker[0].length));
+    if (credits.some((name) => tail === name || tail.startsWith(`${name} `))) {
+      return title.slice(0, marker.index);
+    }
+  }
+  return title;
 }
 
 /**

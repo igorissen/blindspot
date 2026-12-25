@@ -1624,7 +1624,10 @@ describe('decide', () => {
       return snapshotFor(revealed, 'host', CONTEXT).round?.guesses[0].judgements?.[field];
     }
 
-    it.each([
+    /** The credited artists of "Stay", so its "feat. Justin Bieber" is a credit. */
+    const STAY_ARTISTS = ['The Kid LAROI', 'Justin Bieber'];
+
+    it.each<[string, string, string, string[]?]>([
       ['Hey Jude', 'Hey Jude', 'right'],
       ['Yesterday', 'Hey Jude', 'wrong'],
       // Case, accents, punctuation, `&` and a leading "The"
@@ -1658,8 +1661,9 @@ describe('decide', () => {
       ['Hey Jude', 'Hey Jude - Remastered 2009', 'right'],
       ['Hey Jude', 'Hey Jude - 2015 Remaster (Live)', 'right'],
       ['Stay', 'Stay (feat. Justin Bieber)', 'right'],
-      ['Stay', 'Stay feat. Justin Bieber', 'right'],
-      ['Stay', 'Stay ft. Justin Bieber', 'right'],
+      ['Stay', 'Stay feat. Justin Bieber', 'right', STAY_ARTISTS],
+      ['Stay', 'Stay ft. Justin Bieber', 'right', STAY_ARTISTS],
+      ['Stay', 'Stay featuring Justin Bieber', 'right', STAY_ARTISTS],
       ['Remastered 2015', 'Hey Jude (Remastered 2015)', 'wrong'],
       ['Intro', '(Intro)', 'right'],
       ['Hey', 'Hey-Ya', 'wrong'],
@@ -1672,7 +1676,7 @@ describe('decide', () => {
       ['Hey Jude [Demo]', 'Hey Jude', 'right'],
       ['Hey Jude - Remastered', 'Hey Jude', 'right'],
       ['Hey Jude – Live', 'Hey Jude', 'right'],
-      ['Stay feat. Justin Bieber', 'Stay', 'right'],
+      ['Stay feat. Justin Bieber', 'Stay', 'right', STAY_ARTISTS],
       ['Hey Jude (Live)', 'Hey Jude (Remastered 2015)', 'right'],
       ['(Live)', 'Hey Jude', 'wrong'],
       ['Yesterday (Hey Jude)', 'Hey Jude', 'wrong'],
@@ -1695,8 +1699,16 @@ describe('decide', () => {
       ['!!!', '(!!!)', 'right'],
       ['!!', '(!!!)', 'wrong'],
       ['!!!', '!!! (Remastered)', 'right'],
-    ])('judges the Title %j for the track %j %s', (text, title, expected) => {
-      expect(judged('title', text, title)).toBe(expected);
+      // An unbracketed credit is stripped only when a credited artist follows it
+      ['Welcome to', 'Welcome to Ft. Lauderdale', 'wrong'],
+      ['Welcome to Ft. Lauderdale', 'Welcome to Ft. Lauderdale', 'right'],
+      ['Small', 'Small Feat Indeed', 'wrong'],
+      ['Stay', 'Stay feat. Justin Bieber & Ed Sheeran', 'right', STAY_ARTISTS],
+      ['Stay', 'Stay feat. Justin Bieber', 'wrong', ['Band']],
+      ['Stay', 'Stay feat. Jayhawks', 'wrong', ['Jay']],
+      ['Welcome to', 'Welcome to Ft. Lauderdale', 'wrong', ['!!!']],
+    ])('judges the Title %j for the track %j %s', (text, title, expected, artists) => {
+      expect(judged('title', text, title, artists)).toBe(expected);
     });
 
     it.each<[string, string[], string]>([
