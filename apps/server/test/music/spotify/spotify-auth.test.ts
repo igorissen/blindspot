@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MusicStoppedError } from '../../../src/music/music-source.js';
 import { NotSignedInError, SpotifyAuth } from '../../../src/music/spotify/spotify-auth.js';
 import { FakeSpotifyFetch, SPOTIFY_TOKEN_URL } from '../../support/fake-spotify-fetch.js';
 import { TEST_SPOTIFY } from '../../support/test-server.js';
@@ -96,7 +97,9 @@ describe('the Spotify access token', () => {
     now += HOUR;
     spotify.respond(SPOTIFY_TOKEN_URL, 'token-invalid-grant', 400);
 
-    await expect(auth.accessToken()).rejects.toThrow(NotSignedInError);
+    const refused = auth.accessToken();
+    await expect(refused).rejects.toThrow(NotSignedInError);
+    await expect(refused).rejects.toThrow('Your Spotify sign-in ran out. Sign in again.');
     expect(auth.signIn()).toEqual({
       status: 'signedOut',
       error: 'Your Spotify sign-in ran out. Sign in again.',
@@ -108,8 +111,33 @@ describe('the Spotify access token', () => {
     now += HOUR;
     spotify.failNetwork(SPOTIFY_TOKEN_URL).respond(SPOTIFY_TOKEN_URL, 'token-refresh');
 
-    await expect(auth.accessToken()).rejects.toThrow('couldn’t reach Spotify');
+    const unreachable = auth.accessToken();
+    await expect(unreachable).rejects.toThrow(MusicStoppedError);
+    await expect(unreachable).rejects.toThrow(
+      'Blindspot couldn’t reach Spotify. Check the connection, then reconnect.',
+    );
     expect(auth.signIn()).toEqual({ status: 'signedIn' });
     expect(await auth.accessToken()).toBe('BQAccessTokenFromTheRefresh');
+  });
+
+  describe('a refresh Spotify leaves unanswered', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('gives up well before the server’s playback timeout, keeping the Host signed in', async () => {
+      await signIn();
+      vi.useFakeTimers();
+      now += HOUR;
+      spotify.hang(SPOTIFY_TOKEN_URL).respond(SPOTIFY_TOKEN_URL, 'token-refresh');
+
+      const hanging = auth.accessToken();
+      const failed = expect(hanging).rejects.toThrow(MusicStoppedError);
+      await vi.advanceTimersByTimeAsync(1_500);
+
+      await failed;
+      expect(auth.signIn()).toEqual({ status: 'signedIn' });
+      expect(await auth.accessToken()).toBe('BQAccessTokenFromTheRefresh');
+    });
   });
 });

@@ -98,7 +98,7 @@ describe('the Session gateway', () => {
         standings: null,
         failedTracks: [],
         playbackStopped: false,
-        musicStopped: false,
+        musicStop: null,
       },
     ]);
   });
@@ -356,7 +356,7 @@ describe('the Session gateway', () => {
         standings: null,
         failedTracks: [],
         playbackStopped: false,
-        musicStopped: false,
+        musicStop: null,
       },
       {
         phase: 'joining',
@@ -1417,11 +1417,11 @@ describe('the Session gateway', () => {
 
   describe('the music stopping', () => {
     /** Resolves with the first snapshot `host` receives from now on in which the music works again. */
-    async function reconnected(host: TestDisplay<'host'>): Promise<HostSnapshot> {
-      for (;;) {
-        const snapshot = await host.nextSnapshot();
-        if (!snapshot.musicStopped) return snapshot;
-      }
+    function reconnected(host: TestDisplay<'host'>): Promise<HostSnapshot> {
+      const from = host.snapshots.length;
+      return host.snapshotWhere(
+        (snapshot) => host.snapshots.indexOf(snapshot) >= from && !snapshot.musicStop,
+      );
     }
 
     /** A Session in Joining with Alice in, from a Host Console and a Board. */
@@ -1456,13 +1456,18 @@ describe('the Session gateway', () => {
 
       await send(host, { type: 'startRound' });
 
-      const stopped = await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      const stopped = await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
+      expect(stopped.musicStop).toEqual({
+        reason: 'Your Spotify sign-in ran out.',
+        reconnecting: false,
+        reconnectFailed: false,
+      });
       expect(stopped.phase).toBe('round');
       expect(stopped.failedTracks).toEqual([]);
       server.clock.advance(5_000);
       await send(host, { type: 'listPlaylists' }); // a round trip, so a skip's broadcast would have arrived
       expect(host.snapshots.at(-1)).toMatchObject({ phase: 'round', failedTracks: [] });
-      expect(board.snapshots.at(-1)).not.toHaveProperty('musicStopped');
+      expect(board.snapshots.at(-1)).not.toHaveProperty('musicStop');
     });
 
     it('never voids the Round, and refuses the next one until the music works again', async () => {
@@ -1471,7 +1476,7 @@ describe('the Session gateway', () => {
 
       await send(host, { type: 'endRound' });
 
-      const revealed = await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      const revealed = await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
       expect(revealed.phase).toBe('reveal');
       expect(await send(host, { type: 'startRound' })).toEqual({
         ok: false,
@@ -1483,7 +1488,7 @@ describe('the Session gateway', () => {
       const { host, trackId } = await playing();
       server.music.failNext('pause', new MusicStoppedError('Spotify is unreachable.'));
       await send(host, { type: 'voidRound' });
-      await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
 
       const working = reconnected(host);
       expect(await send(host, { type: 'reconnectMusic' })).toEqual({ ok: true });
@@ -1498,7 +1503,9 @@ describe('the Session gateway', () => {
       const { host, trackId } = await joined().then(async (displays) => {
         server.music.failNext('play', new MusicStoppedError('Spotify is unreachable.'));
         await send(displays.host, { type: 'startRound' });
-        const { round } = await displays.host.snapshotWhere((snapshot) => snapshot.musicStopped);
+        const { round } = await displays.host.snapshotWhere(
+          (snapshot) => snapshot.musicStop !== null,
+        );
         return { ...displays, trackId: round!.track.id };
       });
 
@@ -1509,18 +1516,36 @@ describe('the Session gateway', () => {
       expect(server.music.plays).toEqual([{ trackId, offsetMs: 0 }]);
     });
 
+    it('words a failed reconnect for the Host when the music source gives no reason', async () => {
+      const { host } = await joined();
+      server.music.failNext('play', new MusicStoppedError('Spotify is unreachable.'));
+      await send(host, { type: 'startRound' });
+      await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
+      server.music.failNext('reconnect', new Error('socket hang up'));
+
+      await send(host, { type: 'reconnectMusic' });
+
+      const failed = await host.snapshotWhere((snapshot) => !!snapshot.musicStop?.reconnectFailed);
+      expect(failed.musicStop?.reason).toBe('Could not reconnect the music.');
+      expect(server.logger.errors.join('\n')).toContain('socket hang up');
+    });
+
     it('stays stopped when Reconnect fails too', async () => {
       const { host } = await joined();
       server.music.failNext('play', new MusicStoppedError('Spotify is unreachable.'));
       await send(host, { type: 'startRound' });
-      await host.snapshotWhere((snapshot) => snapshot.musicStopped);
+      await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
       server.music.failNext('reconnect', new MusicStoppedError('Spotify is unreachable.'));
 
       await send(host, { type: 'reconnectMusic' });
       await send(host, { type: 'listPlaylists' }); // a round trip, so the reconnect has settled
 
       expect(server.music.reconnects).toBe(0);
-      expect(host.snapshots.at(-1)?.musicStopped).toBe(true);
+      expect(host.snapshots.at(-1)?.musicStop).toEqual({
+        reason: 'Spotify is unreachable.',
+        reconnecting: false,
+        reconnectFailed: true,
+      });
       expect(server.music.plays).toEqual([]);
     });
   });

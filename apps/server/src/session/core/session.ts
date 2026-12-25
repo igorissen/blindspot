@@ -6,6 +6,7 @@ import {
   type GuessCommand,
   type GuessField,
   GUESS_FIELDS,
+  type MusicStop,
   isAfterRound,
   NICKNAME_LIMITS,
   normalize,
@@ -98,10 +99,15 @@ export interface SessionState {
    */
   playbackStopped: boolean;
   /**
-   * Whether the music stopped working, as the music source reported, until a reconnect works: no
-   * Round starts meanwhile, and a Round already on runs on to its timer, never voided for it.
+   * Why the music stopped working, as the music source reported, or `null` while it works: no Round
+   * starts until a reconnect works, and a Round already on runs on to its timer, never voided for it.
    */
-  musicStopped: boolean;
+  musicStop: MusicStop | null;
+  /**
+   * How many times the music has stopped: a reconnect answers the stop it was asked for, so one that
+   * settles after the music stopped again changes nothing.
+   */
+  musicStopCount: number;
   /**
    * Where the Session was when the Host started the Round whose track has not played yet, to go
    * back to if its tracks keep failing; `null` once a track plays.
@@ -222,9 +228,11 @@ export type AdapterCommand =
   /** The timeout a `schedulePlaybackTimeout` effect asked for, for `trackId` in `round`. */
   | { type: 'playbackTimedOut'; round: number; trackId: string }
   /** The music source stopped working: not one track, but every track from now on. */
-  | { type: 'musicStopped' }
-  /** The music source works again, after a `reconnectMusicSource` effect. */
-  | { type: 'musicReconnected' };
+  | { type: 'musicStopped'; reason: string }
+  /** The music source works again, after the `reconnectMusicSource` effect for `stop`. */
+  | { type: 'musicReconnected'; stop: number }
+  /** The music source still fails, after the `reconnectMusicSource` effect for `stop`. */
+  | { type: 'musicReconnectFailed'; stop: number; reason: string };
 
 /**
  * A command the core decides on. `joinSession` and `rejoinSession` carry the token the gateway
@@ -286,10 +294,10 @@ export type Effect =
   /** Pause the music on the Host Console (ADR 0002). */
   | { type: 'pauseAudio' }
   /**
-   * Try the music source again after it stopped, then report back with `musicReconnected` once it
-   * works, or `musicStopped` if it still fails.
+   * Try the music source again after its `stop`th stop, then report back with `musicReconnected`
+   * once it works, or `musicReconnectFailed` if it still fails.
    */
-  | { type: 'reconnectMusicSource' }
+  | { type: 'reconnectMusicSource'; stop: number }
   /**
    * Report back with `playbackTimedOut` for `trackId` in `round` once `delayMs` has passed: the
    * Host Console should have reported it playing by then.
@@ -334,7 +342,8 @@ export function initialSession(seed: number): SessionState {
     round: null,
     failedTracks: [],
     playbackStopped: false,
-    musicStopped: false,
+    musicStop: null,
+    musicStopCount: 0,
     startedFrom: null,
     roundScores: [],
   };
@@ -424,11 +433,13 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'playbackTimedOut':
       return skipFailedTrack(state, command.round, command.trackId);
     case 'musicStopped':
-      return { state: { ...state, musicStopped: true }, effects: [BROADCAST] };
+      return musicStopped(state, command.reason);
     case 'reconnectMusic':
-      return { state, effects: state.musicStopped ? [{ type: 'reconnectMusicSource' }] : [] };
+      return reconnectMusic(state);
     case 'musicReconnected':
-      return musicReconnected(state, now);
+      return musicReconnected(state, command.stop, now);
+    case 'musicReconnectFailed':
+      return musicReconnectFailed(state, command.stop, command.reason);
     case 'roundTimedOut':
       return isTimingOut(state, command.round) ? endRound(state, now) : { state, effects: [] };
     case 'endRound':
@@ -482,7 +493,7 @@ function startRound(state: SessionState): Decision {
   if (!isBetweenRoundsPhase(phase)) return { state, effects: [] };
   if (state.players.length === 0) return refuse(state, 'noPlayers');
   if (tracksLeft(state) === 0) return refuse(state, 'noTracksLeft');
-  if (state.musicStopped) return refuse(state, 'musicStopped');
+  if (state.musicStop) return refuse(state, 'musicStopped');
   const lastNumber = state.round?.number ?? 0;
   const number = phase === 'voided' ? lastNumber : lastNumber + 1;
   const { cued, track, startMs, lengthMs } = cueNextTrack(state);
@@ -557,7 +568,7 @@ function skipFailedTrack(state: SessionState, number: number, trackId: string): 
   if (phase !== 'round' || round?.number !== number || round.endsAt !== null) {
     return { state, effects: [] };
   }
-  if (state.musicStopped) {
+  if (state.musicStop) {
     return { state, effects: [] };
   }
   if (round.track.id !== trackId) return { state, effects: [] };
@@ -669,13 +680,52 @@ function replayTrack(round: Round, now: number): Effect {
 }
 
 /**
+ * Stops the music, for `reason`: a stop of its own, which a reconnect asked for an earlier one no
+ * longer answers.
+ */
+function musicStopped(state: SessionState, reason: string): Decision {
+  return {
+    state: {
+      ...state,
+      musicStop: { reason, reconnecting: false, reconnectFailed: false },
+      musicStopCount: state.musicStopCount + 1,
+    },
+    effects: [BROADCAST],
+  };
+}
+
+/** *Reconnect*: tries the music source again, once at a time, while the music is stopped. */
+function reconnectMusic(state: SessionState): Decision {
+  const { musicStop, musicStopCount } = state;
+  if (!musicStop || musicStop.reconnecting) return { state, effects: [] };
+  return {
+    state: { ...state, musicStop: { ...musicStop, reconnecting: true } },
+    effects: [{ type: 'reconnectMusicSource', stop: musicStopCount }, BROADCAST],
+  };
+}
+
+/** Whether a reconnect asked for the `stop`th stop answers the music stop now. */
+function answersStop(state: SessionState, stop: number): boolean {
+  return state.musicStop !== null && state.musicStopCount === stop;
+}
+
+/** Keeps the music stopped after a failed reconnect, for `reason`: the Host may try again. */
+function musicReconnectFailed(state: SessionState, stop: number, reason: string): Decision {
+  if (!answersStop(state, stop)) return { state, effects: [] };
+  return {
+    state: { ...state, musicStop: { reason, reconnecting: false, reconnectFailed: true } },
+    effects: [BROADCAST],
+  };
+}
+
+/**
  * Lets Rounds start again once the music works after it stopped. A Round on plays its track again,
  * from where it would be by now, with its timer as it was; one still starting plays its track from
  * its start, skipped like any other if it fails to play in time.
  */
-function musicReconnected(state: SessionState, now: number): Decision {
-  if (!state.musicStopped) return { state, effects: [] };
-  const reconnected = { ...state, musicStopped: false };
+function musicReconnected(state: SessionState, stop: number, now: number): Decision {
+  if (!answersStop(state, stop)) return { state, effects: [] };
+  const reconnected = { ...state, musicStop: null };
   const { phase, round } = state;
   if (phase !== 'round' || !round) return { state: reconnected, effects: [BROADCAST] };
   const replay =
@@ -795,9 +845,9 @@ function overruleGuess(
  */
 function newSession(state: SessionState): Decision {
   if (state.phase !== 'results') return { state, effects: [] };
-  const { playlists, playlist, settings, seed, musicStopped } = state;
+  const { playlists, playlist, settings, seed, musicStop, musicStopCount } = state;
   return {
-    state: { ...initialSession(seed), playlists, playlist, settings, musicStopped },
+    state: { ...initialSession(seed), playlists, playlist, settings, musicStop, musicStopCount },
     effects: [{ type: 'revokePlayerTokens' }, BROADCAST],
   };
 }

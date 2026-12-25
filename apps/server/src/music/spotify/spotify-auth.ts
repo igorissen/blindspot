@@ -18,6 +18,12 @@ const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 /** An access token this close to expiring is refreshed before use, so a call never starts with a stale one. */
 const REFRESH_MARGIN_MS = 60_000;
+/**
+ * How long a refresh waits for Spotify before the music stops: well within the Session's playback
+ * timeout (5 s), even after a play's wait for the Host Console's device (3 s), so a hanging refresh
+ * stops the music before the track it was for is skipped as unplayable.
+ */
+const REFRESH_TIMEOUT_MS = 1_500;
 /** Sign-ins started but not yet back from Spotify. The oldest is dropped past this. */
 const MAX_PENDING_SIGN_INS = 5;
 
@@ -36,8 +42,8 @@ export interface CallbackQuery {
  * music stops until they sign in again.
  */
 export class NotSignedInError extends MusicStoppedError {
-  constructor() {
-    super('The Host is not signed in to Spotify.');
+  constructor(message = 'Sign in to Spotify to play the music.') {
+    super(message);
   }
 }
 
@@ -60,6 +66,10 @@ const MESSAGES: Record<FailureReason | 'ranOut', string> = {
   unreachable: 'Blindspot couldn’t reach Spotify. Check the connection and sign in again.',
   ranOut: 'Your Spotify sign-in ran out. Sign in again.',
 };
+
+/** What the Host sees when a refresh can't reach Spotify: their sign-in still holds. */
+const REFRESH_UNREACHABLE =
+  'Blindspot couldn’t reach Spotify. Check the connection, then reconnect.';
 
 /** A failed sign-in or refresh: the message is for the Host, `detail` for the log. */
 class SignInFailure extends Error {
@@ -146,7 +156,9 @@ export class SpotifyAuth {
   /**
    * A valid access token for the Web API, refreshed first if it is about to
    * expire. Throws `NotSignedInError` if the Host is not signed in, or if
-   * Spotify refuses the refresh, which signs the Host out.
+   * Spotify refuses the refresh, which signs the Host out; any other failed
+   * refresh, such as one Spotify leaves unanswered, throws a `MusicStoppedError`
+   * and keeps them signed in, to try again next time.
    */
   async accessToken(): Promise<string> {
     const tokens = this.tokens;
@@ -158,21 +170,32 @@ export class SpotifyAuth {
 
   private async refresh(tokens: Tokens): Promise<Tokens> {
     try {
-      const refreshed = await this.requestTokens(
+      // A refresh that answers after the timeout is still kept, since Spotify may have rotated
+      // the refresh token; a new sign-in while it was out wins over it.
+      const request = this.requestTokens(
         { grant_type: 'refresh_token', refresh_token: tokens.refreshToken },
         tokens.refreshToken,
+      ).then((refreshed) => {
+        if (this.tokens === tokens) this.tokens = refreshed;
+        return refreshed;
+      });
+      return await withTimeout(
+        request,
+        REFRESH_TIMEOUT_MS,
+        () => new SignInFailure('unreachable', `no answer within ${REFRESH_TIMEOUT_MS} ms`),
       );
-      // A new sign-in while the refresh was out wins over it.
-      if (this.tokens === tokens) this.tokens = refreshed;
-      return refreshed;
     } catch (failure) {
-      if (!(failure instanceof SignInFailure) || failure.reason !== 'refused') throw failure;
+      if (!(failure instanceof SignInFailure) || failure.reason !== 'refused') {
+        const detail = failure instanceof SignInFailure ? failure.detail : stackOf(failure);
+        this.logger.error(`The Spotify sign-in could not be refreshed: ${detail}`);
+        throw new MusicStoppedError(REFRESH_UNREACHABLE);
+      }
       this.logger.error(`Spotify refused to refresh the sign-in: ${failure.detail}`);
       if (this.tokens === tokens) {
         this.tokens = null;
         this.lastError = MESSAGES.ranOut;
       }
-      throw new NotSignedInError();
+      throw new NotSignedInError(MESSAGES.ranOut);
     }
   }
 
@@ -201,6 +224,15 @@ export class SpotifyAuth {
     }
     return tokensFrom(body, currentRefreshToken, requestedAt);
   }
+}
+
+/** `work`, or the error `timedOut` makes if it hasn't settled within `ms`. */
+function withTimeout<T>(work: Promise<T>, ms: number, timedOut: () => Error): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(timedOut()), ms);
+  });
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
 function tokensFrom(

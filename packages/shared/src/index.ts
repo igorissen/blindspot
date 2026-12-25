@@ -374,11 +374,21 @@ export interface HostSnapshot extends SnapshotBase {
    */
   playbackStopped: boolean;
   /**
-   * Whether the music stopped working, such as the Host's sign-in running out: the Host Console
-   * shows "Music stopped" with *Sign in again* and *Reconnect*, and *Start Round* is unavailable
-   * until it works again. A Round already on is never voided for it.
+   * Why the music stopped working, such as the Host's sign-in running out, or `null` while it works:
+   * the Host Console shows "Music stopped" with *Sign in again* and *Reconnect*, and *Start Round* is
+   * unavailable until it works again. A Round already on is never voided for it.
    */
-  musicStopped: boolean;
+  musicStop: MusicStop | null;
+}
+
+/** The music stopped working, as the Host Console shows it until a reconnect works. */
+export interface MusicStop {
+  /** Why, as the music source words it for the Host to act on. */
+  reason: string;
+  /** Whether a reconnect is being tried: *Reconnect* waits for it. */
+  reconnecting: boolean;
+  /** Whether the last reconnect failed: the banner then says the music is still stopped. */
+  reconnectFailed: boolean;
 }
 
 /** One Player's line in the final Standings the Host Console shows. */

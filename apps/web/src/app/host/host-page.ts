@@ -94,12 +94,18 @@ import { WINNER_SOUND } from './winner-sound';
       @if (snapshot()?.playbackStopped) {
         <p role="alert">Playback keeps failing: check Spotify</p>
       }
-      @if (snapshot()?.musicStopped) {
+      @if (snapshot()?.musicStop; as stop) {
         <!-- The Round on runs to its timer: the Host decides what happens to it. -->
         <div role="alert" data-music-stopped>
           <p><strong>Music stopped</strong></p>
+          <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
+          @if (roundWaitsForMusic()) {
+            <p>The Round waits for the music.</p>
+          }
           <a href="/login">Sign in again</a>
-          <button type="button" (click)="reconnectMusic()">Reconnect</button>
+          <button type="button" [disabled]="stop.reconnecting" (click)="reconnectMusic()">
+            {{ stop.reconnecting ? 'Reconnecting…' : 'Reconnect' }}
+          </button>
         </div>
       }
 
@@ -628,6 +634,11 @@ export default class HostPage {
     const snapshot = this.snapshot();
     return !!snapshot && isAfterRound(snapshot.phase) && snapshot.tracksLeft === 0;
   });
+  /** Whether the Round on has not opened yet, its track never having played: it waits for the music. */
+  protected readonly roundWaitsForMusic = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'round' && snapshot.round?.roundEndsAt === null;
+  });
   /** Whether every joined Player is offline: the Round may still start, with a warning. */
   protected readonly everyoneOffline = computed(() => {
     const players = this.snapshot()?.players ?? [];
@@ -779,7 +790,7 @@ export default class HostPage {
       const snapshot = this.snapshot();
       if (!snapshot || sawFirstSnapshot) return;
       sawFirstSnapshot = true;
-      if (snapshot.musicStopped) untracked(() => this.reconnectMusic());
+      if (snapshot.musicStop) untracked(() => this.reconnectMusic());
     });
 
     // Report each track the server tries for a Round playing once, when the audio starts it: the
@@ -968,7 +979,7 @@ export default class HostPage {
    * the music is stopped.
    */
   private startRoundAction(): MainAction {
-    if (this.snapshot()?.musicStopped) {
+    if (this.snapshot()?.musicStop) {
       return {
         label: 'Start Round',
         disabled: true,

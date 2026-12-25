@@ -117,13 +117,17 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
             },
           ),
         ),
-      reconnectMusicSource: () =>
+      reconnectMusicSource: ({ stop }) =>
         this.reportBack(
           this.music.reconnect().then(
-            () => ({ type: 'musicReconnected' }),
+            () => ({ type: 'musicReconnected', stop }),
             (error: unknown) => {
               this.logger.error('The music source failed to reconnect', stackOf(error));
-              return { type: 'musicStopped' };
+              const reason =
+                error instanceof MusicStoppedError
+                  ? error.message
+                  : 'Could not reconnect the music.';
+              return { type: 'musicReconnectFailed', stop, reason };
             },
           ),
         ),
@@ -434,13 +438,15 @@ function isFieldCommand(command: Command): command is FieldCommand {
 
 /**
  * What an adapter reports for a failed music source call: the music stopped for a failure of the
- * source itself, otherwise `fallback`.
+ * source itself, with its message for the Host, otherwise `fallback`.
  */
 function musicStoppedOr<Fallback extends SessionCommand | undefined>(
   error: unknown,
   fallback: Fallback,
 ): SessionCommand | Fallback {
-  return error instanceof MusicStoppedError ? { type: 'musicStopped' } : fallback;
+  return error instanceof MusicStoppedError
+    ? { type: 'musicStopped', reason: error.message }
+    : fallback;
 }
 
 /** The message a refused command shows its display, worded for a person to read. */
