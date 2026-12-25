@@ -95,6 +95,7 @@ const LISTED: HostSnapshot = {
   standings: null,
   failedTracks: [],
   playbackStopped: false,
+  musicStop: null,
 };
 
 const LOADED: HostSnapshot = {
@@ -768,6 +769,91 @@ describe('the Host Console', () => {
 
         expect(button('Start Round').disabled).toBe(true);
         expect(text()).toContain('No track is left to play: go back to Setup to pick a Playlist.');
+      });
+    });
+
+    describe('the music stopping', () => {
+      const banner = () => page().querySelector<HTMLElement>('[data-music-stopped]');
+      const reconnects = () => socket.sent.filter(({ type }) => type === 'reconnectMusic');
+      const STOP = {
+        reason: 'Your Spotify sign-in ran out. Sign in again.',
+        reconnecting: false,
+        reconnectFailed: false,
+      };
+      const stopped = (snapshot: HostSnapshot, stop = {}): HostSnapshot => ({
+        ...snapshot,
+        musicStop: { ...STOP, ...stop },
+      });
+
+      it('shows a Music stopped banner with why, Sign in again and Reconnect, and lets the Round run on', () => {
+        receive(PLAYING);
+        receive(stopped(PLAYING));
+
+        expect(banner()?.getAttribute('role')).toBe('alert');
+        expect(banner()?.textContent).toContain('Music stopped');
+        expect(banner()?.textContent).toContain('Your Spotify sign-in ran out. Sign in again.');
+        const signIn = banner()?.querySelector('a');
+        expect(signIn?.textContent?.trim()).toBe('Sign in again');
+        expect(signIn?.getAttribute('href')).toBe('/login');
+        expect(button('Reconnect').disabled).toBe(false);
+        expect(button('End Round early').disabled).toBe(false);
+        expect(button('Void Round').disabled).toBe(false);
+        expect(countdown()).toMatch(/^\d+$/);
+        expect(banner()?.textContent).not.toContain('The Round waits for the music.');
+      });
+
+      it('says a Round still starting waits for the music', () => {
+        receive(STARTING);
+        receive(stopped(STARTING));
+
+        expect(banner()?.textContent).toContain('The Round waits for the music.');
+      });
+
+      it('asks the server to reconnect the music when the Host clicks Reconnect', () => {
+        receive(PLAYING);
+        receive(stopped(PLAYING));
+
+        click('Reconnect');
+
+        expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
+      });
+
+      it('waits while the reconnect is being tried, then says the music is still stopped, and why', () => {
+        receive(PLAYING);
+        receive(stopped(PLAYING, { reconnecting: true }));
+        expect(button('Reconnecting…').disabled).toBe(true);
+
+        receive(stopped(PLAYING, { reason: 'Spotify is unreachable.', reconnectFailed: true }));
+
+        expect(button('Reconnect').disabled).toBe(false);
+        expect(banner()?.textContent).toContain('Still stopped: Spotify is unreachable.');
+      });
+
+      it('disables Start Round until the music works again', () => {
+        const reveal: HostSnapshot = { ...PLAYING, phase: 'reveal' };
+        receive(reveal);
+        receive(stopped(reveal));
+
+        expect(button('Start Round').disabled).toBe(true);
+        expect(text()).toContain('The music stopped: sign in again or reconnect first.');
+
+        receive(reveal);
+        expect(button('Start Round').disabled).toBe(false);
+        expect(banner()).toBeNull();
+      });
+
+      it('reconnects once when the page opens on stopped music, as it does back from Sign in again', () => {
+        receive(stopped(PLAYING));
+        receive(stopped(PLAYING));
+
+        expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
+      });
+
+      it('leaves reconnecting to the Host when the music stops while the page is open', () => {
+        receive(PLAYING);
+        receive(stopped(PLAYING));
+
+        expect(reconnects()).toEqual([]);
       });
     });
 

@@ -33,7 +33,7 @@ export type SpotifyFixture =
  */
 export class FakeSpotifyFetch {
   readonly requests: RecordedRequest[] = [];
-  private readonly queued = new Map<string, (() => Response)[]>();
+  private readonly queued = new Map<string, (() => Response | Promise<Response>)[]>();
 
   /** Queues a recorded fixture as the answer to the next request to `url`. */
   respond(url: string, fixture: SpotifyFixture, status = 200): this {
@@ -55,6 +55,11 @@ export class FakeSpotifyFetch {
     });
   }
 
+  /** Leaves the next request to `url` unanswered, as a Spotify that hangs would. */
+  hang(url: string): this {
+    return this.queue(url, () => new Promise<Response>(() => {}));
+  }
+
   readonly fetch: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     const body = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
@@ -70,7 +75,7 @@ export class FakeSpotifyFetch {
     return next();
   };
 
-  private queue(url: string, answer: () => Response): this {
+  private queue(url: string, answer: () => Response | Promise<Response>): this {
     this.queued.set(url, [...(this.queued.get(url) ?? []), answer]);
     return this;
   }

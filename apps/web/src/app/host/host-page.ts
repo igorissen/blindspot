@@ -46,7 +46,8 @@ import { WINNER_SOUND } from './winner-sound';
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
- * Player's points at the Reveal. From the ⋯ menu, once the Host confirms, End Session reveals the
+ * Player's points at the Reveal. If the music stops, a "Music stopped" banner offers Sign in again
+ * and Reconnect, and no Round starts until it works again. From the ⋯ menu, once the Host confirms, End Session reveals the
  * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
  * final Standings and play the winner sound as they arrive, and from them a New Session starts again.
  */
@@ -92,6 +93,20 @@ import { WINNER_SOUND } from './winner-sound';
       }
       @if (snapshot()?.playbackStopped) {
         <p role="alert">Playback keeps failing: check Spotify</p>
+      }
+      @if (snapshot()?.musicStop; as stop) {
+        <!-- The Round on runs to its timer: the Host decides what happens to it. -->
+        <div role="alert" data-music-stopped>
+          <p><strong>Music stopped</strong></p>
+          <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
+          @if (roundWaitsForMusic()) {
+            <p>The Round waits for the music.</p>
+          }
+          <a href="/login">Sign in again</a>
+          <button type="button" [disabled]="stop.reconnecting" (click)="reconnectMusic()">
+            {{ stop.reconnecting ? 'Reconnecting…' : 'Reconnect' }}
+          </button>
+        </div>
       }
 
       @if (snapshot(); as snapshot) {
@@ -619,6 +634,11 @@ export default class HostPage {
     const snapshot = this.snapshot();
     return !!snapshot && isAfterRound(snapshot.phase) && snapshot.tracksLeft === 0;
   });
+  /** Whether the Round on has not opened yet, its track never having played: it waits for the music. */
+  protected readonly roundWaitsForMusic = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'round' && snapshot.round?.roundEndsAt === null;
+  });
   /** Whether every joined Player is offline: the Round may still start, with a warning. */
   protected readonly everyoneOffline = computed(() => {
     const players = this.snapshot()?.players ?? [];
@@ -761,6 +781,16 @@ export default class HostPage {
         else if (this.roundToResume() !== playing) this.roundToResume.set(null);
         firstSnapshot = false;
       });
+    });
+
+    // A page that opens on stopped music asks the server to reconnect it once: the Host is back from
+    // Sign in again, or reloaded the page. Music that stops while the page is open waits for them.
+    let sawFirstSnapshot = false;
+    effect(() => {
+      const snapshot = this.snapshot();
+      if (!snapshot || sawFirstSnapshot) return;
+      sawFirstSnapshot = true;
+      if (snapshot.musicStop) untracked(() => this.reconnectMusic());
     });
 
     // Report each track the server tries for a Round playing once, when the audio starts it: the
@@ -921,6 +951,11 @@ export default class HostPage {
     this.session.send({ type: 'resumeMusic', round });
   }
 
+  /** *Reconnect*: the server tries the music source again, and the banner goes once it works. */
+  protected reconnectMusic(): void {
+    this.session.send({ type: 'reconnectMusic' });
+  }
+
   /** Goes back to Setup from Joining, unlocking the Playlist. */
   protected backToSetup(): void {
     this.menuOpen.set(false);
@@ -939,8 +974,19 @@ export default class HostPage {
     if (!action.disabled && !held) action.run();
   }
 
-  /** *Start Round* once a Player has joined, warning when every Player is offline. */
+  /**
+   * *Start Round* once a Player has joined, warning when every Player is offline; unavailable while
+   * the music is stopped.
+   */
   private startRoundAction(): MainAction {
+    if (this.snapshot()?.musicStop) {
+      return {
+        label: 'Start Round',
+        disabled: true,
+        hint: 'The music stopped: sign in again or reconnect first.',
+        run: () => undefined,
+      };
+    }
     return {
       label: 'Start Round',
       disabled: false,

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MusicSourceError } from '../../../src/music/music-source.js';
+import { MusicSourceError, MusicStoppedError } from '../../../src/music/music-source.js';
 import { SpotifyAuth } from '../../../src/music/spotify/spotify-auth.js';
 import { SpotifyMusicSource } from '../../../src/music/spotify/spotify-music-source.js';
 import {
@@ -295,6 +295,44 @@ describe('the Spotify music source', () => {
       await music.pause();
 
       expect(spotify.requests.filter(({ url }) => url.includes('/me/player'))).toEqual([]);
+    });
+  });
+
+  describe('the music stopping', () => {
+    /** An hour on, past the access token's expiry, so the next call refreshes it. */
+    const AN_HOUR = 3_600_000;
+    let now: number;
+    let auth: SpotifyAuth;
+
+    async function signIn(): Promise<void> {
+      const state = new URL(auth.beginSignIn()).searchParams.get('state') ?? '';
+      spotify.respond(SPOTIFY_TOKEN_URL, 'token-authorization-code');
+      await auth.completeSignIn({ code: 'the-code', state });
+    }
+
+    beforeEach(async () => {
+      now = 0;
+      auth = new SpotifyAuth(TEST_SPOTIFY, spotify.fetch, () => now, { error: () => {} });
+      await signIn();
+      music = new SpotifyMusicSource(auth, spotify.fetch);
+      music.useDevice(DEVICE);
+    });
+
+    it('stops the music when Spotify refuses to refresh the Host’s sign-in', async () => {
+      now = AN_HOUR;
+      spotify.respond(SPOTIFY_TOKEN_URL, 'token-invalid-grant', 400);
+
+      await expect(music.play('4uLU6hMCjMI75M1A2tKUQC', 0)).rejects.toThrow(MusicStoppedError);
+    });
+
+    it('reconnects only once the Host has signed in again', async () => {
+      now = AN_HOUR;
+      spotify.respond(SPOTIFY_TOKEN_URL, 'token-invalid-grant', 400);
+      await expect(music.reconnect()).rejects.toThrow(MusicStoppedError);
+
+      await signIn();
+
+      await expect(music.reconnect()).resolves.toBeUndefined();
     });
   });
 });

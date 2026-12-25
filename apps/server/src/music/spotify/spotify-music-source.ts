@@ -99,6 +99,14 @@ export class SpotifyMusicSource implements MusicSource {
     });
   }
 
+  /**
+   * Works again once the Host has a valid sign-in, refreshed if it was about to run out; rejects
+   * with `NotSignedInError` while they have none.
+   */
+  async reconnect(): Promise<void> {
+    await this.auth.accessToken();
+  }
+
   /** Pauses the Host Console's device. With no device reported, nothing plays there to pause. */
   async pause(): Promise<void> {
     if (this.deviceId === null) return;

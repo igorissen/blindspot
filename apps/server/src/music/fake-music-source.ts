@@ -28,12 +28,13 @@ export interface FakePlaylist {
 
 /**
  * The in-memory music source behind `MUSIC_SOURCE=fake` and the tests: no
- * Spotify, no sound. It records every `play` and `pause` that succeeds, and a
+ * Spotify, no sound. It records every `play`, `pause` and `reconnect` that succeeds, and a
  * test can make its next call to a method fail, or every play of one track.
  */
 export class FakeMusicSource implements MusicSource {
   readonly plays: { trackId: string; offsetMs: number }[] = [];
   pauses = 0;
+  reconnects = 0;
   private readonly failures = new Map<keyof MusicSource, Error>();
   private readonly failingTracks = new Set<string>();
 
@@ -80,6 +81,11 @@ export class FakeMusicSource implements MusicSource {
   async pause(): Promise<void> {
     this.throwIfFailing('pause');
     this.pauses++;
+  }
+
+  async reconnect(): Promise<void> {
+    this.throwIfFailing('reconnect');
+    this.reconnects++;
   }
 
   private throwIfFailing(method: keyof MusicSource): void {

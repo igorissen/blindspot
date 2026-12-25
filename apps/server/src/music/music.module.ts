@@ -1,5 +1,6 @@
 import { type DynamicModule, Module, type Provider, type Type } from '@nestjs/common';
 import { FakeMusicSource } from './fake-music-source.js';
+import { FakeSignInController } from './fake-sign-in.controller.js';
 import { MUSIC_SOURCE } from './music-source.js';
 import type { MusicSourceConfig } from './music-source-config.js';
 import { SPOTIFY_FETCH, SpotifyAuth } from './spotify/spotify-auth.js';
@@ -25,7 +26,10 @@ export class MusicModule {
 function wiring(config: MusicSourceConfig): { providers: Provider[]; controllers?: Type[] } {
   switch (config.kind) {
     case 'fake':
-      return { providers: [{ provide: MUSIC_SOURCE, useFactory: () => new FakeMusicSource() }] };
+      return {
+        controllers: [FakeSignInController],
+        providers: [{ provide: MUSIC_SOURCE, useFactory: () => new FakeMusicSource() }],
+      };
     case 'spotify': {
       const { clientId, redirectUri } = config;
       return {
