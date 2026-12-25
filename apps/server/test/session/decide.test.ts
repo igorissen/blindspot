@@ -2634,6 +2634,21 @@ describe('decide', () => {
       expect(timedOut.phase).toBe('reveal');
     });
 
+    it('says the music is still stopped when it stops again before it worked, with the new reason', () => {
+      const state = after(
+        firstRoundPlaying(),
+        [10_000, STOPPED],
+        [11_000, { type: 'reconnectMusic' }],
+        [12_000, { type: 'musicStopped', reason: 'Spotify went offline in this tab.' }],
+      );
+
+      expect(snapshotFor(state, 'host', CONTEXT).musicStop).toEqual({
+        reason: 'Spotify went offline in this tab.',
+        reconnecting: false,
+        reconnectFailed: true,
+      });
+    });
+
     it('shows nothing on the Board or the phones', () => {
       const before = firstRoundPlaying();
 
@@ -2762,7 +2777,7 @@ describe('decide', () => {
         expect(snapshotFor(stoppedAgain, 'host', CONTEXT).musicStop).toEqual({
           reason: 'Spotify is unreachable.',
           reconnecting: false,
-          reconnectFailed: false,
+          reconnectFailed: true,
         });
       });
 

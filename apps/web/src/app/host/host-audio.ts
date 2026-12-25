@@ -63,32 +63,31 @@ export const fakeHostAudio: HostAudio = {
 export function musicSourceAudio(
   spotify: () => HostAudio = () => new SpotifyHostAudio(),
 ): HostAudio {
-  let source: HostAudio | undefined;
-  const failure = signal<Signal<HostAudioFailure | null>>(fakeHostAudio.failure);
+  // A signal, so `failure` follows the source's own once the first snapshot picks it.
+  const source = signal<HostAudio | undefined>(undefined);
   let volume = 1;
   const stopListeners: ((reason: string) => void)[] = [];
   return {
-    failure: computed(() => failure()()),
+    failure: computed(() => source()?.failure() ?? null),
     onStop: (listener) => stopListeners.push(listener),
-    reconnect: () => source?.reconnect() ?? Promise.resolve(true),
+    reconnect: () => source()?.reconnect() ?? Promise.resolve(true),
     connect(signIn) {
-      if (!source) {
-        source = signIn.status === 'notNeeded' ? fakeHostAudio : spotify();
-        source.setVolume(volume);
-        source.onStop((reason) => stopListeners.forEach((listener) => listener(reason)));
-        failure.set(source.failure);
+      let current = source();
+      if (!current) {
+        current = signIn.status === 'notNeeded' ? fakeHostAudio : spotify();
+        current.setVolume(volume);
+        current.onStop((reason) => stopListeners.forEach((listener) => listener(reason)));
+        source.set(current);
       }
-      source.connect(signIn);
+      current.connect(signIn);
     },
-    unlock: () => source?.unlock(),
+    unlock: () => source()?.unlock(),
     setVolume(next) {
       volume = next;
-      source?.setVolume(next);
+      source()?.setVolume(next);
     },
     whenPlaying: (trackId) =>
-      source
-        ? source.whenPlaying(trackId)
-        : Promise.reject(new Error('No music source is known yet')),
+      source()?.whenPlaying(trackId) ?? Promise.reject(new Error('No music source is known yet')),
   };
 }
 

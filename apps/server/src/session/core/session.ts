@@ -684,13 +684,13 @@ function replayTrack(round: Round, now: number): Effect {
 
 /**
  * Stops the music, for `reason`: a stop of its own, which a reconnect asked for an earlier one no
- * longer answers.
+ * longer answers. Music that was already stopped is still stopped, as after a failed reconnect.
  */
 function musicStopped(state: SessionState, reason: string): Decision {
   return {
     state: {
       ...state,
-      musicStop: { reason, reconnecting: false, reconnectFailed: false },
+      musicStop: { reason, reconnecting: false, reconnectFailed: state.musicStop !== null },
       musicStopCount: state.musicStopCount + 1,
     },
     effects: [BROADCAST],
