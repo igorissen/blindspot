@@ -52,7 +52,7 @@ function measure(board: Page): Promise<RevealMeasures> {
     const stage = document.querySelector('.stage')!.getBoundingClientRect();
     // One canvas px, as the Board's --px works it out.
     const px = Math.min(innerWidth / 1920, innerHeight / 1080);
-    const revealed = document.querySelector('.revealed')!;
+    const revealed = document.querySelector('[data-layout]')!;
     const visible = (element: Element) => !element.closest('.visually-hidden');
 
     const clipped = [...revealed.querySelectorAll('*')]
@@ -70,12 +70,14 @@ function measure(board: Page): Promise<RevealMeasures> {
       })
       .map((element) => `${element.tagName.toLowerCase()}.${element.className}`);
 
-    const cutNicknames = [...revealed.querySelectorAll<HTMLElement>('.rows .nickname')]
+    const cutNicknames = [
+      ...revealed.querySelectorAll<HTMLElement>('[data-revealed-guesses] .nickname'),
+    ]
       .filter((nickname) => nickname.scrollWidth > nickname.clientWidth)
       .map((nickname) => nickname.textContent ?? '');
 
     const narrowestGuess = Math.min(
-      ...[...revealed.querySelectorAll('.rows .guess')].map(
+      ...[...revealed.querySelectorAll('[data-revealed-guesses] [data-field]')].map(
         (guess) => guess.getBoundingClientRect().width / px,
       ),
     );
@@ -181,6 +183,31 @@ test('The Board keeps the large cover for a Reveal of 6 Players, and it fits', a
 
   await expect(board.locator('[data-revealed-guesses] > li')).toHaveCount(6);
   await expectRevealFits(board, 'roomy', testInfo);
+
+  await backToSetup(host);
+});
+
+test('The Board switches to the header strip at 7 Players, and its tags fit too', async ({
+  page: host,
+  context,
+  openPhone,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const board = await context.newPage();
+  const six = players(6);
+  const late = `${'W'.repeat(13)} 07`;
+
+  await playRoundToReveal({ host, board, openPhone }, six, { joinMidRound: [late] });
+  // The Host marks the first Player's wrong Artist right, so the Board tags it "Host call".
+  await host.getByRole('button', { name: `Overrule ${WIDEST}’s Artist: mark it right` }).click();
+
+  const rows = board.locator('[data-revealed-guesses] > li');
+  await expect(rows).toHaveCount(7);
+  await expect(rows.filter({ hasText: late }).locator('[data-new]')).toHaveText('New');
+  await expect(rows.filter({ hasText: WIDEST }).locator('[data-host-call]')).toHaveText(
+    'Host call',
+  );
+  await expectRevealFits(board, 'compact', testInfo);
 
   await backToSetup(host);
 });

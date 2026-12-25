@@ -1,5 +1,8 @@
 import {
+  type BoardNamedGuesses,
   type BoardSnapshot,
+  type PlayerColor,
+  type PlayerJudgements,
   DISPLAY_CLOSED_EVENT,
   PLAYER_COLORS,
   SNAPSHOT_EVENT,
@@ -363,10 +366,10 @@ describe('the Board', () => {
     /** One Player's revealed Guesses: both fields sent, judged as given, with the Points won. */
     const revealed = (
       nickname: string,
-      color: string,
+      color: PlayerColor,
       points: number,
-      judgements = { title: 'wrong', artist: 'wrong' } as const,
-    ) => ({
+      judgements: PlayerJudgements = { title: 'wrong', artist: 'wrong' },
+    ): BoardNamedGuesses => ({
       nickname,
       color,
       guesses: {
@@ -446,7 +449,7 @@ describe('the Board', () => {
           rank: 1,
           isNew: false,
         })),
-      } as BoardSnapshot;
+      };
     };
     const layout = () => page().querySelector('.revealed')?.getAttribute('data-layout');
 

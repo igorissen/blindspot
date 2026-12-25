@@ -21,10 +21,19 @@ export interface RevealedRound {
   track: PlayingTrack;
 }
 
+export interface RevealOptions {
+  /**
+   * Nicknames of Players who join once the Round has started: they take no part in it, so the
+   * Reveal tags them "New". Their phones come after the others' in `phones`.
+   */
+  joinMidRound?: string[];
+}
+
 /**
  * Plays a Round from a fresh Session to its Reveal. It opens the Host Console on `host` and the
  * Board on `board`, picks the fake Playlist and starts the Session, then joins each Player in order
- * from their own phone, a separate browser context. It starts a Round, and each Player in turn sends
+ * from their own phone, a separate browser context. It starts a Round, lets any `joinMidRound`
+ * Players join, and each Player in turn sends
  * or passes their Guesses, so a right Guess sent earlier earns more Points. Everyone has then finished, so
  * the Round ends on its own: it waits until the Board shows the Reveal.
  *
@@ -34,6 +43,7 @@ export interface RevealedRound {
 export async function playRoundToReveal(
   { host, board, openPhone }: { host: Page; board: Page; openPhone: OpenPhone },
   players: RoundPlayer[],
+  { joinMidRound = [] }: RevealOptions = {},
 ): Promise<RevealedRound> {
   await board.goto('/board');
   await host.goto('/host');
@@ -50,6 +60,12 @@ export async function playRoundToReveal(
   await host.getByRole('button', { name: 'Start Round' }).click();
   await expect(field(phones[0], 'title').getByRole('textbox')).toBeVisible();
   const track = await currentTrack(host);
+  const latePhones: Page[] = [];
+  for (const nickname of joinMidRound) {
+    const phone = await openPhone('pixel', '/play');
+    await join(phone, nickname);
+    latePhones.push(phone);
+  }
   for (const [index, player] of players.entries()) {
     const guesses = player.guess(track);
     for (const name of ['title', 'artist'] as const) {
@@ -59,5 +75,5 @@ export async function playRoundToReveal(
   }
 
   await expect(board.locator('[data-phase]')).toHaveText('Reveal');
-  return { phones, track };
+  return { phones: [...phones, ...latePhones], track };
 }
