@@ -13,6 +13,7 @@ import { initialOf } from './initial';
 import { JoinCode } from './join-code';
 import { OnBeat } from './on-beat';
 import { BoardResults } from './board-results';
+import { GradeBadge } from './grade-badge';
 import { raceCards } from './race-view';
 import { revealRows } from './reveal-rows';
 import { StageBackdrop } from './stage-backdrop';
@@ -22,6 +23,12 @@ import { StageBackdrop } from './stage-backdrop';
  * compact header strip above its rows, so 12 fit.
  */
 const ROOMY_PLAYER_COUNT = 6;
+
+/** The beat the first row's Grade badge pops in on: two beats on, so it never starts part-way through. */
+const FIRST_GRADE_BEAT = 2;
+
+/** How much later, in beats, each row's Grade badge pops in than the row above. */
+const GRADE_BEAT_STAGGER = 1 / 4;
 
 /**
  * The Board, the shared display on the TV, laid out as the "Stage" of the
@@ -44,6 +51,7 @@ const ROOMY_PLAYER_COUNT = 6;
   selector: 'bs-board-page',
   imports: [
     BoardResults,
+    GradeBadge,
     HostCallTag,
     JoinCode,
     JudgementMark,
@@ -210,8 +218,16 @@ const ROOMY_PLAYER_COUNT = 6;
                     }
                   </span>
                 }
-                <!-- Room for the Player's Grade badge (#87). -->
-                <span data-grade-slot class="grade-slot"></span>
+                <!-- The Player's Grade for the Round, none if they joined during it (#87). -->
+                <span data-grade-slot class="grade-slot">
+                  @if (row.roundGuesses?.score; as score) {
+                    <bs-grade-badge
+                      [grade]="score.grade"
+                      [bsOnBeat]="clockOffset()"
+                      [beatOffset]="gradeBeatOffset($index)"
+                    />
+                  }
+                </span>
                 <span data-points class="points" [class.none]="!row.roundGuesses?.score?.points">
                   @if (row.roundGuesses?.score; as score) {
                     {{ pointsWon(score.points) }}
@@ -255,6 +271,7 @@ const ROOMY_PLAYER_COUNT = 6;
       --muted: #c9bbf2;
       --pink: #ff2e93;
       --cyan: #1fe5ff;
+      --gold: #ffd23f;
       --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
       display: block;
     }
@@ -602,7 +619,8 @@ const ROOMY_PLAYER_COUNT = 6;
     /*
      * One row per Player, its cells lined up in columns across rows: rank, avatar, Nickname,
      * Title Guess, Artist Guess, the Grade slot (#87), Points won and total. The Nickname column
-     * fits the longest Nickname, and each Guess keeps at least 300 canvas px.
+     * fits the longest Nickname, and each Guess keeps at least 300 canvas px. The Grade slot fits
+     * the widest badge, Perfect, slant included.
      */
     .rows {
       --avatar-size: calc(56 * var(--px));
@@ -611,7 +629,7 @@ const ROOMY_PLAYER_COUNT = 6;
       grid-template-columns:
         calc(56 * var(--px)) var(--avatar-size) minmax(0, max-content)
         repeat(2, minmax(calc(300 * var(--px)), 1fr))
-        calc(140 * var(--px)) calc(80 * var(--px)) calc(90 * var(--px));
+        calc(180 * var(--px)) calc(80 * var(--px)) calc(90 * var(--px));
       gap: calc(16 * var(--px)) calc(20 * var(--px));
       margin: 0;
       padding: 0;
@@ -706,6 +724,11 @@ const ROOMY_PLAYER_COUNT = 6;
 
     .points.none {
       opacity: 0.55;
+    }
+
+    .grade-slot {
+      display: flex;
+      justify-content: center;
     }
 
     /* A Player who has played no Round yet: they joined during the last one or since. */
@@ -832,6 +855,11 @@ export default class BoardPage {
   constructor() {
     // The TV must not dim mid-Session.
     keepScreenAwake();
+  }
+
+  /** How many beats after the downbeat a row's Grade badge pops in, row by row down the Reveal. */
+  protected gradeBeatOffset(rowIndex: number): number {
+    return FIRST_GRADE_BEAT + rowIndex * GRADE_BEAT_STAGGER;
   }
 
   /** "No Players yet", "1 Player in", "6 Players in". */

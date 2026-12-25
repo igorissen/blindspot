@@ -1,6 +1,8 @@
 import {
   type BoardNamedGuesses,
   type BoardSnapshot,
+  type BoardStanding,
+  type Grade,
   type PlayerColor,
   type PlayerJudgements,
   DISPLAY_CLOSED_EVENT,
@@ -469,10 +471,67 @@ describe('the Board', () => {
       expect(rows()).toHaveLength(12);
     });
 
-    it('leaves an empty slot for each Player’s Grade badge', () => {
-      emit(SNAPSHOT_EVENT, revealWith(2));
+    /** A Player who played the Round with the given Grade. */
+    const graded = (nickname: string, color: PlayerColor, grade: Grade): BoardNamedGuesses => ({
+      ...revealed(nickname, color, 0),
+      score: { points: 0, grade },
+    });
+    const standing = (nickname: string, color: PlayerColor, isNew = false): BoardStanding => ({
+      nickname,
+      color,
+      points: 0,
+      rank: 1,
+      isNew,
+    });
+    const badge = (row: Element) => row.querySelector('[data-grade-slot] [data-grade]');
 
-      expect(rows().map((row) => words(row.querySelector('[data-grade-slot]')))).toEqual(['', '']);
+    it('shows each Player’s Grade for the Round as a badge in their row, styled by its Grade', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...REVEALED,
+        revealedGuesses: [
+          graded('Alice', '#FF2E93', 'perfect'),
+          graded('Bob', '#1FE5FF', 'great'),
+          graded('Cleo', '#FFD23F', 'good'),
+          graded('Dan', '#2BFFB0', 'missed'),
+        ],
+        standings: [
+          standing('Alice', '#FF2E93'),
+          standing('Bob', '#1FE5FF'),
+          standing('Cleo', '#FFD23F'),
+          standing('Dan', '#2BFFB0'),
+        ],
+      });
+
+      expect(
+        rows().map((row) => [words(row.querySelector('.nickname')), words(badge(row))]),
+      ).toEqual([
+        ['Alice', 'Perfect'],
+        ['Bob', 'Great'],
+        ['Cleo', 'Good'],
+        ['Dan', 'Missed'],
+      ]);
+      expect(rows().map((row) => badge(row)?.getAttribute('data-grade'))).toEqual([
+        'perfect',
+        'great',
+        'good',
+        'missed',
+      ]);
+    });
+
+    it('shows no badge for a Player who joined during the Round, and keeps the rest of their row', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...REVEALED,
+        revealedGuesses: [graded('Alice', '#FF2E93', 'great')],
+        standings: [standing('Alice', '#FF2E93'), standing('Cleo', '#FFD23F', true)],
+      });
+
+      const late = rows()[1];
+      expect(late.querySelector('[data-grade-slot]')).not.toBeNull();
+      expect(badge(late)).toBeNull();
+      expect(
+        cells(late, '[data-rank]', '.nickname', '[data-new]', '[data-points]', '[data-total]'),
+      ).toEqual(['1', 'Cleo', 'New', '', '0']);
+      expect(late.querySelectorAll('[data-field]')).toHaveLength(2);
     });
 
     it('tags a Player who has played no Round yet New, and gives them a row with no Guesses', () => {

@@ -41,6 +41,8 @@ interface RevealMeasures {
   clipped: string[];
   /** Each Nickname that is cut short in its row. */
   cutNicknames: string[];
+  /** Each Grade badge that spills out of its slot. */
+  spilledBadges: string[];
   /** The narrowest Guess field, in canvas px. */
   narrowestGuess: number;
   /** The smallest text drawn, in canvas px, and what it says. */
@@ -77,6 +79,19 @@ function measure(board: Page): Promise<RevealMeasures> {
       .filter((nickname) => nickname.scrollWidth > nickname.clientWidth)
       .map((nickname) => nickname.textContent ?? '');
 
+    const spilledBadges = [
+      ...revealed.querySelectorAll('[data-revealed-guesses] [data-grade-slot]'),
+    ].flatMap((slot) => {
+      const badge = slot.querySelector('[data-grade]');
+      if (!badge) return [];
+      const outer = slot.getBoundingClientRect();
+      const inner = badge.getBoundingClientRect();
+      // Half a pixel of slack for subpixel layout.
+      return inner.left < outer.left - 0.5 || inner.right > outer.right + 0.5
+        ? [badge.textContent?.trim() ?? '']
+        : [];
+    });
+
     const narrowestGuess = Math.min(
       ...[...revealed.querySelectorAll('[data-revealed-guesses] [data-field]')].map(
         (guess) => guess.getBoundingClientRect().width / px,
@@ -96,6 +111,7 @@ function measure(board: Page): Promise<RevealMeasures> {
       layout: revealed.getAttribute('data-layout'),
       clipped,
       cutNicknames,
+      spilledBadges,
       narrowestGuess,
       smallestText,
     };
@@ -104,8 +120,8 @@ function measure(board: Page): Promise<RevealMeasures> {
 
 /**
  * Checks the Reveal fits the Board at each TV size, with nothing clipped, every Nickname in full,
- * each Guess field at least 300 canvas px wide and no text below 26 canvas px. Attaches a screenshot
- * of each size.
+ * every Grade badge inside its slot, each Guess field at least 300 canvas px wide and no text below
+ * 26 canvas px. Attaches a screenshot of each size.
  */
 async function expectRevealFits(
   board: Page,
@@ -114,14 +130,16 @@ async function expectRevealFits(
 ): Promise<void> {
   for (const size of TV_SIZES) {
     await board.setViewportSize(size);
-    // The QR code and the cover settle in once they load.
+    // The QR code and the cover settle in once they load, and the Grade badges once they pop in.
     await expect(board.locator('[data-join-qr] img')).toBeVisible();
+    await gradeBadgesSettled(board);
     const measures = await measure(board);
     const at = `${size.width}×${size.height}`;
 
     expect(measures.layout, at).toBe(layout);
     expect(measures.clipped, at).toEqual([]);
     expect(measures.cutNicknames, at).toEqual([]);
+    expect(measures.spilledBadges, at).toEqual([]);
     expect(measures.narrowestGuess, at).toBeGreaterThanOrEqual(300);
     expect(
       measures.smallestText.size,
@@ -133,6 +151,26 @@ async function expectRevealFits(
     await board.screenshot({ path });
     await testInfo.attach(name, { path, contentType: 'image/png' });
   }
+}
+
+/** Waits until every Grade badge has finished popping in, so it is measured at its full size. */
+async function gradeBadgesSettled(board: Page): Promise<void> {
+  await board.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every(
+        (animation) =>
+          !(animation as CSSAnimation).animationName.endsWith('grade-pop') ||
+          animation.playState === 'finished',
+      ),
+  );
+}
+
+/** The CSS animation each Grade badge on the Board runs, in row order. */
+function gradeAnimations(board: Page): Promise<string[]> {
+  return board
+    .locator('[data-revealed-guesses] [data-grade]')
+    .evaluateAll((badges) => badges.map((badge) => getComputedStyle(badge).animationName));
 }
 
 /** Ends the Session from the Reveal, leaving it in Setup for the next scenario. */
@@ -164,8 +202,31 @@ test('The Board fits a Reveal of 12 Players on a 16:9, a 16:10 and a 4K TV, in t
   await expect(rows.locator('[data-rank]')).toHaveText(['1', '2', ...tied.map(() => '3')]);
   await expect(rows.locator('[data-points]')).toHaveText(['+3', '+2', ...tied.map(() => '+0')]);
   await expect(rows.locator('[data-total]')).toHaveText(['3', '2', ...tied.map(() => '0')]);
-  await expect(rows.locator('[data-grade-slot]')).toHaveCount(12);
+  // Every Player played the Round, so each row shows their Grade badge, popping in.
+  const badges = rows.locator('[data-grade-slot] [data-grade]');
+  await expect(badges).toHaveCount(12);
+  // The first right Title scores 3 Points, the second 2, and everyone else none.
+  await expect(badges).toHaveText(['Great', 'Good', ...tied.map(() => 'Missed')]);
+  // Each Grade in its own colours, from the design canvas: pink, cyan, and faint white.
+  expect(
+    await badges.evaluateAll((all) =>
+      all.slice(0, 3).map((badge) => {
+        const { backgroundColor, color } = getComputedStyle(badge);
+        return [backgroundColor, color];
+      }),
+    ),
+  ).toEqual([
+    ['rgb(255, 46, 147)', 'rgb(20, 5, 46)'],
+    ['rgb(31, 229, 255)', 'rgb(20, 5, 46)'],
+    ['rgba(255, 255, 255, 0.1)', 'rgb(201, 187, 242)'],
+  ]);
+  expect(await gradeAnimations(board)).toEqual(Array(12).fill(expect.stringMatching(/grade-pop$/)));
   await expect(board.locator('[data-join-slot]')).toBeVisible();
+
+  // Under Reduce Motion the badges don't move.
+  await board.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await gradeAnimations(board)).toEqual(Array(12).fill('none'));
+  await board.emulateMedia({ reducedMotion: null });
 
   await expectRevealFits(board, 'compact', testInfo);
 
@@ -205,6 +266,9 @@ test('The Board switches to the header strip at 7 Players, and its tags fit too'
   const rows = board.locator('[data-revealed-guesses] > li');
   await expect(rows).toHaveCount(7);
   await expect(rows.filter({ hasText: late }).locator('[data-new]')).toHaveText('New');
+  // The late Player took no part in the Round, so they have no Grade badge.
+  await expect(rows.filter({ hasText: late }).locator('[data-grade]')).toHaveCount(0);
+  await expect(rows.locator('[data-grade]')).toHaveCount(6);
   await expect(rows.filter({ hasText: WIDEST }).locator('[data-host-call]')).toHaveText(
     'Host call',
   );
