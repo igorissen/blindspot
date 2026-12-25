@@ -24,6 +24,12 @@ import { StageBackdrop } from './stage-backdrop';
  */
 const ROOMY_PLAYER_COUNT = 6;
 
+/** The beat the first row's Grade badge pops in on: two beats on, so it never starts part-way through. */
+const FIRST_GRADE_BEAT = 2;
+
+/** How much later, in beats, each row's Grade badge pops in than the row above. */
+const GRADE_BEAT_STAGGER = 1 / 4;
+
 /**
  * The Board, the shared display on the TV, laid out as the "Stage" of the
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
@@ -851,12 +857,9 @@ export default class BoardPage {
     keepScreenAwake();
   }
 
-  /**
-   * How many beats after the downbeat a row's Grade badge pops in: from two beats on, so the
-   * badge never starts part-way through, then a quarter beat later for each row down.
-   */
+  /** How many beats after the downbeat a row's Grade badge pops in, row by row down the Reveal. */
   protected gradeBeatOffset(rowIndex: number): number {
-    return 2 + rowIndex / 4;
+    return FIRST_GRADE_BEAT + rowIndex * GRADE_BEAT_STAGGER;
   }
 
   /** "No Players yet", "1 Player in", "6 Players in". */

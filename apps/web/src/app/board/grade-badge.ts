@@ -5,12 +5,13 @@ import { GRADE_NAMES } from '../session/score-labels';
 /**
  * A Player's Grade for the Round in their row of the Board's Reveal: a slanted pill in the Grade's
  * own colours, as the dance-party canvas draws it (#13). It pops in once, unless the OS asks for
- * reduced motion; put it on the beat with `bsOnBeat`.
+ * reduced motion; put it on the beat with `bsOnBeat`. It takes the Board's theme from the page:
+ * `--px`, `--display` and its colours.
  */
 @Component({
   selector: 'bs-grade-badge',
   template: '{{ names[grade()] }}',
-  host: { class: 'grade', '[attr.data-grade]': 'grade()' },
+  host: { '[attr.data-grade]': 'grade()' },
   styles: `
     :host {
       display: inline-block;
