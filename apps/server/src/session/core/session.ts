@@ -227,8 +227,11 @@ export type AdapterCommand =
   | { type: 'trackFailed'; round: number; trackId: string }
   /** The timeout a `schedulePlaybackTimeout` effect asked for, for `trackId` in `round`. */
   | { type: 'playbackTimedOut'; round: number; trackId: string }
-  /** The music source stopped working: not one track, but every track from now on. */
-  | { type: 'musicStopped'; reason: string }
+  /**
+   * The music source stopped working: not one track, but every track from now on. The Host Console
+   * sends the same command when its own audio stops.
+   */
+  | Extract<Command, { type: 'musicStopped' }>
   /** The music source works again, after the `reconnectMusicSource` effect for `stop`. */
   | { type: 'musicReconnected'; stop: number }
   /** The music source still fails, after the `reconnectMusicSource` effect for `stop`. */

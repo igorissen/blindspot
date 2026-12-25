@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { DISPLAY_CLOSED_EVENT, type HostSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
@@ -6,7 +7,7 @@ import { FakeWakeLock, settleWakeLock as settle } from '../session/fake-wake-loc
 import { SCREEN_WAKE_LOCK } from '../session/screen-wake-lock';
 import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
-import { HOST_AUDIO, type HostAudio } from './host-audio';
+import { HOST_AUDIO, type HostAudio, type HostAudioFailure } from './host-audio';
 import HostPage from './host-page';
 import { WINNER_SOUND, type WinnerSound } from './winner-sound';
 
@@ -32,7 +33,12 @@ class RecordingWinnerSound implements WinnerSound {
 
 /** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
 class RecordingHostAudio implements HostAudio {
+  readonly failure = signal<HostAudioFailure | null>(null);
   unlocks = 0;
+  /** How many reconnects were asked for; each settles when the spec says. */
+  reconnects = 0;
+  private readonly stopListeners: ((reason: string) => void)[] = [];
+  private readonly reconnecting: ((ready: boolean) => void)[] = [];
   /** Every sign-in the audio was readied with, oldest first. */
   readonly connections: HostSnapshot['signIn'][] = [];
   /** Every volume set, from 0 to 1, oldest first. */
@@ -44,6 +50,25 @@ class RecordingHostAudio implements HostAudio {
 
   connect(signIn: HostSnapshot['signIn']): void {
     this.connections.push(signIn);
+  }
+
+  onStop(listener: (reason: string) => void): void {
+    this.stopListeners.push(listener);
+  }
+
+  /** Stops the audio, as Spotify's player does when it fails mid-Session. */
+  stop(reason: string): void {
+    for (const listener of this.stopListeners) listener(reason);
+  }
+
+  reconnect(): Promise<boolean> {
+    this.reconnects++;
+    return new Promise((resolve) => this.reconnecting.push(resolve));
+  }
+
+  /** Settles the oldest reconnect: `true` once the audio can play again. */
+  finishReconnect(ready: boolean): void {
+    this.reconnecting.shift()?.(ready);
   }
 
   unlock(): void {
@@ -199,6 +224,34 @@ describe('the Host Console', () => {
       { status: 'signedOut', error: null },
       { status: 'signedIn' },
     ]);
+  });
+
+  describe('when Spotify’s player can’t start', () => {
+    const alert = () => page().querySelector<HTMLElement>('[data-audio-failure]');
+
+    it('says Blindspot needs Spotify Premium, and offers to sign in with another account', () => {
+      receive({ ...LISTED, signIn: { status: 'signedIn' } });
+
+      audio.failure.set('premium');
+      fixture.detectChanges();
+
+      expect(alert()?.getAttribute('role')).toBe('alert');
+      expect(alert()?.textContent).toContain('Blindspot needs Spotify Premium');
+      expect(alert()?.querySelector('a')?.getAttribute('href')).toBe('/login');
+    });
+
+    it('says to open the Host Console in a supported browser at 127.0.0.1 when this one can’t play Spotify', () => {
+      receive({ ...LISTED, signIn: { status: 'signedIn' } });
+
+      audio.failure.set('browser');
+      fixture.detectChanges();
+
+      expect(alert()?.getAttribute('role')).toBe('alert');
+      expect(alert()?.textContent).toContain('Spotify can’t play in this browser');
+      expect(alert()?.textContent).toMatch(
+        /Open http:\/\/127\.0\.0\.1(:\d+)?\/host in an up-to-date Chrome, Edge, Firefox or Safari/,
+      );
+    });
   });
 
   describe('the Screen Wake Lock', () => {
@@ -802,6 +855,17 @@ describe('the Host Console', () => {
         expect(banner()?.textContent).not.toContain('The Round waits for the music.');
       });
 
+      it('tells the server when Spotify’s player stops, so the music stops with why', () => {
+        receive(PLAYING);
+
+        audio.stop('Spotify signed out the player in this tab.');
+
+        expect(socket.sent).toContainEqual({
+          type: 'musicStopped',
+          reason: 'Spotify signed out the player in this tab.',
+        });
+      });
+
       it('says a Round still starting waits for the music', () => {
         receive(STARTING);
         receive(stopped(STARTING));
@@ -809,13 +873,32 @@ describe('the Host Console', () => {
         expect(banner()?.textContent).toContain('The Round waits for the music.');
       });
 
-      it('asks the server to reconnect the music when the Host clicks Reconnect', () => {
+      it('readies Spotify’s player again when the Host clicks Reconnect, then asks the server to reconnect the music', async () => {
         receive(PLAYING);
         receive(stopped(PLAYING));
 
         click('Reconnect');
+        expect(audio.reconnects).toBe(1);
+        expect(button('Reconnecting…').disabled).toBe(true);
+        expect(reconnects()).toEqual([]);
+
+        audio.finishReconnect(true);
+        await settle();
 
         expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
+      });
+
+      it('leaves the music stopped when Spotify’s player fails to reconnect, for the Host to try again', async () => {
+        receive(PLAYING);
+        receive(stopped(PLAYING));
+
+        click('Reconnect');
+        audio.finishReconnect(false);
+        await settle();
+        fixture.detectChanges();
+
+        expect(reconnects()).toEqual([]);
+        expect(button('Reconnect').disabled).toBe(false);
       });
 
       it('waits while the reconnect is being tried, then says the music is still stopped, and why', () => {
@@ -842,17 +925,25 @@ describe('the Host Console', () => {
         expect(banner()).toBeNull();
       });
 
-      it('reconnects once when the page opens on stopped music, as it does back from Sign in again', () => {
+      it('reconnects once when the page opens on stopped music, as it does back from Sign in again', async () => {
         receive(stopped(PLAYING));
         receive(stopped(PLAYING));
+        expect(audio.connections).toEqual([PLAYING.signIn, PLAYING.signIn]);
 
+        audio.finishReconnect(true);
+        await settle();
+
+        expect(audio.reconnects).toBe(1);
         expect(reconnects()).toEqual([{ type: 'reconnectMusic' }]);
       });
 
-      it('leaves reconnecting to the Host when the music stops while the page is open', () => {
+      it('leaves reconnecting to the Host when the music stops while the page is open', async () => {
         receive(PLAYING);
         receive(stopped(PLAYING));
+        audio.finishReconnect(true);
+        await settle();
 
+        expect(audio.reconnects).toBe(0);
         expect(reconnects()).toEqual([]);
       });
     });

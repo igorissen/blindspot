@@ -2,6 +2,7 @@ import {
   SpotifyHostAudio,
   type SdkPlayer,
   type SdkPlayerOptions,
+  type SdkErrorEvent,
   type SdkPlaybackState,
 } from './spotify-host-audio';
 
@@ -11,6 +12,7 @@ class FakeSdkPlayer implements SdkPlayer {
   readonly volumes: number[] = [];
   activations = 0;
   connected = false;
+  disconnected = false;
   /** What `connect` resolves with: `false` is how the SDK says it could not connect. */
   static connects = true;
   /** Makes `setVolume` and `activateElement` reject, as the SDK does before it has connected. */
@@ -24,6 +26,10 @@ class FakeSdkPlayer implements SdkPlayer {
   connect(): Promise<boolean> {
     this.connected = FakeSdkPlayer.connects;
     return Promise.resolve(FakeSdkPlayer.connects);
+  }
+
+  disconnect(): void {
+    this.disconnected = true;
   }
 
   addListener(event: string, listener: (payload: never) => void): boolean {
@@ -44,6 +50,10 @@ class FakeSdkPlayer implements SdkPlayer {
   /** Fires an SDK event, as Spotify does. */
   emit(event: 'ready', payload: { device_id: string }): void;
   emit(event: 'player_state_changed', payload: SdkPlaybackState | null): void;
+  emit(
+    event: SdkErrorEvent | 'not_ready',
+    payload: { message: string } | { device_id: string },
+  ): void;
   emit(event: string, payload: unknown): void {
     for (const listener of this.listeners.get(event) ?? []) listener(payload as never);
   }
@@ -90,7 +100,7 @@ describe('the Host Console’s Spotify audio', () => {
     FakeSdkPlayer.created = [];
     FakeSdkPlayer.connects = true;
     FakeSdkPlayer.rejects = false;
-    // A player that fails to start logs why: telling the Host comes with #60.
+    // A player that fails or stops logs why, besides telling the Host.
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     requests = [];
     const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -104,7 +114,12 @@ describe('the Host Console’s Spotify audio', () => {
         ? Response.json({ accessToken: 'BQAccessToken' })
         : new Response(null, { status: 204 });
     };
-    audio = new SpotifyHostAudio(() => Promise.resolve(FakeSdkPlayer), fetch);
+    // The Host Console at 127.0.0.1 is a secure context: the test DOM is not.
+    audio = new SpotifyHostAudio(
+      () => Promise.resolve(FakeSdkPlayer),
+      fetch,
+      () => true,
+    );
   });
 
   async function connect(): Promise<void> {
@@ -250,8 +265,10 @@ describe('the Host Console’s Spotify audio', () => {
 
   it('tries again on the next signed-in snapshot when the SDK could not load', async () => {
     let loads = 0;
-    audio = new SpotifyHostAudio(() =>
-      ++loads === 1 ? Promise.reject(new Error('Offline')) : Promise.resolve(FakeSdkPlayer),
+    audio = new SpotifyHostAudio(
+      () => (++loads === 1 ? Promise.reject(new Error('Offline')) : Promise.resolve(FakeSdkPlayer)),
+      globalThis.fetch,
+      () => true,
     );
 
     await connect();
@@ -298,5 +315,151 @@ describe('the Host Console’s Spotify audio', () => {
     audio.unlock();
 
     expect(player().activations).toBe(1);
+  });
+
+  describe('when Spotify’s player fails', () => {
+    it('says Blindspot needs Spotify Premium when Spotify refuses the Host’s account', async () => {
+      await connect();
+      expect(audio.failure()).toBeNull();
+
+      player().emit('account_error', {
+        message: 'This functionality is restricted to premium users only',
+      });
+
+      expect(audio.failure()).toBe('premium');
+    });
+
+    it('says this browser can’t play Spotify when the SDK can’t start in it', async () => {
+      await connect();
+
+      player().emit('initialization_error', { message: 'Failed to initialize player' });
+
+      expect(audio.failure()).toBe('browser');
+    });
+
+    it('says so without loading the SDK when the page is not a secure context, as on a LAN IP', async () => {
+      let loads = 0;
+      audio = new SpotifyHostAudio(
+        () => {
+          loads++;
+          return Promise.resolve(FakeSdkPlayer);
+        },
+        globalThis.fetch,
+        () => false,
+      );
+
+      await connect();
+
+      expect(loads).toBe(0);
+      expect(audio.failure()).toBe('browser');
+    });
+
+    it.each<[string, SdkErrorEvent | 'not_ready', string]>([
+      [
+        'Spotify refuses its token',
+        'authentication_error',
+        'Spotify signed out the player in this tab.',
+      ],
+      ['a track fails to play', 'playback_error', 'Spotify’s player in this tab failed to play.'],
+      ['it goes offline', 'not_ready', 'Spotify’s player in this tab went offline.'],
+    ])('stops the music, with why, when %s', async (_, event, reason) => {
+      const stops: string[] = [];
+      audio.onStop((stopped) => stops.push(stopped));
+      await connect();
+
+      player().emit(event, event === 'not_ready' ? { device_id: 'device-1' } : { message: 'Oops' });
+      player().emit(event, event === 'not_ready' ? { device_id: 'device-1' } : { message: 'Oops' });
+
+      expect(stops).toEqual([reason]);
+      expect(audio.failure()).toBeNull();
+    });
+  });
+
+  describe('reconnect', () => {
+    let stops: string[];
+    const latest = () => FakeSdkPlayer.created.at(-1)!;
+    const reconnect = () => {
+      let ready: boolean | undefined;
+      void audio.reconnect().then((result) => (ready = result));
+      return () => ready;
+    };
+
+    beforeEach(async () => {
+      stops = [];
+      audio.onStop((reason) => stops.push(reason));
+      await connect();
+      player().emit('ready', { device_id: 'device-1' });
+      await settle();
+    });
+
+    it('keeps a player still working', async () => {
+      const ready = reconnect();
+      await settle();
+
+      expect(ready()).toBe(true);
+      expect(FakeSdkPlayer.created).toHaveLength(1);
+    });
+
+    it('replaces a player that stopped, and is ready once the new device is reported', async () => {
+      player().emit('authentication_error', { message: 'Invalid token scopes.' });
+
+      const ready = reconnect();
+      await settle();
+      expect(player().disconnected).toBe(true);
+      expect(FakeSdkPlayer.created).toHaveLength(2);
+      expect(ready()).toBeUndefined();
+
+      latest().emit('ready', { device_id: 'device-2' });
+      await settle();
+
+      expect(ready()).toBe(true);
+      expect(requests.at(-1)?.body).toEqual({ deviceId: 'device-2' });
+    });
+
+    it('ignores the replaced player, which goes offline as it disconnects', async () => {
+      player().emit('playback_error', { message: 'Cannot play' });
+      reconnect();
+      await settle();
+
+      player().emit('not_ready', { device_id: 'device-1' });
+
+      expect(stops).toEqual(['Spotify’s player in this tab failed to play.']);
+    });
+
+    it('stops the music again when the new player fails too', async () => {
+      player().emit('authentication_error', { message: 'Invalid token scopes.' });
+
+      const ready = reconnect();
+      await settle();
+      latest().emit('authentication_error', { message: 'Invalid token scopes.' });
+      await settle();
+
+      expect(ready()).toBe(false);
+      expect(stops).toEqual([
+        'Spotify signed out the player in this tab.',
+        'Spotify signed out the player in this tab.',
+      ]);
+    });
+
+    it('stops the music again when the new player can’t connect', async () => {
+      player().emit('not_ready', { device_id: 'device-1' });
+      FakeSdkPlayer.connects = false;
+
+      const ready = reconnect();
+      await settle();
+
+      expect(ready()).toBe(false);
+      expect(stops.at(-1)).toBe('Spotify’s player could not start in this tab.');
+    });
+
+    it('tries a new player after Spotify refused the account, and forgets the refusal', async () => {
+      player().emit('account_error', { message: 'Premium required' });
+
+      reconnect();
+      await settle();
+
+      expect(FakeSdkPlayer.created).toHaveLength(2);
+      expect(audio.failure()).toBeNull();
+    });
   });
 });

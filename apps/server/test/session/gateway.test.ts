@@ -1470,6 +1470,21 @@ describe('the Session gateway', () => {
       expect(board.snapshots.at(-1)).not.toHaveProperty('musicStop');
     });
 
+    it('shows the music stopped when the Host Console’s audio stops, and lets Reconnect start it again', async () => {
+      const { host } = await playing();
+
+      expect(
+        await send(host, { type: 'musicStopped', reason: 'Spotify signed the player out.' }),
+      ).toEqual({ ok: true });
+
+      const stopped = await host.snapshotWhere((snapshot) => snapshot.musicStop !== null);
+      expect(stopped.musicStop?.reason).toBe('Spotify signed the player out.');
+      expect(stopped.phase).toBe('round');
+      const working = reconnected(host);
+      await send(host, { type: 'reconnectMusic' });
+      expect((await working).phase).toBe('round');
+    });
+
     it('never voids the Round, and refuses the next one until the music works again', async () => {
       const { host } = await playing();
       server.music.failNext('pause', new MusicStoppedError('Your Spotify sign-in ran out.'));
