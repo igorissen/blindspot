@@ -117,7 +117,7 @@ import { podiumView } from './podium-view';
     }
 
     .step[data-rank='3'] {
-      --step-color: #ffd23f;
+      --step-color: var(--gold);
       order: 3;
     }
 
