@@ -3,10 +3,11 @@ import { expect, test } from '../support/phones.js';
 import { type RoundPlayer, playRoundToReveal } from '../support/reveal.js';
 import { showFinalResults } from '../support/session.js';
 
-/** The TV sizes the Board must fit at the Reveal: 16:9 and 16:10. 4K scales to the same canvas. */
+/** The TV sizes the Board must fit at the Reveal: 16:9, 16:10 and 4K, which scales the same canvas. */
 const TV_SIZES = [
   { width: 1920, height: 1080 },
   { width: 1920, height: 1200 },
+  { width: 3840, height: 2160 },
 ];
 
 /** A Nickname as wide as one can be: 16 W's, the longest a Nickname may be. */
@@ -141,7 +142,7 @@ async function backToSetup(host: Page): Promise<void> {
   await expect(host.locator('[data-phase]')).toHaveText('Setup');
 }
 
-test('The Board fits a Reveal of 12 Players on a 16:9 and a 16:10 TV, in the Standings order', async ({
+test('The Board fits a Reveal of 12 Players on a 16:9, a 16:10 and a 4K TV, in the Standings order', async ({
   page: host,
   context,
   openPhone,
