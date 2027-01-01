@@ -1,5 +1,6 @@
 import { Component, computed, input } from '@angular/core';
 import { type OwnPlayer, type OwnStanding, PLAYER_COLORS, type Winner } from '@blindspot/shared';
+import { listNames } from '../session/name-list';
 import { OnBeat } from '../session/on-beat';
 import { pointsLabel } from '../session/score-labels';
 import { PhoneHeader } from './phone-header';
@@ -17,9 +18,6 @@ const CONFETTI = Array.from({ length: 18 }, (_, i) => ({
   duration: `${2.6 + (i % 4) * 0.5}s`,
   delay: `${-((i * 0.41) % 3)}s`,
 }));
-
-/** Nicknames as a sentence lists them: "Léa", "Léa and Sam", "Léa, Sam and Noor". */
-const NAME_LIST = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
 
 /**
  * The Player Controller at the Results, from the "Phone: final results" artboard (#113): the
@@ -271,7 +269,7 @@ export class PhoneResults {
       ? this.winners().filter(({ nickname }) => nickname !== this.you().nickname)
       : this.winners();
     if (shown.length === 0) return null;
-    const names = NAME_LIST.format(shown.map(({ nickname }) => nickname));
+    const names = listNames(shown.map(({ nickname }) => nickname));
     return {
       label: cardLabel(won, shown.length),
       names: `${names}, ${pointsLabel(shown[0].points)}`,

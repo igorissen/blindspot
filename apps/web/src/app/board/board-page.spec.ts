@@ -743,34 +743,81 @@ describe('the Board', () => {
       ],
     };
 
+    it('names the Players who share rank 1 in the heading', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(words(page().querySelector('h2'))).toBe('Bob and Alice win');
+    });
+
+    it('names the one winner in the heading', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...RESULTS,
+        standings: [
+          { nickname: 'Léa', color: color(0), points: 15, rank: 1, isNew: false },
+          { nickname: 'Sam', color: color(1), points: 1, rank: 2, isNew: false },
+        ],
+      });
+
+      expect(words(page().querySelector('h2'))).toBe('Léa wins');
+    });
+
     it('shows a podium of the first three ranks, Players sharing a rank on the same step', () => {
       emit(SNAPSHOT_EVENT, RESULTS);
 
-      expect(page().querySelector('h2')?.textContent).toContain('Final results');
       const steps = [...page().querySelectorAll('[data-podium] [data-rank]')];
       expect(
         steps.map((step) => [
           step.getAttribute('data-rank'),
-          [...step.querySelectorAll('.nickname')].map((name) => name.textContent?.trim()),
-          step.querySelector('.total')?.textContent?.trim(),
+          [...step.querySelectorAll('.nickname')].map((name) => words(name)),
+          words(step.querySelector('[data-step-points]')),
+          words(step.querySelector('[data-step-block]')),
         ]),
       ).toEqual([
-        ['1', ['Bob', 'Alice'], '9'],
-        ['3', ['Carol'], '4'],
+        ['1', ['Bob', 'Alice'], '9 points', '1'],
+        ['3', ['Carol'], '4 points', '3'],
       ]);
     });
 
-    it('lists everyone below the podium with their rank and points', () => {
+    it('says "1 point" on a step whose Players have one point', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...RESULTS,
+        standings: [{ nickname: 'Léa', color: color(0), points: 1, rank: 1, isNew: false }],
+      });
+
+      expect(words(page().querySelector('[data-step-points]'))).toBe('1 point');
+    });
+
+    it('lists everyone below the podium in a strip, with their rank, Nickname and points', () => {
       emit(SNAPSHOT_EVENT, RESULTS);
 
+      const rest = [...page().querySelectorAll('[data-rest] li')];
       expect(
-        [...page().querySelectorAll('[data-rest] li')].map((line) =>
+        rest.map((line) =>
           ['.rank', '.nickname', '.total'].map((part) => words(line.querySelector(part))),
         ),
       ).toEqual([
-        ['4', 'Erin', '1'],
-        ['5', 'Dave', '0'],
+        ['4', 'Erin', '1 point'],
+        ['5', 'Dave', '0 points'],
       ]);
+      expect(page().querySelectorAll('[data-rest] .avatar')).toHaveLength(0);
+    });
+
+    it('shows no strip when no Player ranks below 3rd', () => {
+      emit(SNAPSHOT_EVENT, { ...RESULTS, standings: RESULTS.standings!.slice(0, 3) });
+
+      expect(page().querySelector('[data-rest]')).toBeNull();
+    });
+
+    it('adds spinning rays and falling confetti over the stage backdrop, hidden from screen readers', () => {
+      emit(SNAPSHOT_EVENT, RESULTS);
+
+      expect(page().querySelectorAll('.beam')).toHaveLength(2);
+      expect(page().querySelector('.floor')).not.toBeNull();
+      const rays = page().querySelector('[data-rays]');
+      const confetti = page().querySelector('[data-confetti]');
+      expect(rays?.getAttribute('aria-hidden')).toBe('true');
+      expect(confetti?.getAttribute('aria-hidden')).toBe('true');
+      expect(confetti?.children).toHaveLength(48);
     });
 
     it('stands each Player on the podium in their neon color', () => {
