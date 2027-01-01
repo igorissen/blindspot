@@ -82,14 +82,10 @@
   white-space: nowrap;
 }
 
-/* Remove: an icon-only button, coral as every destructive action is. */
+/* Remove: an icon-only button, muted as on the artboard; its confirm's button is the coral one. */
 .pill.remove {
   width: 44px;
   padding: 0;
   border-color: transparent;
-  color: var(--coral-text);
-}
-
-.pill.remove:hover {
-  border-color: var(--coral);
+  color: var(--muted);
 }

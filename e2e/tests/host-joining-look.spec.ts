@@ -10,7 +10,7 @@ const NARROW = { width: 390, height: 844 };
 const PINK = 'rgb(255, 46, 147)';
 const CYAN = 'rgb(31, 229, 255)';
 const YELLOW = 'rgb(255, 210, 63)';
-const CORAL_TEXT = 'rgb(255, 143, 131)';
+const MUTED = 'rgb(201, 187, 242)';
 /** An offline Player's avatar. */
 const GREY = 'rgb(58, 36, 104)';
 
@@ -77,7 +77,7 @@ test('Joining and the Players panel match the "Host: Joining" artboard at 1440 p
     avatarOnPhone,
   );
   const remove = aliceRow.getByRole('button', { name: 'Remove Alice' });
-  await expect(remove).toHaveCSS('color', CORAL_TEXT);
+  await expect(remove).toHaveCSS('color', MUTED);
   expect((await remove.boundingBox())!.width).toBe(44);
 
   // An offline Player's avatar goes grey.
