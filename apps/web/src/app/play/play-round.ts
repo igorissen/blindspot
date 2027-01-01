@@ -5,9 +5,10 @@ import {
   MAX_GUESS_LENGTH,
   type PlayerDrafts,
   type PlayerGuesses,
+  type OwnPlayer,
   type PlayerSnapshot,
 } from '@blindspot/shared';
-import { URGENT_SECONDS, injectCountdown } from '../session/countdown';
+import { injectRoundClock } from '../session/countdown';
 import { GUESS_FIELD_NAMES } from '../session/guess-fields';
 import { initialOf } from '../session/initial';
 import { OnBeat } from '../session/on-beat';
@@ -474,6 +475,8 @@ const FIELD_COPY: Record<GuessField, { placeholder: string; send: string }> = {
 export class PlayRound {
   /** The Player Controller's snapshot while the Round is on, once its Player has joined. */
   readonly snapshot = input.required<PlayerSnapshot>();
+  /** The Player this Controller belongs to. */
+  readonly you = input.required<OwnPlayer>();
   /** The server's clock minus this browser's, so animations follow the server's beat. */
   readonly clockOffset = input.required<number>();
   /** What the Player has typed in each field and not sent yet. */
@@ -496,14 +499,8 @@ export class PlayRound {
   protected readonly maxGuessLength = MAX_GUESS_LENGTH;
   protected readonly bars = BARS;
 
-  /** The seconds left in the Round, `null` until its track plays. */
-  private readonly countdown = injectCountdown(this.snapshot, this.clockOffset);
   /** The ring's seconds left, pink once they are few; `null` until the Round's track plays. */
-  protected readonly clock = computed(() => {
-    const seconds = this.countdown();
-    return seconds === null ? null : { seconds, urgent: seconds <= URGENT_SECONDS };
-  });
-  protected readonly you = computed(() => this.snapshot().you!);
+  protected readonly clock = injectRoundClock(this.snapshot, this.clockOffset);
   protected readonly initial = computed(() => initialOf(this.you().nickname));
   protected readonly points = computed(() => pointsLabel(this.you().points));
 

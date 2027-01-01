@@ -1224,17 +1224,23 @@ describe('decide', () => {
         });
 
         it('tells every Player Controller the same done counts as the Board, and nothing of the others’ Guesses', () => {
-          const almost = play(aliceFinished(), [5_200, passGuess('tok-2', 'title')]);
-          const board = snapshotFor(almost, 'board', { ...CONTEXT, now: 5_900 }).counts;
+          const almost = play(
+            playing(),
+            [5_000, sendGuess('tok-1', 'title', 'Alice secret title')],
+            [5_100, passGuess('tok-1', 'artist')],
+            [5_200, passGuess('tok-2', 'title')],
+          );
+          const at = { ...CONTEXT, now: 5_900 };
+          const board = snapshotFor(almost, 'board', at).counts;
 
           for (const token of ['tok-1', 'tok-2']) {
-            const phone = snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, token);
+            const phone = snapshotFor(almost, 'play', at, token);
             expect(phone.counts).toEqual(board);
             expect(phone.counts).toMatchObject({ waitedFor: 2, done: 1 });
           }
-          expect(
-            snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, 'tok-2').yourGuesses,
-          ).toEqual({ title: { status: 'passed' }, artist: null });
+          expect(JSON.stringify(snapshotFor(almost, 'play', at, 'tok-2'))).not.toContain(
+            'Alice secret title',
+          );
         });
 
         it('tells a Player Controller the Round stops waiting for an offline Player after 10 s', () => {

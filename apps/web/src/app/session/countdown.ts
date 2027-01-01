@@ -51,3 +51,24 @@ export function injectCountdown(
     return roundEndsAt == null ? null : secondsLeft(roundEndsAt, clockOffset(), now());
   });
 }
+
+/** A Round's countdown as a ring shows it: the seconds left, and whether they are few enough to urge. */
+export interface RoundClock {
+  seconds: number;
+  urgent: boolean;
+}
+
+/**
+ * The seconds left in the current Round for a countdown ring, pink once `URGENT_SECONDS` or fewer
+ * are left: `null` outside a Round and until its track is playing. The Board and each phone share it.
+ */
+export function injectRoundClock(
+  snapshot: Signal<TimedSnapshot | undefined>,
+  clockOffset: Signal<number>,
+): Signal<RoundClock | null> {
+  const countdown = injectCountdown(snapshot, clockOffset);
+  return computed(() => {
+    const seconds = countdown();
+    return seconds === null ? null : { seconds, urgent: seconds <= URGENT_SECONDS };
+  });
+}

@@ -81,6 +81,13 @@ test('The Round screen shows the dance-party look, on the beat, and fits a phone
   // The ring pulses and spins, and the 20 bars bounce.
   expect(await runningAnimations(alice)).toEqual(['beat', ...Array<string>(20).fill('eq'), 'spin']);
 
+  // With the on-screen keyboard open, about 400 px are left: the screen scrolls, so the Sends and
+  // Passes below stay in reach.
+  await alice.setViewportSize({ width: PHONE.width, height: 400 });
+  expect(await screen.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
+    true,
+  );
+
   // Once both fields lock, the phone says so with the Board's counts; only the loops keep running.
   await send(alice, 'title', 'Some title');
   await pass(alice, 'artist');

@@ -127,6 +127,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             @if (snapshot.phase === 'round') {
               <bs-play-round
                 [snapshot]="snapshot"
+                [you]="you"
                 [clockOffset]="clockOffset()"
                 [drafts]="drafts()"
                 [pending]="pending()"
