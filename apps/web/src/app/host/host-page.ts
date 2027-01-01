@@ -248,8 +248,8 @@ import { ConfirmDialog } from './confirm-dialog';
                                     data-cover
                                     aria-hidden="true"
                                     class="cover"
-                                    [style.--back]="cover[0]"
-                                    [style.--disc]="cover[1]"
+                                    [style.--back]="cover.back"
+                                    [style.--disc]="cover.disc"
                                   ></span>
                                   <span class="playlist-text">
                                     <span class="playlist-name">{{ playlist.name }}</span>
@@ -687,6 +687,10 @@ import { ConfirmDialog } from './confirm-dialog';
       --pink: #ff2e93;
       --cyan: #1fe5ff;
       --lime: #b6ff3b;
+      --violet: #a98bff;
+      --orange: #ff8a3d;
+      /* What is picked or on: the Settings button, a Playlist card, a start position. */
+      --yellow-tint: rgb(255 210 63 / 12%);
       --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
       --body: 'Figtree Variable', Figtree, system-ui, sans-serif;
       position: fixed;
@@ -784,7 +788,7 @@ import { ConfirmDialog } from './confirm-dialog';
     /* The Settings button is lit while the drawer is open. */
     .settings-button[aria-expanded='true'] {
       border-color: var(--yellow);
-      background: rgb(255 210 63 / 12%);
+      background: var(--yellow-tint);
     }
 
     .more {
@@ -966,7 +970,7 @@ import { ConfirmDialog } from './confirm-dialog';
     }
 
     .radio-row:has(input:checked) {
-      background: rgb(255 210 63 / 12%);
+      background: var(--yellow-tint);
     }
 
     .radio-row input {
@@ -1061,7 +1065,7 @@ import { ConfirmDialog } from './confirm-dialog';
 
     .playlist[aria-pressed='true'] {
       border-color: var(--yellow);
-      background: rgb(255 210 63 / 12%);
+      background: var(--yellow-tint);
     }
 
     .playlist:disabled {
@@ -1986,22 +1990,31 @@ const EQUALISER_BARS = (
 ).map(([color, delay]) => ({ color, delay: `${delay}s` }));
 
 /** The colours a Playlist's cover tile is drawn from: the redesign's neons, as the artboard's. */
-const COVER_COLOURS = ['#ff2e93', '#ffd23f', '#1fe5ff', '#b6ff3b', '#a98bff', '#ff8a3d'];
-
 /**
- * The two colours of a Playlist's cover tile, the square and its disc: the same pair for the same
- * Playlist every time, and greys for one the Host can't pick.
+ * The colours a Playlist's cover tile is drawn from: the redesign's neons, leaving out pink and
+ * cyan, which mean only Title and Artist.
  */
-function coverColours({ id, unavailableReason }: PlaylistSummary): [string, string] {
-  if (unavailableReason !== null) return ['#3a2468', '#6b54a8'];
+const COVER_COLOURS = ['var(--yellow)', 'var(--lime)', 'var(--violet)', 'var(--orange)'];
+
+/** The cover tile of a Playlist the Host can't pick: greys. */
+const UNAVAILABLE_COVER: Cover = { back: '#3a2468', disc: '#6b54a8' };
+
+/** A Playlist's cover tile: a square of one colour with a disc of another in its corner. */
+interface Cover {
+  back: string;
+  disc: string;
+}
+
+/** A Playlist's cover tile: the same colours for the same Playlist every time, never one colour twice. */
+function coverColours({ id, unavailableReason }: PlaylistSummary): Cover {
+  if (unavailableReason !== null) return UNAVAILABLE_COVER;
   let hash = 0;
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const back = hash % COVER_COLOURS.length;
-  // The disc is never the square's colour.
-  const disc =
-    (back + 1 + (Math.floor(hash / COVER_COLOURS.length) % (COVER_COLOURS.length - 1))) %
-    COVER_COLOURS.length;
-  return [COVER_COLOURS[back], COVER_COLOURS[disc]];
+  const count = COVER_COLOURS.length;
+  const back = hash % count;
+  // The disc is 1 to count - 1 colours on from the square's, so never the same one.
+  const step = 1 + (Math.floor(hash / count) % (count - 1));
+  return { back: COVER_COLOURS[back], disc: COVER_COLOURS[(back + step) % count] };
 }
 
 /** How long the toast for a skipped track shows. */

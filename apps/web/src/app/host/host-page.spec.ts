@@ -445,13 +445,6 @@ describe('the Host Console', () => {
       const tile = button(name).querySelector<HTMLElement>('[data-cover]')!;
       return [tile.style.getPropertyValue('--back'), tile.style.getPropertyValue('--disc')];
     };
-    const withHits = (unavailableReason: string | null): HostSnapshot => ({
-      ...LISTED,
-      playlists: {
-        status: 'listed',
-        playlists: [{ id: 'hits', name: 'Top Hits', itemCount: 3, unavailableReason }],
-      },
-    });
 
     it('is decorative, leaving the card named by the Playlist and its items', () => {
       receive(LISTED);
@@ -475,8 +468,36 @@ describe('the Host Console', () => {
       expect(first[0]).not.toBe(first[1]);
     });
 
+    it('is never pink or cyan, which mean only Title and Artist', () => {
+      const ids = ['neon', 'coffee', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'];
+      receive({
+        ...LISTED,
+        playlists: {
+          status: 'listed',
+          playlists: ids.map((id) => ({
+            id,
+            name: `Playlist ${id}`,
+            itemCount: 1,
+            unavailableReason: null,
+          })),
+        },
+      });
+
+      const colours = ids.flatMap((id) => cover(`Playlist ${id}`));
+      expect(colours.filter((colour) => /pink|cyan/.test(colour))).toEqual([]);
+      expect(new Set(colours).size).toBeGreaterThan(2);
+    });
+
     it('is grey for a Playlist the Host can’t pick', () => {
-      receive(withHits('Spotify won’t let apps read it.'));
+      receive({
+        ...LISTED,
+        playlists: {
+          status: 'listed',
+          playlists: [
+            { id: 'hits', name: 'Top Hits', itemCount: 3, unavailableReason: 'Not readable.' },
+          ],
+        },
+      });
 
       expect(cover('Top Hits')).toEqual(['#3a2468', '#6b54a8']);
     });

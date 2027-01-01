@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
 
-/** The "Host: Setup" artboard's width, and a narrow laptop window. */
+/** The "Host: Setup" artboard's width, and a window as narrow as a phone. */
 const WIDE = { width: 1440, height: 900 };
 const NARROW = { width: 390, height: 844 };
 
