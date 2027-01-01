@@ -440,6 +440,48 @@ describe('the Host Console', () => {
     expect(button('Sunday Coffee').getAttribute('aria-pressed')).toBe('false');
   });
 
+  describe('a Playlist’s cover tile', () => {
+    const cover = (name: string) => {
+      const tile = button(name).querySelector<HTMLElement>('[data-cover]')!;
+      return [tile.style.getPropertyValue('--back'), tile.style.getPropertyValue('--disc')];
+    };
+    const withHits = (unavailableReason: string | null): HostSnapshot => ({
+      ...LISTED,
+      playlists: {
+        status: 'listed',
+        playlists: [{ id: 'hits', name: 'Top Hits', itemCount: 3, unavailableReason }],
+      },
+    });
+
+    it('is decorative, leaving the card named by the Playlist and its items', () => {
+      receive(LISTED);
+
+      expect(button('Neon Nights').querySelector('[data-cover]')?.getAttribute('aria-hidden')).toBe(
+        'true',
+      );
+      expect(button('Neon Nights').textContent?.replace(/\s+/g, ' ').trim()).toBe(
+        'Neon Nights 10 items',
+      );
+    });
+
+    it('keeps its two colours from one visit to the next, the disc never the square’s', () => {
+      receive(LISTED);
+      const first = cover('Neon Nights');
+
+      open();
+      receive(LISTED);
+
+      expect(cover('Neon Nights')).toEqual(first);
+      expect(first[0]).not.toBe(first[1]);
+    });
+
+    it('is grey for a Playlist the Host can’t pick', () => {
+      receive(withHits('Spotify won’t let apps read it.'));
+
+      expect(cover('Top Hits')).toEqual(['#3a2468', '#6b54a8']);
+    });
+  });
+
   it('shows how many tracks loaded and how many were skipped', () => {
     receive(LOADED);
 
