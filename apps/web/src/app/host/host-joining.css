@@ -1,0 +1,107 @@
+/*
+ * Joining (#132), from the "Host: Joining" artboard: the heading over the locked Playlist, the
+ * dashed tip, then the Up next card the Reveal shows too. It reads the colour tokens `.console`
+ * sets.
+ */
+.joining {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.joining-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.joining h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 40px;
+  line-height: 1.05;
+  transform: skewX(-9deg);
+  transform-origin: 0 50%;
+}
+
+.joining .locked {
+  margin: 0;
+  font-size: 18px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.joining .locked b {
+  color: #fff;
+}
+
+.tip {
+  margin: 0;
+  padding: 18px 22px;
+  border-radius: 18px;
+  border: 2px dashed var(--edge);
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* The Up next card: the eyebrow over the track, Skip on the right. */
+.up-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 22px;
+  border-radius: 24px;
+  background: rgb(255 255 255 / 5%);
+}
+
+.up-next-track {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* A track: its cover, then its title in pink and its artists in cyan, as on every display. */
+.up-next [data-track] {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+.up-next [data-track] img {
+  flex: none;
+  width: 88px;
+  height: 88px;
+  border-radius: 10px;
+  object-fit: cover;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
+}
+
+.up-next [data-track] figcaption {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.up-next [data-track] strong {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 24px;
+  line-height: 1.1;
+  color: var(--title-color);
+  overflow-wrap: anywhere;
+}
+
+.up-next [data-track] span {
+  font-weight: 800;
+  font-size: 17px;
+  color: var(--artist-color);
+  overflow-wrap: anywhere;
+}

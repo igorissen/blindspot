@@ -286,27 +286,6 @@
   text-overflow: ellipsis;
 }
 
-/* A Player's avatar: their initial on their neon colour, grey while they are offline. */
-.avatar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--avatar-color, #3a2468);
-  color: var(--stage);
-  font-family: var(--display);
-  font-weight: 900;
-  font-size: 17px;
-}
-
-.avatar[data-offline] {
-  background: #3a2468;
-  color: var(--muted);
-}
-
 .round [data-guesses] [data-field] {
   border-bottom: 0;
 }

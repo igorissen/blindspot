@@ -36,12 +36,12 @@ import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { pointsLabel, pointsWon } from '../session/score-labels';
 import { keepScreenAwake } from '../session/screen-wake-lock';
-import { initialOf } from '../session/initial';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
 import { WINNER_SOUND } from './winner-sound';
 import { ConfirmDialog } from './confirm-dialog';
+import { PlayerAvatar } from './player-avatar';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
@@ -61,7 +61,7 @@ import { ConfirmDialog } from './confirm-dialog';
  */
 @Component({
   selector: 'bs-host-page',
-  imports: [ConfirmDialog, HostCallTag, JudgementMark, NgTemplateOutlet],
+  imports: [ConfirmDialog, HostCallTag, JudgementMark, NgTemplateOutlet, PlayerAvatar],
   host: {
     '(document:keydown.escape)': 'closeMenus()',
     '(document:keydown.space)': 'runMainAction($event)',
@@ -323,13 +323,22 @@ import { ConfirmDialog } from './confirm-dialog';
                   }
                 }
                 @case ('joining') {
-                  <section aria-labelledby="joining">
-                    <h2 id="joining">Joining</h2>
-                    @if (snapshot.playlist; as picked) {
-                      @if (picked.status === 'loaded') {
-                        <p>{{ picked.name }} · {{ picked.loadedCount }} tracks, locked</p>
+                  <!-- Joining (#132): the locked Playlist, how Players join, then the track up next. -->
+                  <section aria-labelledby="joining" class="joining">
+                    <div class="joining-head">
+                      <h2 id="joining">Joining</h2>
+                      @if (snapshot.playlist; as picked) {
+                        @if (picked.status === 'loaded') {
+                          <p class="locked">
+                            <b>{{ picked.name }}</b> · {{ picked.loadedCount }} tracks, locked
+                          </p>
+                        }
                       }
-                    }
+                    </div>
+                    <p class="tip">
+                      Players join from the QR code on the TV. Start the first Round once everyone
+                      is in.
+                    </p>
                     <ng-container [ngTemplateOutlet]="upNext" />
                   </section>
                 }
@@ -467,14 +476,11 @@ import { ConfirmDialog } from './confirm-dialog';
                       <tr>
                         <th scope="row">
                           <span class="who">
-                            <span
-                              data-player-avatar
-                              aria-hidden="true"
-                              class="avatar"
-                              [style.--avatar-color]="player.avatar.color"
-                              [attr.data-offline]="player.avatar.online ? null : ''"
-                              >{{ player.avatar.initial }}</span
-                            >
+                            <bs-player-avatar
+                              [nickname]="player.nickname"
+                              [color]="player.avatar.color"
+                              [online]="player.avatar.online"
+                            />
                             <span class="nickname">{{ player.nickname }}</span>
                           </span>
                         </th>
@@ -523,17 +529,30 @@ import { ConfirmDialog } from './confirm-dialog';
              never the last track in Joining, so Round 1 can always start. -->
               <ng-template #upNext>
                 @if (snapshot.upNext; as next) {
-                  <section data-up-next aria-labelledby="up-next">
-                    <h3 id="up-next">Up next</h3>
-                    <ng-container
-                      [ngTemplateOutlet]="trackDetails"
-                      [ngTemplateOutletContext]="{ $implicit: next }"
-                    />
+                  <section data-up-next aria-labelledby="up-next" class="up-next">
+                    <div class="up-next-track">
+                      <h3 id="up-next" class="eyebrow">Up next · only you see it</h3>
+                      <ng-container
+                        [ngTemplateOutlet]="trackDetails"
+                        [ngTemplateOutletContext]="{ $implicit: next }"
+                      />
+                    </div>
                     @if (snapshot.phase !== 'joining' || snapshot.tracksLeft > 1) {
                       <button
                         type="button"
+                        class="pill"
                         (click)="session.send({ type: 'skipTrack', trackId: next.id })"
                       >
+                        <svg
+                          aria-hidden="true"
+                          width="20"
+                          height="20"
+                          viewBox="0 0 24 24"
+                          class="icon"
+                        >
+                          <path d="M5 5l10 7-10 7V5z" />
+                          <path d="M19 5v14" />
+                        </svg>
                         Skip
                       </button>
                     }
@@ -555,7 +574,7 @@ import { ConfirmDialog } from './confirm-dialog';
             }
           </main>
           @if (snapshot(); as snapshot) {
-            @if (drawerShown() || snapshot.players.length > 0) {
+            @if (drawerShown() || playersShown()) {
               <!-- The right-hand column: the settings drawer and the Players, below the main one
                    in a narrow window. -->
               <div class="side">
@@ -630,44 +649,64 @@ import { ConfirmDialog } from './confirm-dialog';
                     </fieldset>
                   </aside>
                 }
-                @if (snapshot.players.length > 0) {
-                  <section aria-labelledby="players" class="panel">
-                    <h2 id="players">Players</h2>
+                @if (playersShown()) {
+                  <!-- The Players, from Joining through the last Reveal (#132). -->
+                  <section aria-labelledby="players" class="panel players">
+                    <h2 id="players">
+                      Players
+                      <span class="joined">{{ snapshot.players.length }} joined</span>
+                    </h2>
                     <ul data-players>
                       @for (player of snapshot.players; track player.nickname) {
                         <li>
-                          <span
-                            data-online-dot
-                            [attr.data-online]="player.online"
-                            [attr.aria-label]="player.online ? 'online' : 'offline'"
-                            >●</span
+                          <bs-player-avatar
+                            [nickname]="player.nickname"
+                            [color]="player.color"
+                            [online]="player.online"
+                          />
+                          <span class="player-text">
+                            <span class="nickname">{{ player.nickname }}</span>
+                            <span class="presence">
+                              <i
+                                aria-hidden="true"
+                                data-online-dot
+                                [attr.data-online]="player.online"
+                              ></i>
+                              {{ player.online ? 'Online' : 'Offline' }}
+                            </span>
+                          </span>
+                          <span data-points class="points">{{ pointsLabel(player.points) }}</span>
+                          <button
+                            #remove
+                            type="button"
+                            class="pill remove"
+                            [attr.aria-label]="'Remove ' + player.nickname"
+                            (click)="askToRemove(player.nickname, remove)"
                           >
-                          {{ player.nickname }}
-                          <span data-points>{{ pointsLabel(player.points) }}</span>
-                          <button type="button" (click)="askToRemove(player.nickname)">
-                            Remove {{ player.nickname }}
+                            <svg
+                              aria-hidden="true"
+                              width="20"
+                              height="20"
+                              viewBox="0 0 24 24"
+                              class="icon"
+                            >
+                              <path d="M6 6l12 12M18 6 6 18" />
+                            </svg>
                           </button>
                         </li>
                       }
                     </ul>
                     @if (confirmingRemoval(); as nickname) {
-                      <div
-                        role="alertdialog"
-                        aria-labelledby="remove-player"
-                        aria-describedby="remove-player-what"
+                      <bs-confirm-dialog
+                        [heading]="'Remove ' + nickname + '?'"
+                        confirmLabel="Yes, remove"
+                        [returnFocus]="removeClicked"
+                        (confirmed)="removePlayer(nickname)"
+                        (cancelled)="confirmingRemoval.set(undefined)"
                       >
-                        <p id="remove-player">
-                          <strong>Remove {{ nickname }}?</strong>
-                        </p>
-                        <p id="remove-player-what">
-                          Their phone goes back to the join screen. Joining again makes them a new
-                          Player with no points.
-                        </p>
-                        <button type="button" (click)="removePlayer(nickname)">Yes, remove</button>
-                        <button type="button" (click)="confirmingRemoval.set(undefined)">
-                          Cancel
-                        </button>
-                      </div>
+                        Their phone goes back to the join screen. Joining again makes them a new
+                        Player with no points.
+                      </bs-confirm-dialog>
                     }
                   </section>
                 }
@@ -719,7 +758,13 @@ import { ConfirmDialog } from './confirm-dialog';
       }
     </div>
   `,
-  styleUrls: ['./host-shared.css', './host-setup.css', './host-round.css'],
+  styleUrls: [
+    './host-shared.css',
+    './host-setup.css',
+    './host-round.css',
+    './host-joining.css',
+    './host-players.css',
+  ],
   styles: `
     /*
      * The Host Console's frame (#127), from the "Host: …" artboards: a header bar, a main column
@@ -1228,10 +1273,11 @@ export default class HostPage {
   });
   /**
    * The Nickname of the Player the Host is asked to confirm removing, if any: it goes once that
-   * Player is no longer listed.
+   * Player is no longer listed, or the Players panel no longer shows.
    */
   protected readonly confirmingRemoval = linkedSignal<string[], string | undefined>({
-    source: () => this.snapshot()?.players.map(({ nickname }) => nickname) ?? [],
+    source: () =>
+      this.playersShown() ? (this.snapshot()?.players.map(({ nickname }) => nickname) ?? []) : [],
     computation: (nicknames, previous) =>
       previous?.value !== undefined && nicknames.includes(previous.value)
         ? previous.value
@@ -1250,11 +1296,26 @@ export default class HostPage {
     const snapshot = this.snapshot();
     return snapshot?.phase === 'round' && snapshot.round?.roundEndsAt === null;
   });
+  /**
+   * Whether the Players panel shows: from Joining through the last Reveal, once a Player has joined;
+   * never at Setup or at the Results.
+   */
+  protected readonly playersShown = computed(() => {
+    const snapshot = this.snapshot();
+    return (
+      !!snapshot &&
+      snapshot.phase !== 'setup' &&
+      snapshot.phase !== 'results' &&
+      snapshot.players.length > 0
+    );
+  });
   /** Whether every joined Player is offline: the Round may still start, with a warning. */
   protected readonly everyoneOffline = computed(() => {
     const players = this.snapshot()?.players ?? [];
     return players.length > 0 && players.every(({ online }) => !online);
   });
+  /** The Remove button the Host last clicked, where focus goes back once its confirm closes. */
+  protected removeClicked?: HTMLButtonElement;
   /** Whether the ⋯ menu or a confirm is open: Space then runs nothing, and Esc closes it. */
   private readonly confirming = computed(
     () =>
@@ -1359,8 +1420,8 @@ export default class HostPage {
   protected readonly pointsLabel = pointsLabel;
   protected readonly pointsWon = pointsWon;
   /**
-   * Every Player's Guesses in the current Round, in join order, each with the Player's avatar: their
-   * initial in their neon color, grey while they are offline.
+   * Every Player's Guesses in the current Round, in join order, each with what the Player's avatar
+   * shows: their neon color, grey while they are offline or no longer listed.
    */
   protected readonly guesses = computed(() => {
     const snapshot = this.snapshot();
@@ -1369,11 +1430,7 @@ export default class HostPage {
       const player = players.get(guesses.nickname);
       return {
         ...guesses,
-        avatar: {
-          initial: initialOf(guesses.nickname),
-          color: player?.color ?? null,
-          online: player?.online ?? false,
-        },
+        avatar: { color: player?.color ?? null, online: player?.online ?? false },
       };
     });
   });
@@ -1656,8 +1713,12 @@ export default class HostPage {
     this.session.send({ type: 'voidRound' });
   }
 
-  /** Asks the Host to confirm removing the Player with `nickname`, which can't be undone. */
-  protected askToRemove(nickname: string): void {
+  /**
+   * Asks the Host to confirm removing the Player with `nickname`, which can't be undone; focus goes
+   * back to their Remove button, `button`, if the Host cancels.
+   */
+  protected askToRemove(nickname: string, button: HTMLButtonElement): void {
+    this.removeClicked = button;
     this.confirmingRemoval.set(nickname);
   }
 

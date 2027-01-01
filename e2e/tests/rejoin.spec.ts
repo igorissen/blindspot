@@ -46,14 +46,14 @@ test('A Player whose phone lost their token rejoins under their Nickname, and ag
   // Alice's phone goes offline, keeping her token; she picks up a phone with no token at all.
   const oldPhone = alice.context();
   await alice.close();
-  await expect(aliceDot).toHaveAttribute('aria-label', 'offline');
+  await expect(aliceDot).toHaveAttribute('data-online', 'false');
   const fresh = await openPhone('iphone', '/play');
   await waitForRejoinOffer(fresh, 'Alice', 'Join');
   await fresh.getByRole('button', { name: 'Rejoin' }).click();
 
   // She is back as the same Player: online, and still one avatar on the Board.
   await expect(fresh.getByRole('heading', { name: 'Alice', level: 1 })).toBeVisible();
-  await expect(aliceDot).toHaveAttribute('aria-label', 'online');
+  await expect(aliceDot).toHaveAttribute('data-online', 'true');
   await expect(board.locator('[data-player-avatar]')).toHaveCount(2);
 
   // The old phone's token was revoked: coming back with it says she rejoined elsewhere.
@@ -67,7 +67,7 @@ test('A Player whose phone lost their token rejoins under their Nickname, and ag
   await host.getByRole('button', { name: 'End Round early' }).click();
   await expect(board.locator('[data-phase]')).toHaveText('Reveal');
   await fresh.close();
-  await expect(aliceDot).toHaveAttribute('aria-label', 'offline');
+  await expect(aliceDot).toHaveAttribute('data-online', 'false');
   await showFinalResults(host);
   await expect(board.locator('[data-phase]')).toHaveText('Results');
   const atResults = await openPhone('iphone', '/play');
