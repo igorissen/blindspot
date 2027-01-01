@@ -22,6 +22,7 @@ import {
   type Judgement,
   MAX_PLAYLIST_LINK_LENGTH,
   type PlaylistPick,
+  type PlaylistSummary,
   RANDOM_START_FRACTION,
   ROUND_LENGTH_SECONDS,
   type RoundSettings,
@@ -215,21 +216,23 @@ import { ConfirmDialog } from './confirm-dialog';
                       <p class="premium">Playing in the browser needs Spotify Premium.</p>
                     </section>
                   } @else {
-                    <section aria-labelledby="pick-playlist">
-                      <h2 id="pick-playlist">Pick a Playlist</h2>
+                    <!-- Signed in: the Playlists as cards, then a pasted link, then the pick. -->
+                    <section aria-labelledby="pick-playlist" class="picker">
+                      <h2 id="pick-playlist" class="display-heading">Pick a Playlist</h2>
                       @switch (snapshot.playlists?.status) {
                         @case ('loading') {
-                          <p>Loading your Playlists…</p>
+                          <p class="note">Loading your Playlists…</p>
                         }
                         @case ('failed') {
-                          <p role="alert">{{ playlistsError() }}</p>
+                          <p role="alert" class="note failed">{{ playlistsError() }}</p>
                         }
                         @case ('listed') {
-                          <ul>
+                          <ul data-playlists class="playlists">
                             @for (playlist of listedPlaylists(); track playlist.id) {
                               <li>
                                 <button
                                   type="button"
+                                  class="playlist"
                                   [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
                                   [disabled]="playlist.unavailableReason !== null"
                                   [attr.aria-describedby]="
@@ -239,21 +242,37 @@ import { ConfirmDialog } from './confirm-dialog';
                                   "
                                   (click)="pickPlaylist(playlist.id)"
                                 >
-                                  {{ playlist.name }}
-                                  @if (playlist.itemCount !== null) {
-                                    · {{ playlist.itemCount }} items
-                                  }
+                                  @let cover = coverColours(playlist);
+                                  <!-- A Playlist comes with no picture: its tile is drawn from its id. -->
+                                  <span
+                                    data-cover
+                                    aria-hidden="true"
+                                    class="cover"
+                                    [style.--back]="cover.back"
+                                    [style.--disc]="cover.disc"
+                                  ></span>
+                                  <span class="playlist-text">
+                                    <span class="playlist-name">{{ playlist.name }}</span>
+                                    @if (playlist.itemCount !== null) {
+                                      <!-- The leading space keeps the card's name from running on. -->
+                                      <span class="playlist-count">
+                                        {{ playlist.itemCount }} items</span
+                                      >
+                                    }
+                                  </span>
                                 </button>
                                 @if (playlist.unavailableReason; as reason) {
-                                  <p [id]="'unavailable-' + playlist.id">{{ reason }}</p>
+                                  <p [id]="'unavailable-' + playlist.id" class="note">
+                                    {{ reason }}
+                                  </p>
                                 }
                               </li>
                             }
                           </ul>
                         }
                       }
-                      <form (submit)="pastePlaylistLink($event, playlistLink)">
-                        <label>
+                      <form class="link-form" (submit)="pastePlaylistLink($event, playlistLink)">
+                        <label class="link-field">
                           Playlist link
                           <input
                             #playlistLink
@@ -264,13 +283,26 @@ import { ConfirmDialog } from './confirm-dialog';
                             placeholder="https://open.spotify.com/playlist/…"
                           />
                         </label>
-                        <button type="submit">Load</button>
+                        <button type="submit" class="pill load-button">Load</button>
                       </form>
                       @if (snapshot.playlist; as picked) {
                         <p
                           data-playlist-status
+                          class="pick-status"
+                          [attr.data-status]="picked.status"
                           [attr.role]="picked.status === 'failed' ? 'alert' : null"
                         >
+                          @if (picked.status === 'loaded') {
+                            <svg
+                              aria-hidden="true"
+                              width="20"
+                              height="20"
+                              viewBox="0 0 24 24"
+                              class="icon"
+                            >
+                              <path d="M4 12.5l5 5L20 6.5" />
+                            </svg>
+                          }
                           {{ pickStatus(picked) }}
                         </p>
                       }
@@ -478,17 +510,23 @@ import { ConfirmDialog } from './confirm-dialog';
                   <aside
                     id="settings-drawer"
                     data-settings-drawer
-                    class="panel"
+                    class="panel settings"
                     aria-labelledby="settings-title"
                   >
-                    <h2 id="settings-title">Settings</h2>
-                    <p>Changes apply from the next Round.</p>
-                    <fieldset>
-                      <legend>Round settings</legend>
-                      <label>
-                        Round length
+                    <div class="settings-head">
+                      <h2 id="settings-title">Settings</h2>
+                      <p>Changes apply from the next Round.</p>
+                    </div>
+                    <fieldset class="settings-fields">
+                      <legend class="eyebrow">Round settings</legend>
+                      <div class="setting">
+                        <div class="setting-head">
+                          <label for="round-length">Round length</label>
+                          <output for="round-length">{{ settings().roundLengthSeconds }} s</output>
+                        </div>
                         <input
                           #roundLength
+                          id="round-length"
                           type="range"
                           [min]="roundLengthLimits.min"
                           [max]="roundLengthLimits.max"
@@ -496,25 +534,36 @@ import { ConfirmDialog } from './confirm-dialog';
                           [value]="settings().roundLengthSeconds"
                           (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
                         />
-                      </label>
-                      <output>{{ settings().roundLengthSeconds }} s</output>
-                      <fieldset>
+                      </div>
+                      <fieldset class="start-positions">
                         <legend>Start position</legend>
                         @for (position of startPositions; track position) {
-                          <label>
+                          <label class="radio-row">
                             <input
                               type="radio"
                               name="start-position"
+                              [value]="position"
                               [checked]="settings().startPosition === position"
                               (change)="setSettings({ startPosition: position })"
                             />
                             {{ startPositionLabels[position] }}
                           </label>
                         }
-                        <label>
-                          Offset
+                        <!-- Dimmed, and disabled, unless the Round starts at a fixed offset. -->
+                        <div
+                          data-offset
+                          class="setting offset"
+                          [class.dimmed]="settings().startPosition !== 'fixed'"
+                        >
+                          <div class="setting-head">
+                            <label for="fixed-offset">Offset</label>
+                            <output for="fixed-offset">{{
+                              minutesAndSeconds(settings().fixedOffsetSeconds)
+                            }}</output>
+                          </div>
                           <input
                             #fixedOffset
+                            id="fixed-offset"
                             type="range"
                             [min]="fixedOffsetLimits.min"
                             [max]="fixedOffsetLimits.max"
@@ -523,8 +572,7 @@ import { ConfirmDialog } from './confirm-dialog';
                             [value]="settings().fixedOffsetSeconds"
                             (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
                           />
-                        </label>
-                        <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
+                        </div>
                       </fieldset>
                     </fieldset>
                   </aside>
@@ -618,7 +666,7 @@ import { ConfirmDialog } from './confirm-dialog';
       }
     </div>
   `,
-  styleUrl: './host-shared.css',
+  styleUrls: ['./host-shared.css', './host-setup.css'],
   styles: `
     /*
      * The Host Console's frame (#127), from the "Host: …" artboards: a header bar, a main column
@@ -639,6 +687,10 @@ import { ConfirmDialog } from './confirm-dialog';
       --pink: #ff2e93;
       --cyan: #1fe5ff;
       --lime: #b6ff3b;
+      --violet: #a98bff;
+      --orange: #ff8a3d;
+      /* What is picked or on: the Settings button, a Playlist card, a start position. */
+      --yellow-tint: rgb(255 210 63 / 12%);
       --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
       --body: 'Figtree Variable', Figtree, system-ui, sans-serif;
       position: fixed;
@@ -736,7 +788,7 @@ import { ConfirmDialog } from './confirm-dialog';
     /* The Settings button is lit while the drawer is open. */
     .settings-button[aria-expanded='true'] {
       border-color: var(--yellow);
-      background: rgb(255 210 63 / 12%);
+      background: var(--yellow-tint);
     }
 
     .more {
@@ -1229,6 +1281,8 @@ export default class HostPage {
   protected readonly volume = signal(storedVolume());
   private readonly winnerSound = inject(WINNER_SOUND);
 
+  protected readonly coverColours = coverColours;
+
   protected readonly listedPlaylists = computed(() => {
     const playlists = this.snapshot()?.playlists;
     return playlists?.status === 'listed' ? playlists.playlists : [];
@@ -1634,6 +1688,34 @@ const EQUALISER_BARS = (
     ['var(--lime)', -0.38],
   ] as const
 ).map(([color, delay]) => ({ color, delay: `${delay}s` }));
+
+/** The colours a Playlist's cover tile is drawn from: the redesign's neons, as the artboard's. */
+/**
+ * The colours a Playlist's cover tile is drawn from: the redesign's neons, leaving out pink and
+ * cyan, which mean only Title and Artist.
+ */
+const COVER_COLOURS = ['var(--yellow)', 'var(--lime)', 'var(--violet)', 'var(--orange)'];
+
+/** The cover tile of a Playlist the Host can't pick: greys. */
+const UNAVAILABLE_COVER: Cover = { back: '#3a2468', disc: '#6b54a8' };
+
+/** A Playlist's cover tile: a square of one colour with a disc of another in its corner. */
+interface Cover {
+  back: string;
+  disc: string;
+}
+
+/** A Playlist's cover tile: the same colours for the same Playlist every time, never one colour twice. */
+function coverColours({ id, unavailableReason }: PlaylistSummary): Cover {
+  if (unavailableReason !== null) return UNAVAILABLE_COVER;
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const count = COVER_COLOURS.length;
+  const back = hash % count;
+  // The disc is 1 to count - 1 colours on from the square's, so never the same one.
+  const step = 1 + (Math.floor(hash / count) % (count - 1));
+  return { back: COVER_COLOURS[back], disc: COVER_COLOURS[(back + step) % count] };
+}
 
 /** How long the toast for a skipped track shows. */
 const TOAST_MS = 6_000;

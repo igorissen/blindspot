@@ -1,0 +1,304 @@
+/*
+ * Signed-in Setup (#131), from the "Host: Setup" artboard: the Playlist cards, the link field
+ * and the pick, and the settings drawer beside them. It reads the colour tokens `.console` sets.
+ */
+
+/* The settings drawer (#131): a yellow-edged column of Round length, Start position, Offset. */
+.settings {
+  border: 2px solid rgb(255 210 63 / 35%);
+}
+
+.settings-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 22px;
+}
+
+.settings-head p {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.settings fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-fields {
+  gap: 22px;
+}
+
+.eyebrow {
+  padding: 0;
+  margin-bottom: 14px;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.setting {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setting-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  font-weight: 800;
+  font-size: 17px;
+}
+
+.setting output {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 18px;
+  color: var(--yellow);
+}
+
+.settings input[type='range'] {
+  accent-color: var(--yellow);
+}
+
+.start-positions {
+  gap: 6px;
+}
+
+.start-positions legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 800;
+  font-size: 17px;
+}
+
+/* Each start position is a large row, the chosen one tinted yellow. */
+.radio-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 4%);
+  font-weight: 700;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.radio-row:has(input:checked) {
+  background: var(--yellow-tint);
+}
+
+.radio-row input {
+  accent-color: var(--yellow);
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+
+.offset {
+  padding: 8px 14px 0;
+}
+
+.offset .setting-head {
+  font-size: 16px;
+}
+
+.offset output {
+  font-size: 16px;
+}
+
+.offset.dimmed {
+  opacity: 0.5;
+}
+
+.offset input:disabled {
+  cursor: not-allowed;
+}
+
+/* Signed-in Setup (#131): the Playlists as a grid of cards, then the link field, then the pick. */
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.display-heading {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 40px;
+  line-height: 1.05;
+  transform: skewX(-9deg);
+  transform-origin: 0 50%;
+}
+
+.note {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.note.failed {
+  padding: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--coral-text);
+}
+
+.playlists {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+}
+
+.playlists li {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.playlist {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 88px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 2px solid transparent;
+  background: rgb(255 255 255 / 6%);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.playlist[aria-pressed='true'] {
+  border-color: var(--yellow);
+  background: var(--yellow-tint);
+}
+
+.playlist:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* The cover tile: a square in one colour with a disc of another in its corner. */
+.cover {
+  flex: none;
+  position: relative;
+  width: 62px;
+  height: 62px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--back);
+}
+
+.cover::after {
+  content: '';
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  right: -12px;
+  bottom: -12px;
+  background: var(--disc);
+}
+
+.playlist-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.playlist-name {
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.playlist-count {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.link-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.link-field {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.link-field input {
+  min-width: 0;
+  min-height: 52px;
+  padding: 0 16px;
+  border-radius: 14px;
+  border: 2px solid var(--edge);
+  background: #0e0322;
+  color: #fff;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.link-field input::placeholder {
+  color: #9d8fc9;
+}
+
+.load-button {
+  min-height: 52px;
+}
+
+.pick-status {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.pick-status[data-status='loaded'] {
+  color: var(--lime);
+}
+
+.pick-status[data-status='failed'] {
+  color: var(--coral-text);
+}
