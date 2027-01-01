@@ -308,6 +308,27 @@ describe('the Host Console', () => {
       );
       expect(signInLink()).toBeDefined();
     });
+
+    it('says playing in the browser needs Spotify Premium, under equaliser bars screen readers skip', () => {
+      receive(SIGNED_OUT);
+
+      const signIn = page().querySelector('section[aria-labelledby="sign-in"]')!;
+      expect(signIn.textContent).toContain('Playing in the browser needs Spotify Premium.');
+      const bars = signIn.querySelector('[data-equaliser]');
+      expect(bars?.getAttribute('aria-hidden')).toBe('true');
+    });
+
+    it('offers no settings drawer until the Host signs in', () => {
+      receive(SIGNED_OUT);
+
+      expect(page().querySelector('#settings-drawer')).toBeNull();
+      expect(() => button('Settings')).toThrow();
+
+      receive({ ...LISTED, signIn: { status: 'signedIn' } });
+
+      expect(button('Settings').getAttribute('aria-expanded')).toBe('true');
+      expect(page().querySelector('#settings-drawer')).not.toBeNull();
+    });
   });
 
   it('says the Playlists are loading', () => {
