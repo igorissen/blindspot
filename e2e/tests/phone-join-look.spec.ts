@@ -59,6 +59,7 @@ test('The join screen shows the dance-party look, on the beat, from the bundled 
     // Angular scopes a component's keyframes by prefixing their names: keep what follows the last _.
     document
       .getAnimations()
+      .filter((animation) => animation.playState === 'running')
       .map((animation) => (animation as CSSAnimation).animationName.replace(/^.*_/, '')),
   );
   expect(running.sort()).toEqual(['beat', 'drift', 'drift', 'glow']);

@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, linkedSignal, signal } from '@angular/core';
 import {
   GUESS_FIELDS,
@@ -39,8 +40,12 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
-  imports: [HostCallTag, JudgementMark, OnBeat],
+  imports: [HostCallTag, JudgementMark, NgTemplateOutlet, OnBeat],
   template: `
+    <ng-template #title>
+      <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
+    </ng-template>
+
     @if (joinScreen()) {
       <div class="join-screen">
         <div aria-hidden="true" class="blobs">
@@ -48,7 +53,13 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
           <i class="blob blob-cyan"></i>
         </div>
         <div class="join">
-          <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
+          <!-- bsOnBeat lines the title up with the server's clock once, as it is created: create it
+               again when the first snapshot brings that clock. -->
+          @if (snapshot() !== undefined) {
+            <ng-container [ngTemplateOutlet]="title" />
+          } @else {
+            <ng-container [ngTemplateOutlet]="title" />
+          }
           <p class="intro">
             Listen to the track on the TV. Guess the title and the artist before the time runs out.
           </p>
@@ -220,7 +231,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
      */
     .join-screen {
       --stage: #14052e;
-      --lavender: #c9bbf2;
+      --muted: #c9bbf2;
       --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
       position: fixed;
       inset: 0;
@@ -292,7 +303,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       margin: 24px 0 0;
       font-size: 19px;
       line-height: 1.4;
-      color: var(--lavender);
+      color: var(--muted);
     }
 
     .join-actions {
@@ -362,7 +373,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     }
 
     .note {
-      color: var(--lavender);
+      color: var(--muted);
     }
 
     .alert {
@@ -377,7 +388,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       margin: 0;
       font-size: 14px;
       text-align: center;
-      color: var(--lavender);
+      color: var(--muted);
     }
 
     /*

@@ -188,6 +188,16 @@ describe('the Player Controller', () => {
       expect(text()).not.toContain('Player Controller');
     });
 
+    it('puts the title’s pulse on the server’s beat once the first snapshot arrives', () => {
+      vi.useFakeTimers({ now: 10_000 });
+      open();
+      // The server's clock is 250 ms past a two-beat bar when the snapshot arrives.
+      receive({ ...JOINING, serverNow: 20_250 });
+      vi.useRealTimers();
+
+      expect((page().querySelector('h1') as HTMLElement).style.animationDelay).toBe('-250ms');
+    });
+
     it('says how to play', () => {
       receive(JOINING);
 
