@@ -586,7 +586,7 @@ describe('decide', () => {
 
       const offline = decide(withAlice, { type: 'playerDisconnected', token: 'tok-1' }, 3_000);
       expect(snapshotFor(offline.state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Alice', online: false, points: 0 },
+        { nickname: 'Alice', color: '#FF2E93', online: false, points: 0 },
       ]);
       expect(offline.effects).toEqual([
         { type: 'scheduleDisconnectGrace', token: 'tok-1', delayMs: 10_000 },
@@ -595,7 +595,7 @@ describe('decide', () => {
 
       const online = decide(offline.state, { type: 'playerConnected', token: 'tok-1' }, 4_000);
       expect(snapshotFor(online.state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Alice', online: true, points: 0 },
+        { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
       ]);
     });
 
@@ -624,12 +624,12 @@ describe('decide', () => {
         return decide(withBob, { type: 'playerDisconnected', token: 'tok-2' }, 4_000).state;
       };
 
-      it('shows the Host Console every Player with their online dot', () => {
+      it('shows the Host Console every Player with their neon color and online dot', () => {
         const snapshot = snapshotFor(withPlayers(), 'host', CONTEXT);
 
         expect(snapshot.players).toEqual([
-          { nickname: 'Alice', online: true, points: 0 },
-          { nickname: 'Bob', online: false, points: 0 },
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+          { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
         ]);
       });
 
@@ -1083,6 +1083,7 @@ describe('decide', () => {
         expect(offline.phase).toBe('round');
         expect(snapshotFor(offline, 'host', CONTEXT).players).toContainEqual({
           nickname: 'Bob',
+          color: '#1FE5FF',
           online: false,
           points: 0,
         });
@@ -3494,7 +3495,7 @@ describe('decide', () => {
         expect(snapshotFor(state, 'host', CONTEXT)).toMatchObject({
           phase: 'joining',
           tracksLeft: 2,
-          players: [{ nickname: 'Alice', online: true, points: 0 }],
+          players: [{ nickname: 'Alice', color: '#FF2E93', online: true, points: 0 }],
         });
         expect(state.players[0].color).toBe(PLAYER_COLORS[0]);
       });
@@ -3754,8 +3755,8 @@ describe('decide', () => {
       expect(state.phase).toBe('voided');
       expect(effects).toEqual([{ type: 'pauseAudio' }, { type: 'broadcast' }]);
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Alice', online: true, points: 0 },
-        { nickname: 'Bob', online: true, points: 0 },
+        { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+        { nickname: 'Bob', color: '#1FE5FF', online: true, points: 0 },
       ]);
     });
 
@@ -3992,7 +3993,7 @@ describe('decide', () => {
 
       // Bob's title stays second (+1 +1), and his overruled artist is the first right one (+1 +2).
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Bob', online: true, points: 5 },
+        { nickname: 'Bob', color: '#1FE5FF', online: true, points: 5 },
       ]);
     });
 
@@ -4007,8 +4008,8 @@ describe('decide', () => {
       const state = after(scored, [11_000, remove('Alice')], [12_000, join('Alice', 'tok-9')]);
 
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Bob', online: true, points: 0 },
-        { nickname: 'Alice', online: true, points: 0 },
+        { nickname: 'Bob', color: '#1FE5FF', online: true, points: 0 },
+        { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
       ]);
     });
 
@@ -4098,8 +4099,8 @@ describe('decide', () => {
       expect(refusal).toBeUndefined();
       expect(effects).toEqual([{ type: 'broadcast' }]);
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Alice', online: true, points: 6 },
-        { nickname: 'Bob', online: true, points: 0 },
+        { nickname: 'Alice', color: '#FF2E93', online: true, points: 6 },
+        { nickname: 'Bob', color: '#1FE5FF', online: true, points: 0 },
       ]);
       expect(snapshotFor(state, 'board', CONTEXT).players).toEqual(
         snapshotFor(before, 'board', CONTEXT).players.map((card) => ({ ...card, online: true })),
@@ -4131,6 +4132,7 @@ describe('decide', () => {
 
       expect(snapshotFor(state, 'host', CONTEXT).players[0]).toEqual({
         nickname: 'Alice',
+        color: '#FF2E93',
         online: true,
         points: 3,
       });
@@ -4200,8 +4202,8 @@ describe('decide', () => {
         color: PLAYER_COLORS[0],
       });
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
-        { nickname: 'Bob', online: true, points: 0 },
-        { nickname: 'Alice', online: true, points: 0 },
+        { nickname: 'Bob', color: '#1FE5FF', online: true, points: 0 },
+        { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
       ]);
     });
 

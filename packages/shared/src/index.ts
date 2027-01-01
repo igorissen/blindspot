@@ -280,9 +280,14 @@ export type PlaylistPick =
 export type SignIn =
   { status: 'notNeeded' } | { status: 'signedOut'; error: string | null } | { status: 'signedIn' };
 
-/** A Player as the Host Console sees them: their Nickname, whether they are online, and their score. */
+/**
+ * A Player as the Host Console sees them: their Nickname, their neon color, whether they are online,
+ * and their score.
+ */
 export interface PlayerSummary {
   nickname: string;
+  /** The Player's neon color, the one the Board shows them in. */
+  color: PlayerColor;
   online: boolean;
   /** Every point the Player has scored in the Session (#43). */
   points: number;

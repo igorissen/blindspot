@@ -36,6 +36,7 @@ import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { pointsLabel, pointsWon } from '../session/score-labels';
 import { keepScreenAwake } from '../session/screen-wake-lock';
+import { initialOf } from '../session/initial';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
@@ -156,6 +157,33 @@ import { ConfirmDialog } from './confirm-dialog';
       } @else {
         <div class="columns">
           <main class="main">
+            @if (snapshot()?.musicStop; as stop) {
+              <!-- First, above everything: the Round on runs to its timer, and the Host decides what
+                   happens to it. -->
+              <div role="alert" data-music-stopped class="banner music-stopped">
+                <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" class="icon">
+                  <path d="M12 3 2 20h20L12 3z" />
+                  <path d="M12 10v4M12 17.5v.5" />
+                </svg>
+                <div class="music-stopped-text">
+                  <p><strong>Music stopped</strong></p>
+                  <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
+                  @if (roundWaitsForMusic()) {
+                    <p>The Round waits for the music.</p>
+                  }
+                </div>
+                <a href="/login">Sign in again</a>
+                @let reconnecting = stop.reconnecting || readyingAudio();
+                <button
+                  type="button"
+                  class="pill coral-filled"
+                  [disabled]="reconnecting"
+                  (click)="reconnectMusic()"
+                >
+                  {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
+                </button>
+              </div>
+            }
             @if (skippedToast(); as toast) {
               <p role="status" data-toast class="toast">{{ toast }}</p>
             }
@@ -180,21 +208,6 @@ import { ConfirmDialog } from './confirm-dialog';
                   </p>
                 </div>
               }
-            }
-            @if (snapshot()?.musicStop; as stop) {
-              <!-- The Round on runs to its timer: the Host decides what happens to it. -->
-              <div role="alert" data-music-stopped>
-                <p><strong>Music stopped</strong></p>
-                <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
-                @if (roundWaitsForMusic()) {
-                  <p>The Round waits for the music.</p>
-                }
-                <a href="/login">Sign in again</a>
-                @let reconnecting = stop.reconnecting || readyingAudio();
-                <button type="button" [disabled]="reconnecting" (click)="reconnectMusic()">
-                  {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
-                </button>
-              </div>
             }
 
             @if (snapshot(); as snapshot) {
@@ -322,37 +335,62 @@ import { ConfirmDialog } from './confirm-dialog';
                 }
                 @case ('round') {
                   @if (snapshot.round; as round) {
-                    <section aria-labelledby="round">
-                      <h2 id="round">Round {{ round.number }}</h2>
+                    <section aria-labelledby="round" class="round">
+                      <div class="now-playing">
+                        <!-- The countdown: the only thing on the Host Console that moves. -->
+                        <div role="timer" class="ring">
+                          <i aria-hidden="true" class="ring-border"></i>
+                          <p class="ring-face">
+                            @let left = countdown();
+                            @if (left !== null) {
+                              <!-- Pink for the last 5 seconds. -->
+                              <span data-countdown [attr.data-urgent]="left <= 5 ? '' : null">{{
+                                left
+                              }}</span>
+                              <span class="left"> s left</span>
+                            } @else {
+                              <span class="starting">Starting the track…</span>
+                            }
+                          </p>
+                        </div>
+                        <div class="playing">
+                          <h2 id="round">Round {{ round.number }}</h2>
+                          <p class="eyebrow">Playing now · only you see it</p>
+                          <ng-container
+                            [ngTemplateOutlet]="trackDetails"
+                            [ngTemplateOutletContext]="{ $implicit: round.track }"
+                          />
+                        </div>
+                        <button
+                          #voidButton
+                          type="button"
+                          class="pill coral"
+                          (click)="confirmingVoid.set(true)"
+                        >
+                          Void Round
+                        </button>
+                        @if (confirmingVoid()) {
+                          <bs-confirm-dialog
+                            heading="Void this Round?"
+                            confirmLabel="Yes, void it"
+                            [returnFocus]="voidButton"
+                            (confirmed)="voidRound()"
+                            (cancelled)="confirmingVoid.set(false)"
+                          >
+                            The music stops and the Round scores nothing.
+                          </bs-confirm-dialog>
+                        }
+                      </div>
                       @if (roundToResume() === round.number) {
                         <!-- A refresh mid-Round left this page silent: the click unlocks audio again. -->
-                        <button type="button" data-resume-music (click)="resumeMusic(round.number)">
+                        <button
+                          type="button"
+                          class="pill resume"
+                          data-resume-music
+                          (click)="resumeMusic(round.number)"
+                        >
                           Click to resume music
                         </button>
-                      }
-                      @if (countdown() !== null) {
-                        <p>
-                          <span data-countdown>{{ countdown() }}</span> s left
-                        </p>
-                      } @else {
-                        <p>Starting the track…</p>
-                      }
-                      <ng-container
-                        [ngTemplateOutlet]="trackDetails"
-                        [ngTemplateOutletContext]="{ $implicit: round.track }"
-                      />
-                      <button type="button" (click)="confirmingVoid.set(true)">Void Round</button>
-                      @if (confirmingVoid()) {
-                        <div
-                          role="alertdialog"
-                          aria-labelledby="void-round"
-                          aria-describedby="void-round-what"
-                        >
-                          <p id="void-round"><strong>Void this Round?</strong></p>
-                          <p id="void-round-what">The music stops and the Round scores nothing.</p>
-                          <button type="button" (click)="voidRound()">Yes, void it</button>
-                          <button type="button" (click)="confirmingVoid.set(false)">Cancel</button>
-                        </div>
                       }
                       <ng-container [ngTemplateOutlet]="guessesTable" />
                     </section>
@@ -409,13 +447,13 @@ import { ConfirmDialog } from './confirm-dialog';
               </ng-template>
 
               <ng-template #guessesTable>
-                <table data-guesses>
+                <table data-guesses class="guesses">
                   <caption>
                     Guesses
                   </caption>
                   <thead>
                     <tr>
-                      <th scope="col">Player</th>
+                      <th scope="col" class="player-column">Player</th>
                       @for (field of guessFields; track field) {
                         <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
                       }
@@ -427,9 +465,24 @@ import { ConfirmDialog } from './confirm-dialog';
                   <tbody>
                     @for (player of guesses(); track player.nickname) {
                       <tr>
-                        <th scope="row">{{ player.nickname }}</th>
+                        <th scope="row">
+                          <span class="who">
+                            <span
+                              data-player-avatar
+                              aria-hidden="true"
+                              class="avatar"
+                              [style.--avatar-color]="player.avatar.color"
+                              [attr.data-offline]="player.avatar.online ? null : ''"
+                              >{{ player.avatar.initial }}</span
+                            >
+                            <span class="nickname">{{ player.nickname }}</span>
+                          </span>
+                        </th>
                         @for (field of guessFields; track field) {
-                          <td [attr.data-field]="field">
+                          <td
+                            [attr.data-field]="field"
+                            [attr.data-guess]="player.guesses[field]?.status ?? 'open'"
+                          >
                             @let judgement = player.judgements?.[field];
                             @if (
                               snapshot.phase === 'reveal' && judgement && judgement !== 'passed'
@@ -666,7 +719,7 @@ import { ConfirmDialog } from './confirm-dialog';
       }
     </div>
   `,
-  styleUrls: ['./host-shared.css', './host-setup.css'],
+  styleUrls: ['./host-shared.css', './host-setup.css', './host-round.css'],
   styles: `
     /*
      * The Host Console's frame (#127), from the "Host: …" artboards: a header bar, a main column
@@ -1083,6 +1136,7 @@ import { ConfirmDialog } from './confirm-dialog';
       color: #9c8bcb;
     }
 
+    /* Outside the Round, until the Reveal's own design (#133). */
     [data-guesses] [data-field] {
       border-bottom: 3px solid var(--field-color);
     }
@@ -1304,8 +1358,25 @@ export default class HostPage {
   protected readonly label = guessLabel;
   protected readonly pointsLabel = pointsLabel;
   protected readonly pointsWon = pointsWon;
-  /** Every Player's Guesses in the current Round, in join order. */
-  protected readonly guesses = computed(() => this.snapshot()?.round?.guesses ?? []);
+  /**
+   * Every Player's Guesses in the current Round, in join order, each with the Player's avatar: their
+   * initial in their neon color, grey while they are offline.
+   */
+  protected readonly guesses = computed(() => {
+    const snapshot = this.snapshot();
+    const players = new Map(snapshot?.players.map((player) => [player.nickname, player]));
+    return (snapshot?.round?.guesses ?? []).map((guesses) => {
+      const player = players.get(guesses.nickname);
+      return {
+        ...guesses,
+        avatar: {
+          initial: initialOf(guesses.nickname),
+          color: player?.color ?? null,
+          online: player?.online ?? false,
+        },
+      };
+    });
+  });
   protected readonly maxPlaylistLinkLength = MAX_PLAYLIST_LINK_LENGTH;
   protected readonly roundLengthLimits = ROUND_LENGTH_SECONDS;
   protected readonly fixedOffsetLimits = FIXED_OFFSET_SECONDS;
