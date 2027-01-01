@@ -8,7 +8,7 @@ Blindspot is not a hosted service. The **Host** clones the repo, fills in a `.en
 - **A restart loses the Session.** That's accepted. The server rejects unknown tokens, the phone goes back to the join screen, and the Host signs in to Spotify again. Only the **Host Console** keeps the last Playlist, settings and volume, in its own `localStorage`, as Host preferences rather than Session data.
 - **A new Session needs no restart.** After the final results the Host can start a new Session. Old Player tokens stop working, and the Spotify sign-in is kept.
 - **The laptop must stay awake.** The Host Console and the **Board** run on `127.0.0.1`, which is a secure context, so each one holds a Screen Wake Lock. The README tells the Host to keep the laptop plugged in.
-- **One port, 8888,** because the Host's registered Spotify redirect URI names it.
+- **One port, 8888,** because the Host's registered Spotify redirect URI names it. (Amended by ADR 0005: e2e runs on its own port per worktree.)
 
 ## Considered Options
 
