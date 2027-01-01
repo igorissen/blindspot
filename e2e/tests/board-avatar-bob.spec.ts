@@ -1,21 +1,25 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
 import { join, showFinalResults, startSession } from '../support/session.js';
 
 /** Two Players, who guess nothing, so both share the podium's top step. */
 const PLAYERS = ['Ada', 'Bo'];
 
-/** What runs on an avatar: each CSS animation's keyframe transforms and where it is in its cycle. */
-interface Running {
+/**
+ * What runs on an avatar: each CSS animation's keyframe transforms, and its phase, how far through
+ * its cycle it is, from 0 to 1. The phase counts its delay too: an animation whose `bsOnBeat` delay
+ * is still to come is not yet in its cycle, but it is already on the beat.
+ */
+interface AvatarAnimation {
   transforms: string[];
-  progress: number;
+  phase: number;
 }
 
 /**
  * The CSS animations running on each avatar. An animation whose name reaches no `@keyframes` never
  * runs, so an avatar that doesn't bob has none.
  */
-function running(avatars: Locator): Promise<Running[][]> {
+function avatarAnimations(avatars: Locator): Promise<AvatarAnimation[][]> {
   return avatars.evaluateAll((elements) =>
     elements.map((element) =>
       element
@@ -23,19 +27,28 @@ function running(avatars: Locator): Promise<Running[][]> {
         .filter((animation) => animation.playState === 'running')
         .map((animation) => {
           const effect = animation.effect as KeyframeEffect;
+          const { localTime, duration } = effect.getComputedTiming();
+          const cycle = Number(duration);
+          const active = Number(localTime) - effect.getTiming().delay!;
           return {
             transforms: effect.getKeyframes().map((keyframe) => String(keyframe['transform'])),
-            progress: effect.getComputedTiming().progress ?? 0,
+            phase: (((active % cycle) + cycle) % cycle) / cycle,
           };
         }),
     ),
   );
 }
 
-/** No avatar moves under reduced motion. */
-async function expectStill(avatars: Locator): Promise<void> {
+/**
+ * No avatar moves once the Board's OS asks for reduced motion. The server has one Board, so this
+ * switches the same Board's setting, and back. Check the bob first: switching motion back on
+ * restarts the avatars' animations off the beat.
+ */
+async function expectStillUnderReducedMotion(board: Page, avatars: Locator): Promise<void> {
+  await board.emulateMedia({ reducedMotion: 'reduce' });
   await expect(avatars).toHaveCount(PLAYERS.length);
-  expect(await running(avatars)).toEqual([[], []]);
+  expect(await avatarAnimations(avatars)).toEqual(PLAYERS.map(() => []));
+  await board.emulateMedia({ reducedMotion: null });
 }
 
 /**
@@ -44,13 +57,15 @@ async function expectStill(avatars: Locator): Promise<void> {
  */
 async function expectBobbing(avatars: Locator): Promise<void> {
   await expect(avatars).toHaveCount(PLAYERS.length);
-  const [first, second] = await running(avatars);
+  const [first, second] = await avatarAnimations(avatars);
   for (const animations of [first, second]) {
     expect(animations).toHaveLength(1);
     expect(animations[0].transforms.some((transform) => /translateY/.test(transform))).toBe(true);
   }
-  const apart = (((first[0].progress - second[0].progress) % 1) + 1) % 1;
-  expect(apart).toBeCloseTo(0.5, 1);
+  // Each avatar takes its phase from the snapshot it is created in: in Joining the second Player
+  // joins on a later snapshot, whose clock offset may differ by a few milliseconds.
+  const apart = (((first[0].phase - second[0].phase) % 1) + 1) % 1;
+  expect(Math.abs(apart - 0.5)).toBeLessThan(0.05);
 }
 
 test('The Board’s avatars bob on the beat in Joining and on the podium, unless motion is reduced', async ({
@@ -60,17 +75,14 @@ test('The Board’s avatars bob on the beat in Joining and on the podium, unless
 }) => {
   test.setTimeout(90_000);
   const board = await context.newPage();
-  const stillBoard = await context.newPage();
-  await stillBoard.emulateMedia({ reducedMotion: 'reduce' });
   await board.goto('/board');
-  await stillBoard.goto('/board');
   await host.goto('/host');
   await startSession(host);
   for (const nickname of PLAYERS) await join(await openPhone('pixel', '/play'), nickname);
 
-  const lobby = '.players [data-player-avatar]';
-  await expectBobbing(board.locator(lobby));
-  await expectStill(stillBoard.locator(lobby));
+  const joining = '.players [data-player-avatar]';
+  await expectBobbing(board.locator(joining));
+  await expectStillUnderReducedMotion(board, board.locator(joining));
 
   // End Session mid-Round reveals it, then shows the Final results: both Players tie on 0 points.
   await host.getByRole('button', { name: 'Start Round' }).click();
@@ -80,7 +92,7 @@ test('The Board’s avatars bob on the beat in Joining and on the podium, unless
 
   const podium = '[data-podium] [data-player-avatar]';
   await expectBobbing(board.locator(podium));
-  await expectStill(stillBoard.locator(podium));
+  await expectStillUnderReducedMotion(board, board.locator(podium));
 
   // Leave the server's one Session in Setup for the next scenario.
   await host.getByRole('button', { name: 'New Session' }).click();
