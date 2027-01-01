@@ -26,6 +26,7 @@ const SETUP: BoardSnapshot = {
   players: [],
   round: null,
   race: null,
+  counts: null,
   reveal: null,
   revealedGuesses: null,
   standings: null,
@@ -214,6 +215,7 @@ describe('the Board', () => {
       phase: 'round',
       serverNow: 1_000,
       round: { number: 1, roundEndsAt: 31_000 },
+      counts: { roundCount: 6, waitedFor: 2, done: 0 },
     };
     /** The first Round's Reveal. */
     const REVEALED: BoardSnapshot = {
@@ -308,6 +310,84 @@ describe('the Board', () => {
       expect(page().textContent).toContain('Get ready');
       expect(countdown()).toBeUndefined();
       expect(page().querySelector('[data-phase]')?.textContent).toBe('Round');
+    });
+
+    const text = (selector: string) => words(page().querySelector(selector));
+
+    it('heads the Round with its number out of the Session’s Rounds, and how many Players are done', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        round: { number: 3, roundEndsAt: 31_000 },
+        counts: { roundCount: 6, waitedFor: 6, done: 4 },
+      });
+
+      expect(text('[data-round-number]')).toBe('Round 3 of 6');
+      expect(text('[data-done-count]')).toBe('4 of 6 are done');
+    });
+
+    it('shows the seconds left inside a ring, between seven pink and seven cyan bars', () => {
+      emit(SNAPSHOT_EVENT, ROUND);
+
+      expect(text('[data-ring]')).toBe('30 seconds');
+      expect(page().querySelectorAll('[data-bars="pink"] .bar')).toHaveLength(7);
+      expect(page().querySelectorAll('[data-bars="cyan"] .bar')).toHaveLength(7);
+      expect(text('.prompt')).toBe('Type your Guesses on your phone');
+    });
+
+    it('turns the seconds left pink at 5 seconds or fewer', () => {
+      vi.useFakeTimers({ now: 500_000 });
+      fixture = TestBed.createComponent(BoardPage);
+      fixture.detectChanges();
+      socket = sockets.opened.at(-1)!;
+      emit(SNAPSHOT_EVENT, ROUND);
+      const urgent = () => page().querySelector('[data-countdown]')?.hasAttribute('data-urgent');
+      vi.advanceTimersByTime(24_000);
+      fixture.detectChanges();
+      expect(countdown()).toBe('6');
+      expect(urgent()).toBe(false);
+
+      vi.advanceTimersByTime(1_000);
+      fixture.detectChanges();
+
+      expect(countdown()).toBe('5');
+      expect(urgent()).toBe(true);
+    });
+
+    it('keeps the header, an empty ring and the bars while the track starts', () => {
+      emit(SNAPSHOT_EVENT, { ...ROUND, round: { number: 1, roundEndsAt: null } });
+
+      expect(text('[data-round-number]')).toBe('Round 1 of 6');
+      expect(text('[data-done-count]')).toBe('0 of 2 are done');
+      expect(page().querySelector('[data-ring]')).not.toBeNull();
+      expect(text('[data-ring]')).toBe('');
+      expect(page().querySelectorAll('[data-bars] .bar')).toHaveLength(14);
+      expect(text('.prompt')).toBe('Get ready…');
+    });
+
+    it('rings a Player’s card in their color once both fields are sent or passed', () => {
+      emit(SNAPSHOT_EVENT, {
+        ...ROUND,
+        race: [
+          {
+            nickname: 'Alice',
+            color: '#FF2E93',
+            online: true,
+            marks: {
+              title: { status: 'sent', elapsedMs: 4_200 },
+              artist: { status: 'passed', elapsedMs: 9_000 },
+            },
+          },
+          {
+            nickname: 'Bob Marley',
+            color: '#1FE5FF',
+            online: true,
+            marks: { title: { status: 'sent', elapsedMs: 5_000 }, artist: null },
+          },
+        ],
+      });
+
+      const cards = [...page().querySelectorAll('[data-race] li')];
+      expect(cards.map((card) => card.hasAttribute('data-done'))).toEqual([true, false]);
     });
 
     it('shows the cover, title and every credited artist at the Reveal', () => {

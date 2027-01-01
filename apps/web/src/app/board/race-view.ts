@@ -13,6 +13,8 @@ export interface RaceCard {
   color: PlayerColor;
   /** Whether the Player's phone is connected: the Board dims the card while it is not. */
   online: boolean;
+  /** Whether the Player is _done_: both fields sent or passed. The Board rings the card in their color. */
+  done: boolean;
   /** One mark per Guess field, in `GUESS_FIELDS` order. */
   marks: RaceMarkView[];
 }
@@ -33,6 +35,7 @@ export function raceCards(snapshot: BoardSnapshot | undefined): RaceCard[] {
     nickname,
     color,
     online,
+    done: GUESS_FIELDS.every((field) => marks[field] !== null),
     marks: GUESS_FIELDS.map((field) => markView(field, marks[field])),
   }));
 }

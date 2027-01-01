@@ -468,7 +468,7 @@ export function decide(state: SessionState, command: SessionCommand, now: number
     case 'playerDisconnected':
       return setOnline(state, command.token, false, now);
     case 'disconnectGraceEnded':
-      return everyoneFinished(state, now) ? endRound(state, now) : { state, effects: [] };
+      return graceEnded(state, command.token, now);
     case 'sendGuess':
       return guess(
         state,
@@ -1047,22 +1047,54 @@ function endIfEveryoneFinished(state: SessionState, now: number): Decision {
 }
 
 /**
- * Whether a Round is playing, someone taking part is connected, and every Player it waits for has
- * sent or passed both fields. It waits for the Players taking part who are connected, or went
- * offline less than `DISCONNECT_GRACE_MS` ago, even just before it; not for one who joined during it.
+ * A Player's grace period ended. If they are still offline, the Round no longer waits for them: it
+ * ends if everyone else it waits for is done, and otherwise the Board's "4 of 6 are done" drops
+ * them. Outside a Round, or once they are back, nothing changes.
  */
-function everyoneFinished({ phase, round, players }: SessionState, now: number): boolean {
-  if (phase !== 'round' || !round) return false;
+function graceEnded(state: SessionState, token: PlayerToken, now: number): Decision {
+  if (everyoneFinished(state, now)) return endRound(state, now);
+  const waitedFor = whoRoundWaitsFor(state, now)?.waitedFor;
+  const droppedFromRound =
+    !!waitedFor &&
+    !!state.round?.playerTokens.includes(token) &&
+    !waitedFor.some((player) => player.token === token);
+  return { state, effects: droppedFromRound ? [BROADCAST] : [] };
+}
+
+/**
+ * Whether a Round is playing, someone taking part is connected, and every Player it waits for is
+ * done: see `whoRoundWaitsFor`.
+ */
+function everyoneFinished(state: SessionState, now: number): boolean {
+  const waiting = whoRoundWaitsFor(state, now);
+  // With no one connected, no one has finished: a dropped network must not end the Round.
+  return (
+    !!waiting &&
+    waiting.waitedFor.some(({ offlineSince }) => offlineSince === null) &&
+    waiting.done.length === waiting.waitedFor.length
+  );
+}
+
+/**
+ * The Players a playing Round waits for, and those of them who are _done_: they have sent or passed
+ * both fields. It waits for the Players taking part who are connected, or went offline less than
+ * `DISCONNECT_GRACE_MS` ago, even just before it; not for one who joined during it. `null` outside
+ * a Round. The rule that ends a Round early, and the Board's "4 of 6 are done", both read it.
+ */
+export function whoRoundWaitsFor(
+  { phase, round, players }: SessionState,
+  now: number,
+): { waitedFor: Player[]; done: Player[] } | null {
+  if (phase !== 'round' || !round) return null;
   const waitedFor = players.filter(
     ({ token, offlineSince }) =>
       round.playerTokens.includes(token) &&
       (offlineSince === null || now - offlineSince < DISCONNECT_GRACE_MS),
   );
-  // With no one connected, no one has finished: a dropped network must not end the Round.
-  return (
-    waitedFor.some(({ offlineSince }) => offlineSince === null) &&
-    waitedFor.every(({ token }) => GUESS_FIELDS.every((field) => isLocked(round, token, field)))
+  const done = waitedFor.filter(({ token }) =>
+    GUESS_FIELDS.every((field) => isLocked(round, token, field)),
   );
+  return { waitedFor, done };
 }
 
 /**

@@ -42,6 +42,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     players: [],
     round: null,
     race: null,
+    counts: null,
     reveal: null,
     revealedGuesses: null,
     standings: null,

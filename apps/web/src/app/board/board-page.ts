@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed } from '@angular/core';
 import { GUESS_FIELDS } from '@blindspot/shared';
-import { clockOffsetOf, injectCountdown } from '../session/countdown';
+import { clockOffsetOf } from '../session/countdown';
 import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
@@ -10,19 +10,14 @@ import { pointsWon } from '../session/score-labels';
 import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
+import { ROOMY_PLAYER_COUNT } from './roomy';
 import { JoinCode } from './join-code';
 import { OnBeat } from './on-beat';
 import { BoardResults } from './board-results';
 import { GradeBadge } from './grade-badge';
-import { raceCards } from './race-view';
+import { BoardRound } from './board-round';
 import { revealRows } from './reveal-rows';
 import { StageBackdrop } from './stage-backdrop';
-
-/**
- * More Players than this and the avatar grid switches to four smaller columns, and the Reveal to a
- * compact header strip above its rows, so 12 fit.
- */
-const ROOMY_PLAYER_COUNT = 6;
 
 /** The beat the first row's Grade badge pops in on: two beats on, so it never starts part-way through. */
 const FIRST_GRADE_BEAT = 2;
@@ -35,9 +30,8 @@ const GRADE_BEAT_STAGGER = 1 / 4;
  * dance-party canvas (#13). In Joining it shows a QR code for the Join URL
  * and each joined Player's avatar in their neon color, dimmed while their phone is offline, as is
  * their race card; the Reveal keeps a small one, so a late
- * Player can join between Rounds, and none shows during a Round. A Round shows a central
- * countdown above a card per Player marking which field they sent or passed
- * and how fast, never what they typed, and its Reveal the track's cover, title and every credited artist,
+ * Player can join between Rounds, and none shows during a Round. A Round shows its countdown ring
+ * above a card per Player (`BoardRound`), and its Reveal the track's cover, title and every credited artist,
  * then one row per Player in the Standings order: their rank, their Guesses, which it never shows
  * before, the points each won and their total, a Player who has played no Round yet tagged "New".
  * Above 6 Players the track shrinks to a header strip, so 12 rows fit on the TV. A voided Round
@@ -51,6 +45,7 @@ const GRADE_BEAT_STAGGER = 1 / 4;
   selector: 'bs-board-page',
   imports: [
     BoardResults,
+    BoardRound,
     GradeBadge,
     HostCallTag,
     JoinCode,
@@ -106,53 +101,9 @@ const GRADE_BEAT_STAGGER = 1 / 4;
             <p class="hint">The Host starts the first Round when everyone is in.</p>
           </div>
         </div>
-      } @else if (inRound()) {
+      } @else if (inRound(); as round) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
-        <div class="round" [class.crowded]="raceCards().length > roomyPlayerCount">
-          @if (countdown() !== null) {
-            <p class="countdown" aria-live="off">
-              <span data-countdown [bsOnBeat]="clockOffset()">{{ countdown() }}</span>
-            </p>
-            <p class="hint">Type your Guesses on your phone</p>
-          } @else {
-            <p class="hint">Get ready…</p>
-          }
-          <ul data-race class="race" aria-label="Race">
-            @for (card of raceCards(); track card.nickname) {
-              <li class="race-card" [attr.data-offline]="card.online ? null : ''">
-                <span class="racer">
-                  <span
-                    aria-hidden="true"
-                    data-player-avatar
-                    class="avatar"
-                    [style.--avatar-color]="card.color"
-                    >{{ initial(card.nickname) }}</span
-                  >
-                  <span class="nickname">{{ card.nickname }}</span>
-                  @if (!card.online) {
-                    <span class="visually-hidden">offline</span>
-                  }
-                </span>
-                <span class="marks">
-                  @for (mark of card.marks; track mark.field) {
-                    <span
-                      role="img"
-                      class="mark"
-                      [attr.data-field]="mark.field"
-                      [attr.data-mark]="mark.status"
-                      [attr.aria-label]="mark.label"
-                    >
-                      {{ fieldNames[mark.field] }}
-                      @if (mark.time) {
-                        <span class="mark-time">{{ mark.time }}</span>
-                      }
-                    </span>
-                  }
-                </span>
-              </li>
-            }
-          </ul>
-        </div>
+        <bs-board-round [snapshot]="round" [clockOffset]="clockOffset()" />
       } @else if (reveal(); as track) {
         <p data-phase class="visually-hidden">{{ phase() }}</p>
         <!-- More than 6 Players: a compact header strip, so all 12 rows fit below it. -->
@@ -371,7 +322,6 @@ const GRADE_BEAT_STAGGER = 1 / 4;
       font-size: calc(46 * var(--px));
     }
 
-    .round,
     .reveal {
       position: relative;
       display: flex;
@@ -383,114 +333,10 @@ const GRADE_BEAT_STAGGER = 1 / 4;
       margin: 0;
     }
 
-    .countdown {
-      margin: 0;
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: calc(360 * var(--px));
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-      text-shadow:
-        calc(10 * var(--px)) calc(10 * var(--px)) 0 var(--cyan),
-        calc(-8 * var(--px)) calc(-6 * var(--px)) 0 var(--pink);
-    }
-
-    .countdown span {
-      display: inline-block;
-    }
-
-    /* The Round keeps clear of the dance floor along the bottom of the Stage. */
-    .round {
-      box-sizing: border-box;
-      padding-bottom: calc(200 * var(--px));
-    }
-
-    .round .hint {
-      margin: 0;
-    }
-
-    /* 7 to 12 Players: two rows of cards, so the countdown shrinks to make room. */
-    .round.crowded {
-      gap: calc(28 * var(--px));
-    }
-
-    .round.crowded .countdown {
-      font-size: calc(220 * var(--px));
-    }
-
-    /* Up to 12 Players: rows of six cards below the countdown. */
-    .race {
-      display: grid;
-      grid-template-columns: repeat(6, calc(270 * var(--px)));
-      justify-content: center;
-      gap: calc(22 * var(--px));
-      margin: calc(20 * var(--px)) 0 0;
-      padding: 0;
-      list-style: none;
-    }
-
-    /* A Player whose phone is offline: their card stays in place, dimmed, until they come back. */
-    .player[data-offline],
-    .race-card[data-offline] {
+    /* A Player whose phone is offline: their avatar stays in place, dimmed, until they come back. */
+    .player[data-offline] {
       opacity: 0.35;
       filter: grayscale(0.8);
-    }
-
-    .race-card {
-      --avatar-size: calc(48 * var(--px));
-      --nickname-size: calc(28 * var(--px));
-      display: flex;
-      flex-direction: column;
-      gap: calc(12 * var(--px));
-      min-width: 0;
-      padding: calc(18 * var(--px)) calc(14 * var(--px));
-      border-radius: calc(22 * var(--px));
-      background: rgb(255 255 255 / 6%);
-    }
-
-    .racer {
-      display: flex;
-      align-items: center;
-      gap: calc(12 * var(--px));
-      min-width: 0;
-    }
-
-    .race-card .avatar {
-      flex: none;
-      box-shadow: 0 0 calc(18 * var(--px)) var(--avatar-color);
-    }
-
-    .marks {
-      display: flex;
-      flex-direction: column;
-      gap: calc(8 * var(--px));
-    }
-
-    /* Submission marks: outlined while open, filled once sent, dashed once passed. */
-    .mark {
-      display: flex;
-      justify-content: space-between;
-      gap: calc(10 * var(--px));
-      padding: calc(6 * var(--px)) calc(16 * var(--px));
-      border: calc(3 * var(--px)) solid var(--field-color);
-      border-radius: calc(24 * var(--px));
-      color: var(--field-color);
-      font-size: calc(22 * var(--px));
-      font-weight: 800;
-    }
-
-    .mark[data-mark='sent'] {
-      background: var(--field-color);
-      color: var(--stage);
-    }
-
-    .mark[data-mark='passed'] {
-      border-style: dashed;
-      opacity: 0.7;
-    }
-
-    .mark-time {
-      font-variant-numeric: tabular-nums;
     }
 
     /*
@@ -768,10 +614,6 @@ const GRADE_BEAT_STAGGER = 1 / 4;
         animation: beat 0.5s ease-out infinite;
       }
 
-      .countdown span {
-        animation: beat-number 0.5s ease-out infinite;
-      }
-
       .avatar {
         animation: bob 1s ease-in-out infinite;
       }
@@ -789,16 +631,6 @@ const GRADE_BEAT_STAGGER = 1 / 4;
       }
       12% {
         transform: skewX(-9deg) scale(1.04);
-      }
-    }
-
-    @keyframes beat-number {
-      0%,
-      100% {
-        transform: scale(1);
-      }
-      12% {
-        transform: scale(1.04);
       }
     }
 
@@ -830,10 +662,11 @@ export default class BoardPage {
     const snapshot = this.snapshot();
     return snapshot?.phase === 'joining' ? snapshot : undefined;
   });
-  /** The seconds left in the Round, `null` outside one and until its track plays. */
-  protected readonly countdown = injectCountdown(this.snapshot, this.clockOffset);
-  /** Whether a Round is on: it shows the countdown, or that its track is starting. */
-  protected readonly inRound = computed(() => this.snapshot()?.phase === 'round');
+  /** The snapshot while a Round is on, and `undefined` in every other phase. */
+  protected readonly inRound = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'round' ? snapshot : undefined;
+  });
   /** Whether the Host voided the last Round: it shows no track, and scored nothing. */
   protected readonly voided = computed(() => this.snapshot()?.phase === 'voided');
   /** The revealed track: the server sends it only at the Reveal. */
@@ -844,8 +677,6 @@ export default class BoardPage {
   protected readonly revealLayout = computed(() =>
     this.revealRows().length > ROOMY_PLAYER_COUNT ? 'compact' : 'roomy',
   );
-  /** Each Player's card in the submission race, while a Round is on. */
-  protected readonly raceCards = computed(() => raceCards(this.snapshot()));
   /** The final Standings at the Results, `undefined` in every other phase. */
   protected readonly results = computed(() => {
     const snapshot = this.snapshot();

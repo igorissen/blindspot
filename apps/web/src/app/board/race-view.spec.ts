@@ -11,6 +11,7 @@ const RACING: BoardSnapshot = {
     { nickname: 'bob', color: '#1FE5FF', online: false },
   ],
   round: { number: 1, roundEndsAt: 31_000 },
+  counts: { roundCount: 6, waitedFor: 2, done: 1 },
   race: [
     {
       nickname: 'Alice',
@@ -35,6 +36,7 @@ describe('raceCards', () => {
         nickname: 'Alice',
         color: '#FF2E93',
         online: true,
+        done: true,
         marks: [
           { field: 'title', status: 'sent', time: '4.2 s', label: 'Title sent in 4.2 s' },
           { field: 'artist', status: 'passed', time: '12.7 s', label: 'Artist passed in 12.7 s' },
@@ -44,6 +46,7 @@ describe('raceCards', () => {
         nickname: 'bob',
         color: '#1FE5FF',
         online: false,
+        done: false,
         marks: [
           { field: 'title', status: 'open', time: null, label: 'Title not sent yet' },
           { field: 'artist', status: 'open', time: null, label: 'Artist not sent yet' },
@@ -71,6 +74,22 @@ describe('raceCards', () => {
     });
 
     expect(cards[0].marks[0].time).toBe(shown);
+  });
+
+  it('counts a Player done only once both fields are sent or passed', () => {
+    const cards = raceCards({
+      ...RACING,
+      race: [
+        {
+          nickname: 'Alice',
+          color: '#FF2E93',
+          online: true,
+          marks: { title: { status: 'sent', elapsedMs: 4_200 }, artist: null },
+        },
+      ],
+    });
+
+    expect(cards[0].done).toBe(false);
   });
 
   it('has no cards outside a Round', () => {
