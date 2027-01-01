@@ -1741,6 +1741,11 @@ describe('the Host Console', () => {
       const RESULTS: HostSnapshot = {
         ...LAST_REVEAL,
         phase: 'results',
+        players: [
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 7 },
+          { nickname: 'Bob', color: '#1FE5FF', online: true, points: 7 },
+          { nickname: 'Carol', color: '#FFD23F', online: false, points: 2 },
+        ],
         standings: [
           { nickname: 'Bob', points: 7, rank: 1 },
           { nickname: 'Alice', points: 7, rank: 2 },
@@ -1935,7 +1940,11 @@ describe('the Host Console', () => {
           receive(RESULTS);
 
           expect(
-            [...page().querySelectorAll('[data-standings] li')].map((line) => words(line)),
+            [...page().querySelectorAll('[data-standings] li')].map((line) =>
+              ['[data-rank]', '[data-nickname]', '[data-points]']
+                .map((part) => words(line.querySelector(part)))
+                .join(' '),
+            ),
           ).toEqual(['1 Bob 7 points', '2 Alice 7 points', '3 Carol 2 points']);
           expect(() => button('Start Round')).toThrow();
           expect(() => button('Final results')).toThrow();
@@ -1949,6 +1958,34 @@ describe('the Host Console', () => {
 
           expect(page().querySelector('[data-players]')).toBeNull();
           expect(page().querySelector('#players')).toBeNull();
+        });
+
+        it('shows each Player’s avatar in their neon colour, ranks 1–3 on the podium', () => {
+          receive({
+            ...RESULTS,
+            players: [
+              ...RESULTS.players,
+              { nickname: 'dan', color: '#B6FF3B', online: true, points: 0 },
+            ],
+            standings: [...RESULTS.standings!, { nickname: 'dan', points: 0, rank: 4 }],
+          });
+
+          const lines = [...page().querySelectorAll<HTMLElement>('[data-standings] li')];
+          expect(lines.map((line) => line.style.getPropertyValue('--player-color'))).toEqual([
+            '#1FE5FF',
+            '#FF2E93',
+            '#FFD23F',
+            '#B6FF3B',
+          ]);
+          expect(
+            lines.map((line) => line.querySelector('[data-avatar]')?.textContent?.trim()),
+          ).toEqual(['B', 'A', 'C', 'D']);
+          expect(lines.map((line) => line.hasAttribute('data-podium'))).toEqual([
+            true,
+            true,
+            true,
+            false,
+          ]);
         });
 
         it('starts a New Session on the Host’s click', () => {

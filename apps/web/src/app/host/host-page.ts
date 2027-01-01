@@ -30,10 +30,12 @@ import {
   type StartPosition,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
+import { initialOf } from '../session/initial';
 import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
+import { onPodium } from '../session/podium';
 import { pointsLabel, pointsWon } from '../session/score-labels';
 import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
@@ -433,14 +435,25 @@ import { PlayerAvatar } from './player-avatar';
                   }
                 }
                 @case ('results') {
-                  <section aria-labelledby="results">
-                    <h2 id="results">Final results</h2>
-                    <ol data-standings>
-                      @for (standing of snapshot.standings; track standing.nickname) {
-                        <li>
-                          <span data-rank>{{ standing.rank }}</span>
-                          {{ standing.nickname }}
-                          <span data-points>{{ pointsLabel(standing.points) }}</span>
+                  <!-- The final Standings, a centred column of pill rows: ranks 1–3 larger, in
+                       each Player's neon colour. -->
+                  <section aria-labelledby="results" class="results">
+                    <div class="results-heading">
+                      <h2 id="results">Final results</h2>
+                      <p>The winner sound plays on this laptop. The podium is on the TV.</p>
+                    </div>
+                    <ol data-standings class="standings">
+                      @for (line of standingLines(); track line.nickname) {
+                        <li
+                          [attr.data-podium]="line.podium ? '' : null"
+                          [style.--player-color]="line.color"
+                        >
+                          <span data-rank class="rank">{{ line.rank }}</span>
+                          <span data-avatar aria-hidden="true" class="avatar">{{
+                            line.initial
+                          }}</span>
+                          <span data-nickname class="nickname">{{ line.nickname }}</span>
+                          <span data-points class="points">{{ pointsLabel(line.points) }}</span>
                         </li>
                       }
                     </ol>
@@ -786,6 +799,7 @@ import { PlayerAvatar } from './player-avatar';
     './host-joining.css',
     './host-players.css',
     './host-reveal.css',
+    './host-results.css',
   ],
   styles: `
     /*
@@ -1288,6 +1302,20 @@ export default class HostPage {
       previous?.value !== undefined && nicknames.includes(previous.value)
         ? previous.value
         : undefined,
+  });
+  /**
+   * The final Standings' rows, each with the Player's neon colour and initial; ranks 1–3, shared
+   * ranks included, stand on the podium.
+   */
+  protected readonly standingLines = computed(() => {
+    const snapshot = this.snapshot();
+    const colors = new Map(snapshot?.players.map(({ nickname, color }) => [nickname, color]));
+    return (snapshot?.standings ?? []).map((standing) => ({
+      ...standing,
+      color: colors.get(standing.nickname),
+      initial: initialOf(standing.nickname),
+      podium: onPodium(standing.rank),
+    }));
   });
   /**
    * Whether no Round is left to play at a Reveal or after a voided Round, so it offers only
