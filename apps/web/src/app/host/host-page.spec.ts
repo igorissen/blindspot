@@ -953,6 +953,14 @@ describe('the Host Console', () => {
         });
       });
 
+      it('shows the banner above everything else, the other alerts included', () => {
+        receive({ ...stopped(PLAYING), playbackStopped: true });
+
+        const alerts = [...page().querySelectorAll('main [role="alert"]')];
+        expect(alerts[0]).toBe(banner());
+        expect(alerts).toHaveLength(2);
+      });
+
       it('says a Round still starting waits for the music', () => {
         receive(STARTING);
         receive(stopped(STARTING));
@@ -1059,7 +1067,7 @@ describe('the Host Console', () => {
       open();
       receive(PLAYING);
       const lastSeconds = () =>
-        page().querySelector('[data-countdown]')?.hasAttribute('data-last-seconds');
+        page().querySelector('[data-countdown]')?.hasAttribute('data-urgent');
       vi.advanceTimersByTime(24_000);
       fixture.detectChanges();
       expect(countdown()).toBe('6');

@@ -157,6 +157,33 @@ import { ConfirmDialog } from './confirm-dialog';
       } @else {
         <div class="columns">
           <main class="main">
+            @if (snapshot()?.musicStop; as stop) {
+              <!-- First, above everything: the Round on runs to its timer, and the Host decides what
+                   happens to it. -->
+              <div role="alert" data-music-stopped class="banner music-stopped">
+                <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" class="icon">
+                  <path d="M12 3 2 20h20L12 3z" />
+                  <path d="M12 10v4M12 17.5v.5" />
+                </svg>
+                <div class="music-stopped-text">
+                  <p><strong>Music stopped</strong></p>
+                  <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
+                  @if (roundWaitsForMusic()) {
+                    <p>The Round waits for the music.</p>
+                  }
+                </div>
+                <a href="/login">Sign in again</a>
+                @let reconnecting = stop.reconnecting || readyingAudio();
+                <button
+                  type="button"
+                  class="pill coral-filled"
+                  [disabled]="reconnecting"
+                  (click)="reconnectMusic()"
+                >
+                  {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
+                </button>
+              </div>
+            }
             @if (skippedToast(); as toast) {
               <p role="status" data-toast class="toast">{{ toast }}</p>
             }
@@ -181,32 +208,6 @@ import { ConfirmDialog } from './confirm-dialog';
                   </p>
                 </div>
               }
-            }
-            @if (snapshot()?.musicStop; as stop) {
-              <!-- The Round on runs to its timer: the Host decides what happens to it. -->
-              <div role="alert" data-music-stopped class="banner music-stopped">
-                <svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" class="icon">
-                  <path d="M12 3 2 20h20L12 3z" />
-                  <path d="M12 10v4M12 17.5v.5" />
-                </svg>
-                <div class="music-stopped-text">
-                  <p><strong>Music stopped</strong></p>
-                  <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
-                  @if (roundWaitsForMusic()) {
-                    <p>The Round waits for the music.</p>
-                  }
-                </div>
-                <a href="/login">Sign in again</a>
-                @let reconnecting = stop.reconnecting || readyingAudio();
-                <button
-                  type="button"
-                  class="pill coral-filled"
-                  [disabled]="reconnecting"
-                  (click)="reconnectMusic()"
-                >
-                  {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
-                </button>
-              </div>
             }
 
             @if (snapshot(); as snapshot) {
@@ -343,11 +344,9 @@ import { ConfirmDialog } from './confirm-dialog';
                             @let left = countdown();
                             @if (left !== null) {
                               <!-- Pink for the last 5 seconds. -->
-                              <span
-                                data-countdown
-                                [attr.data-last-seconds]="left <= 5 ? '' : null"
-                                >{{ left }}</span
-                              >
+                              <span data-countdown [attr.data-urgent]="left <= 5 ? '' : null">{{
+                                left
+                              }}</span>
                               <span class="left"> s left</span>
                             } @else {
                               <span class="starting">Starting the track…</span>
@@ -448,7 +447,7 @@ import { ConfirmDialog } from './confirm-dialog';
               </ng-template>
 
               <ng-template #guessesTable>
-                <table data-guesses class="guesses" [attr.data-in]="snapshot.phase">
+                <table data-guesses class="guesses">
                   <caption>
                     Guesses
                   </caption>
@@ -459,7 +458,7 @@ import { ConfirmDialog } from './confirm-dialog';
                         <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
                       }
                       @if (snapshot.phase === 'reveal') {
-                        <th scope="col" class="points-column">Points</th>
+                        <th scope="col">Points</th>
                       }
                     </tr>
                   </thead>
@@ -468,13 +467,13 @@ import { ConfirmDialog } from './confirm-dialog';
                       <tr>
                         <th scope="row">
                           <span class="who">
-                            <i
+                            <span
                               data-player-avatar
                               aria-hidden="true"
                               class="avatar"
                               [style.--avatar-color]="player.avatar.color"
                               [attr.data-offline]="player.avatar.online ? null : ''"
-                              >{{ player.avatar.initial }}</i
+                              >{{ player.avatar.initial }}</span
                             >
                             <span class="nickname">{{ player.nickname }}</span>
                           </span>
@@ -1206,18 +1205,18 @@ import { ConfirmDialog } from './confirm-dialog';
       inset: 0;
       border-radius: 50%;
       background: conic-gradient(var(--pink), var(--cyan), var(--yellow), var(--pink));
-      animation: spin 4s linear infinite;
+    }
+
+    /* The ring's border spins every 4 s, as on the phone: the only motion on the Host Console. */
+    @media (prefers-reduced-motion: no-preference) {
+      .ring-border {
+        animation: spin 4s linear infinite;
+      }
     }
 
     @keyframes spin {
       to {
         transform: rotate(360deg);
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .ring-border {
-        animation: none;
       }
     }
 
@@ -1242,7 +1241,7 @@ import { ConfirmDialog } from './confirm-dialog';
       line-height: 1;
     }
 
-    [data-countdown][data-last-seconds] {
+    [data-countdown][data-urgent] {
       color: var(--pink);
     }
 
@@ -1292,7 +1291,7 @@ import { ConfirmDialog } from './confirm-dialog';
     }
 
     /* A track: its cover, then its title in pink and its artists in cyan, as on every display. */
-    [data-track] {
+    .round [data-track] {
       margin: 0;
       display: flex;
       align-items: center;
@@ -1300,7 +1299,7 @@ import { ConfirmDialog } from './confirm-dialog';
       min-width: 0;
     }
 
-    [data-track] img {
+    .round [data-track] img {
       flex: none;
       width: 72px;
       height: 72px;
@@ -1309,26 +1308,26 @@ import { ConfirmDialog } from './confirm-dialog';
       box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
     }
 
-    [data-track] figcaption {
+    .round [data-track] figcaption {
       min-width: 0;
       display: flex;
       flex-direction: column;
       gap: 6px;
     }
 
-    [data-track] strong {
+    .round [data-track] strong {
       font-family: var(--display);
       font-weight: 800;
       font-size: 22px;
       line-height: 1.1;
-      color: var(--pink);
+      color: var(--title-color);
       overflow-wrap: anywhere;
     }
 
-    [data-track] span {
+    .round [data-track] span {
       font-weight: 800;
       font-size: 16px;
-      color: var(--cyan);
+      color: var(--artist-color);
       overflow-wrap: anywhere;
     }
 
@@ -1336,7 +1335,7 @@ import { ConfirmDialog } from './confirm-dialog';
      * The Guesses: a table drawn as rows of pills, each Player's avatar and Nickname, then their
      * Title under a pink header and their Artist under a cyan one.
      */
-    .guesses {
+    .round .guesses {
       width: 100%;
       table-layout: fixed;
       border-collapse: separate;
@@ -1344,7 +1343,7 @@ import { ConfirmDialog } from './confirm-dialog';
       margin-top: -8px;
     }
 
-    .guesses caption {
+    .round .guesses caption {
       caption-side: top;
       text-align: left;
       padding-bottom: 4px;
@@ -1353,7 +1352,7 @@ import { ConfirmDialog } from './confirm-dialog';
       font-size: 20px;
     }
 
-    .guesses thead th {
+    .round .guesses thead th {
       padding: 0 8px 6px;
       text-align: left;
       vertical-align: bottom;
@@ -1362,25 +1361,16 @@ import { ConfirmDialog } from './confirm-dialog';
       color: var(--muted);
     }
 
-    .guesses .player-column {
-      width: 30%;
+    .round .guesses .player-column {
+      width: max(150px, 26%);
     }
 
-    .guesses .points-column {
-      width: 90px;
+    .round .guesses thead [data-field] {
+      color: var(--field-color);
+      border-bottom: 3px solid var(--field-color);
     }
 
-    .guesses thead [data-field='title'] {
-      color: var(--pink);
-      border-bottom: 3px solid var(--pink);
-    }
-
-    .guesses thead [data-field='artist'] {
-      color: var(--cyan);
-      border-bottom: 3px solid var(--cyan);
-    }
-
-    .guesses tbody :is(th, td) {
+    .round .guesses tbody :is(th, td) {
       height: 56px;
       padding: 8px;
       background: rgb(255 255 255 / 5%);
@@ -1389,28 +1379,28 @@ import { ConfirmDialog } from './confirm-dialog';
       font-weight: 700;
     }
 
-    .guesses tbody :is(th, td):first-child {
+    .round .guesses tbody :is(th, td):first-child {
       border-radius: 999px 0 0 999px;
     }
 
-    .guesses tbody :is(th, td):last-child {
+    .round .guesses tbody :is(th, td):last-child {
       padding-right: 20px;
       border-radius: 0 999px 999px 0;
     }
 
-    /* While the Round is on, a long Guess ends in an ellipsis rather than growing its row. */
-    .guesses[data-in='round'] td {
+    /* A long Guess ends in an ellipsis rather than growing its row. */
+    .round .guesses td {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .guesses td[data-guess='passed'] {
+    .round .guesses td[data-guess='passed'] {
       font-style: italic;
       color: var(--muted);
     }
 
-    .guesses td[data-guess='open'] {
+    .round .guesses td[data-guess='open'] {
       color: #9c8bcb;
     }
 
@@ -1439,7 +1429,6 @@ import { ConfirmDialog } from './confirm-dialog';
       border-radius: 50%;
       background: var(--avatar-color, #3a2468);
       color: var(--stage);
-      font-style: normal;
       font-family: var(--display);
       font-weight: 900;
       font-size: 17px;
@@ -1448,6 +1437,15 @@ import { ConfirmDialog } from './confirm-dialog';
     .avatar[data-offline] {
       background: #3a2468;
       color: var(--muted);
+    }
+
+    /* Outside the Round, until the Reveal's own design (#133). */
+    [data-guesses] [data-field] {
+      border-bottom: 3px solid var(--field-color);
+    }
+
+    .round [data-guesses] [data-field] {
+      border-bottom: 0;
     }
 
     /* A right or wrong Guess on the Reveal is a button: tapping it flips the Judgement. */
@@ -1669,7 +1667,7 @@ export default class HostPage {
   protected readonly pointsWon = pointsWon;
   /**
    * Every Player's Guesses in the current Round, in join order, each with the Player's avatar: their
-   * initial in their neon colour, grey while they are offline, as in the Players panel.
+   * initial in their neon color, grey while they are offline.
    */
   protected readonly guesses = computed(() => {
     const snapshot = this.snapshot();
