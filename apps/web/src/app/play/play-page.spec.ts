@@ -318,7 +318,7 @@ describe('the Player Controller', () => {
       expect(words(avatar)).toBe('É');
       expect(avatar.getAttribute('aria-hidden')).toBe('true');
       const screen = page().querySelector('bs-phone-joined') as HTMLElement;
-      expect(screen.style.getPropertyValue('--you-color')).toBe('#FF8A3D');
+      expect(screen.style.getPropertyValue('--avatar-color')).toBe('#FF8A3D');
     });
 
     it('puts the avatar’s pulse on the server’s beat', () => {

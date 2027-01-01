@@ -1,6 +1,6 @@
 import { PLAYER_COLORS } from '@blindspot/shared';
 
-/** The Player Controller's dark stage, behind every screen. */
+/** The Player Controller's dark stage, behind every screen: `--stage` in its shell. */
 const STAGE = '#14052E';
 
 /** WCAG 2's relative luminance of a `#RRGGBB` colour. */
@@ -18,7 +18,7 @@ function contrast(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-describe('the joined screen’s colours', () => {
+describe('the Player colours', () => {
   it('checks contrast as WCAG 2 does', () => {
     expect(contrast('#FFFFFF', '#000000')).toBeCloseTo(21);
     expect(contrast(STAGE, STAGE)).toBe(1);

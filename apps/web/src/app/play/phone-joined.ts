@@ -30,7 +30,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
 @Component({
   selector: 'bs-phone-joined',
   imports: [OnBeat],
-  host: { '[style.--you-color]': 'you().color' },
+  host: { '[style.--avatar-color]': 'you().color' },
   template: `
     <div aria-hidden="true" class="blobs">
       <i class="blob blob-you"></i>
@@ -50,8 +50,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
         <div aria-hidden="true" class="bars">
           @for (bar of bars; track $index) {
             <i
-              class="bar"
-              [attr.data-color]="bar.color"
+              [class]="'bar ' + bar.color"
               [bsOnBeat]="clockOffset()"
               [beatOffset]="bar.beatOffset"
             ></i>
@@ -85,7 +84,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
       height: 320px;
       left: -140px;
       top: 220px;
-      background: var(--you-color);
+      background: var(--avatar-color);
       opacity: 0.35;
     }
 
@@ -137,7 +136,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
       width: 156px;
       height: 156px;
       border-radius: 50%;
-      background: var(--you-color);
+      background: var(--avatar-color);
       color: var(--stage);
       font-family: var(--display);
       font-weight: 900;
@@ -150,7 +149,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
       font-size: 16px;
       letter-spacing: 0.12em;
       text-transform: uppercase;
-      color: var(--you-color);
+      color: var(--avatar-color);
     }
 
     .nickname {
@@ -189,19 +188,19 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
       border-radius: 4px;
     }
 
-    .bar[data-color='you'] {
-      background: var(--you-color);
+    .bar.you {
+      background: var(--avatar-color);
     }
 
-    .bar[data-color='pink'] {
+    .bar.pink {
       background: var(--title-color);
     }
 
-    .bar[data-color='cyan'] {
+    .bar.cyan {
       background: var(--artist-color);
     }
 
-    .bar[data-color='yellow'] {
+    .bar.yellow {
       background: #ffd23f;
     }
 
@@ -250,7 +249,7 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
 
     @keyframes ring {
       from {
-        box-shadow: 0 0 0 0 var(--you-color);
+        box-shadow: 0 0 0 0 var(--avatar-color);
       }
       to {
         box-shadow: 0 0 0 26px transparent;
