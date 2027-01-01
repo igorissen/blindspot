@@ -18,7 +18,7 @@ import {
   type PlaylistPick,
   type PlayerJudgements,
   type PlaylistSummary,
-  type RoundScore,
+  type OwnRoundScore,
   type RoundSettings,
 } from '@blindspot/shared';
 import type { LoadedPlaylist, Track } from '../../music/music-source.js';
@@ -143,7 +143,7 @@ export interface RoundScores {
 }
 
 /** What a Player scored in one Round, with what breaks ties in the Results: never in a snapshot. */
-export interface PlayerRoundScore extends RoundScore {
+export interface PlayerRoundScore extends OwnRoundScore {
   /**
    * How long the Player took over their right Guesses in the Round, each from when it opened; an
    * auto-submitted one counts as the full Round length.

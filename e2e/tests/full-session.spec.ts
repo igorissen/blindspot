@@ -36,7 +36,7 @@ test('A full Session: two Rounds, End Session, Final results on a podium, then a
   // Everyone finished, so the Round ends on its own.
   await expect(board.locator('[data-phase]')).toHaveText('Reveal');
   await expect(board.locator('[data-reveal]')).toContainText(first.title);
-  await expect(alice.locator('[data-your-score]')).toContainText('Perfect');
+  await expect(alice.locator('[data-your-grade]')).toHaveText('Perfect');
 
   // Round 2: Carol gets the Title first (3), then the Host ends the Session mid-Round.
   await host.getByRole('button', { name: 'Start Round' }).click();

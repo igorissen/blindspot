@@ -187,6 +187,14 @@ export interface RoundScore {
   grade: Grade;
 }
 
+/**
+ * What a Player scored in a Round, as only their own Player Controller sees it (#112): with the
+ * points each field earned, its right Guess's point plus its speed bonus, which add up to `points`.
+ */
+export interface OwnRoundScore extends RoundScore {
+  fieldPoints: Record<GuessField, number>;
+}
+
 /** One Player's Guesses in a Round, by Nickname. */
 export interface NamedGuesses {
   nickname: string;
@@ -454,6 +462,11 @@ export interface OwnPlayer {
   points: number;
 }
 
+/** A Player's own Standing, with how many Players the Standings rank: "number 2 of 6". */
+export interface OwnStanding extends Standing {
+  playerCount: number;
+}
+
 export interface PlayerSnapshot extends SnapshotBase {
   /** The Player this Controller belongs to, `null` until they join. */
   you: OwnPlayer | null;
@@ -477,9 +490,19 @@ export interface PlayerSnapshot extends SnapshotBase {
   revealedGuesses: NamedGuesses[] | null;
   /**
    * This Player's own points and rank in the Session at the Reveal, and their final rank at the
-   * Results; `null` in every other phase.
+   * Results, each with how many Players are ranked; `null` in every other phase.
    */
-  yourStanding: Standing | null;
+  yourStanding: OwnStanding | null;
+  /**
+   * What this Player scored in the revealed Round, field by field; `null` before the Reveal, or
+   * when they took no part in the Round.
+   */
+  yourRoundScore: OwnRoundScore | null;
+  /**
+   * How many tracks of the Session have no Round yet: at the Reveal of the last one, the Results
+   * come next, not a Round.
+   */
+  tracksLeft: number;
 }
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */
