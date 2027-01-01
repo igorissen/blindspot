@@ -677,11 +677,11 @@ import { PlayerAvatar } from './player-avatar';
                           </span>
                           <span data-points class="points">{{ pointsLabel(player.points) }}</span>
                           <button
-                            #removeButton
+                            #remove
                             type="button"
                             class="pill remove"
                             [attr.aria-label]="'Remove ' + player.nickname"
-                            (click)="askToRemove(player.nickname, removeButton)"
+                            (click)="askToRemove(player.nickname, remove)"
                           >
                             <svg
                               aria-hidden="true"
@@ -700,7 +700,7 @@ import { PlayerAvatar } from './player-avatar';
                       <bs-confirm-dialog
                         [heading]="'Remove ' + nickname + '?'"
                         confirmLabel="Yes, remove"
-                        [returnFocus]="removeButton"
+                        [returnFocus]="removeClicked"
                         (confirmed)="removePlayer(nickname)"
                         (cancelled)="confirmingRemoval.set(undefined)"
                       >
@@ -1298,7 +1298,7 @@ export default class HostPage {
   });
   /**
    * Whether the Players panel shows: from Joining through the last Reveal, once a Player has joined;
-   * never at Setup or at Final results.
+   * never at Setup or at the Results.
    */
   protected readonly playersShown = computed(() => {
     const snapshot = this.snapshot();
@@ -1315,7 +1315,7 @@ export default class HostPage {
     return players.length > 0 && players.every(({ online }) => !online);
   });
   /** The Remove button the Host last clicked, where focus goes back once its confirm closes. */
-  protected removeButton?: HTMLButtonElement;
+  protected removeClicked?: HTMLButtonElement;
   /** Whether the ⋯ menu or a confirm is open: Space then runs nothing, and Esc closes it. */
   private readonly confirming = computed(
     () =>
@@ -1718,7 +1718,7 @@ export default class HostPage {
    * back to their Remove button, `button`, if the Host cancels.
    */
   protected askToRemove(nickname: string, button: HTMLButtonElement): void {
-    this.removeButton = button;
+    this.removeClicked = button;
     this.confirmingRemoval.set(nickname);
   }
 
