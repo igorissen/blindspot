@@ -36,16 +36,16 @@ export function scoreRound(
     );
     // Guesses are kept oldest first, and auto-submitted ones come last, timed at the Round's end.
     const sent = right.filter(({ autoSubmitted }) => !autoSubmitted);
-    const score = (token: PlayerToken, more: number) => {
+    const addFieldPoints = (token: PlayerToken, more: number) => {
       const earned = fieldPoints.get(token);
       if (earned) earned[field] += more;
     };
     for (const { token, receivedAt, autoSubmitted } of right) {
-      score(token, 1);
+      addFieldPoints(token, 1);
       add(rightGuessTotalMs, token, autoSubmitted ? round.lengthMs : receivedAt - openedAt);
     }
     sent.slice(0, SPEED_BONUSES.length).forEach(({ token }, rank) => {
-      score(token, SPEED_BONUSES[rank]);
+      addFieldPoints(token, SPEED_BONUSES[rank]);
     });
   }
   return Object.fromEntries(

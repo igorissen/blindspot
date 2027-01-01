@@ -9,10 +9,7 @@ const PHONE = { width: 390, height: 844 };
 /** A wrong Artist Guess as long as a Guess may be, in one unbroken word: nothing may spill. */
 const LONGEST_GUESS = 'W'.repeat(200);
 
-/**
- * Alice gets the Title right first, for +3, and sends the longest wrong Artist; Bob passes both.
- * Bob joined second, so the Board shows him in the second neon colour.
- */
+/** Alice gets the Title right first, for +3, and sends the longest wrong Artist; Bob passes both. */
 const PLAYERS: RoundPlayer[] = [
   { nickname: 'Alice', guess: ({ title }) => ({ title, artist: LONGEST_GUESS }) },
   { nickname: 'Bob', guess: () => ({ title: null, artist: null }) },

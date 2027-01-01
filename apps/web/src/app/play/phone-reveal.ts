@@ -421,15 +421,17 @@ export class PhoneReveal {
 
   /**
    * The Player's own Title and Artist rows, each with its Judgement, the points it earned and
-   * whether the Host overruled it; `null` when they took no part in the Round.
+   * whether the Host overruled it; `null` when they took no part in the Round, and none while the
+   * Reveal carries no Judgements of theirs.
    */
   protected readonly rows = computed(() => {
     const score = this.score();
     const own = this.snapshot().revealedGuesses?.find(
       ({ nickname }) => nickname === this.you().nickname,
     );
-    if (!score || !own?.judgements) return null;
-    const judgements = own.judgements;
+    if (!score) return null;
+    const judgements = own?.judgements;
+    if (!own || !judgements) return [];
     return GUESS_FIELDS.map((field) => ({
       field,
       judgement: judgements[field],
