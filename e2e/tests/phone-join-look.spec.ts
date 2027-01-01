@@ -19,7 +19,7 @@ async function openJoinScreen(host: Page, phone: Page): Promise<string[]> {
   await startSession(host);
   await phone.setViewportSize(PHONE);
   await phone.goto('/play');
-  await expect(phone.getByRole('button', { name: 'Join the Session' })).toBeVisible();
+  await expect(phone.getByRole('button', { name: 'Join', exact: true })).toBeVisible();
   await phone.evaluate(() => document.fonts.ready);
   return requests;
 }
@@ -43,7 +43,7 @@ test('The join screen shows the dance-party look, on the beat, from the bundled 
   // The form sits at the bottom of the screen, below the intro, with nothing cut off.
   const intro = await phone.getByText('Listen to the track on the TV.').boundingBox();
   const field = await phone.getByLabel('Your nickname').boundingBox();
-  const button = await phone.getByRole('button', { name: 'Join the Session' }).boundingBox();
+  const button = await phone.getByRole('button', { name: 'Join', exact: true }).boundingBox();
   const tip = await phone
     .getByText('Keep your screen on so you stay in the Session.')
     .boundingBox();

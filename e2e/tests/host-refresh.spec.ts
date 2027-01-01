@@ -13,7 +13,7 @@ test('The Host refreshes the Host Console mid-Round, and one click resumes the m
 
   const alice = await openPhone('pixel', '/play');
   await alice.getByLabel('Your nickname').fill('Alice');
-  await alice.getByRole('button', { name: 'Join the Session' }).click();
+  await alice.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(alice.getByText('Joined as Alice')).toBeVisible();
 
   await host.getByRole('button', { name: 'Start Round' }).click();

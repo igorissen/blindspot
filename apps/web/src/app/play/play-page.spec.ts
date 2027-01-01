@@ -220,7 +220,24 @@ describe('the Player Controller', () => {
     it('offers to join the Session', () => {
       receive(JOINING);
 
-      expect(submit()).toBe('Join the Session');
+      expect(submit()).toBe('Join');
+    });
+
+    it('shows a refused join under the intro, above the form', async () => {
+      receive(JOINING);
+      socket.nextAck({ ok: false, error: 'That Nickname is taken.' });
+
+      join('Alice');
+      await settle();
+
+      const error = page().querySelector('[role="alert"]') as HTMLElement;
+      const intro = [...page().querySelectorAll('p')].find((p) =>
+        p.textContent?.includes('Listen to the track'),
+      ) as HTMLElement;
+      const form = page().querySelector('form') as HTMLElement;
+      expect(words(error)).toBe('That Nickname is taken.');
+      expect(intro.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(error.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it('shows the keep-screen-on tip under the button', () => {

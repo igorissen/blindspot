@@ -63,6 +63,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
           <p class="intro">
             Listen to the track on the TV. Guess the title and the artist before the time runs out.
           </p>
+          @if (joinErrorShown(); as error) {
+            <p role="alert" class="alert join-error">{{ error }}</p>
+          }
           <div class="join-actions">
             @if (snapshot(); as snapshot) {
               @if (sessionEnded() && !removed()) {
@@ -100,14 +103,12 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                     autocomplete="off"
                   />
                   <button type="submit" class="cta" [bsOnBeat]="clockOffset()">
-                    {{ snapshot.phase === 'results' ? 'Find my rank' : 'Join the Session' }}
+                    {{ snapshot.phase === 'results' ? 'Find my rank' : 'Join' }}
                   </button>
                 </form>
                 @if (rejoinAs(); as held) {
                   <p role="alert" class="alert">Rejoin as {{ held }}?</p>
                   <button type="button" class="secondary" (click)="rejoin(held)">Rejoin</button>
-                } @else if (joinError(); as error) {
-                  <p role="alert" class="alert">{{ error }}</p>
                 }
               }
               <p class="tip">Keep your screen on so you stay in the Session.</p>
@@ -306,6 +307,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       color: var(--muted);
     }
 
+    .alert.join-error {
+      margin-top: 24px;
+    }
+
     .join-actions {
       margin-top: auto;
       padding-top: 32px;
@@ -473,6 +478,15 @@ export default class PlayPage {
    * refused; cleared once the Player edits the Nickname or answers.
    */
   protected readonly rejoinAs = signal<string | undefined>(undefined);
+  /**
+   * Why the server refused the Player's last join or rejoin, shown under the intro while the join
+   * form is offered and no *Rejoin as …?* is.
+   */
+  protected readonly joinErrorShown = computed(() => {
+    const snapshot = this.snapshot();
+    if (!snapshot || snapshot.phase === 'setup' || this.removed() || this.rejoinAs()) return;
+    return this.joinError();
+  });
   protected readonly nicknameLimits = NICKNAME_LIMITS;
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
