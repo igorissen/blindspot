@@ -12,21 +12,30 @@ export function sidewaysOverflow(host: Page): Promise<number> {
   });
 }
 
+/** The Host Console's stage, under every translucent ground. */
+const STAGE = [20, 5, 46].map((channel) => channel / 255);
+
 /**
- * WCAG 2's contrast ratio between the text colour of `text` and the background of `ground`, both
- * opaque, as the browser computed them: `rgb(…)`, or `color(srgb …)` for a `color-mix()`.
+ * A computed CSS colour as sRGB channels from 0 to 1, laid over the stage when translucent:
+ * `rgb(…)`, `rgba(…)`, or `color(srgb …)` for a `color-mix()`.
+ */
+function opaqueChannels(css: string): number[] {
+  const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/.exec(css);
+  const rgb = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(css);
+  const match = srgb ?? rgb;
+  if (!match) throw new Error(`Unreadable colour: ${css}`);
+  const channels = match.slice(1, 4).map((channel) => Number(channel) / (srgb ? 1 : 255));
+  const alpha = match[4] === undefined ? 1 : Number(match[4]);
+  return channels.map((channel, i) => channel * alpha + STAGE[i] * (1 - alpha));
+}
+
+/**
+ * WCAG 2's contrast ratio between the text colour of `text` and the background of `ground`, as the
+ * browser computed them, a translucent ground laid over the stage.
  */
 export async function contrast(text: Locator, ground: Locator): Promise<number> {
-  const channels = (css: string) => {
-    const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(css);
-    if (srgb) return srgb.slice(1, 4).map(Number);
-    return /rgb\((\d+), (\d+), (\d+)\)/
-      .exec(css)!
-      .slice(1, 4)
-      .map((channel) => Number(channel) / 255);
-  };
   const luminance = (css: string) => {
-    const [r, g, b] = channels(css).map((channel) =>
+    const [r, g, b] = opaqueChannels(css).map((channel) =>
       channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
     );
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
