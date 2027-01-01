@@ -137,6 +137,8 @@ describe('the Session gateway', () => {
         yourDrafts: null,
         revealedGuesses: null,
         yourStanding: null,
+        yourRoundScore: null,
+        tracksLeft: 0,
       },
     ]);
   });
@@ -383,6 +385,8 @@ describe('the Session gateway', () => {
         yourDrafts: null,
         revealedGuesses: null,
         yourStanding: null,
+        yourRoundScore: null,
+        tracksLeft: 2,
       },
     ]);
   });

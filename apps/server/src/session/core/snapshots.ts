@@ -21,7 +21,8 @@ import {
   type RacingPlayer,
   type SignIn,
   type SnapshotFor,
-  type Standing,
+  type OwnRoundScore,
+  type OwnStanding,
 } from '@blindspot/shared';
 import { finalStandings, type PlayerStanding, sessionPoints, standings } from './score.js';
 import {
@@ -96,6 +97,8 @@ const PROJECTIONS: {
     yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
     revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(state, round, player)),
     yourStanding: playerToken ? ownStanding(state, playerToken) : null,
+    yourRoundScore: playerToken ? ownRoundScore(state, playerToken) : null,
+    tracksLeft: tracksLeft(state),
   }),
 };
 
@@ -155,10 +158,29 @@ function resultsStandings({ phase, players, roundScores }: SessionState): Player
   return phase === 'results' ? finalStandings(players, roundScores) : null;
 }
 
-/** The Player's own points and rank at the Reveal, or `null` before it or for an unknown token. */
-function ownStanding(state: SessionState, token: PlayerToken): Standing | null {
-  const own = revealedStandings(state)?.find(({ player }) => player.token === token);
-  return own ? { points: own.points, rank: own.rank } : null;
+/**
+ * The Player's own points and rank at the Reveal, with how many Players are ranked, or `null`
+ * before it or for an unknown token.
+ */
+function ownStanding(state: SessionState, token: PlayerToken): OwnStanding | null {
+  const ranked = revealedStandings(state);
+  const own = ranked?.find(({ player }) => player.token === token);
+  return ranked && own ? { points: own.points, rank: own.rank, playerCount: ranked.length } : null;
+}
+
+/**
+ * What the Player scored in the revealed Round, field by field, which only their own snapshot
+ * carries; `null` before the Reveal, or when they took no part in the Round.
+ */
+function ownRoundScore(
+  { phase, round, roundScores }: SessionState,
+  token: PlayerToken,
+): OwnRoundScore | null {
+  if (phase !== 'reveal' || !round) return null;
+  const score = roundScores.find((entry) => entry.round === round.number)?.byPlayer[token];
+  return score
+    ? { points: score.points, grade: score.grade, fieldPoints: { ...score.fieldPoints } }
+    : null;
 }
 
 /** Whether the Player behind `token` has taken part in a revealed Round: each scored them, if only 0. */

@@ -2058,6 +2058,46 @@ describe('decide', () => {
       },
     );
 
+    it('shows each Player the points each of their own fields earned, which add up to the Round’s', () => {
+      const state = revealedAfter([
+        ['tok-2', 'artist', 'Beatles'],
+        ['tok-1', 'title', 'Hey Jude'],
+        ['tok-1', 'artist', 'The Beatles'],
+        ['tok-3', 'title', 'Yesterday'],
+      ]);
+
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourRoundScore).toEqual({
+        points: 5,
+        grade: 'perfect',
+        fieldPoints: { title: 3, artist: 2 },
+      });
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-3').yourRoundScore).toEqual({
+        points: 0,
+        grade: 'missed',
+        fieldPoints: { title: 0, artist: 0 },
+      });
+    });
+
+    it('keeps each Player’s field points off every other display and out of the other Players’ scores', () => {
+      const state = revealedAfter([['tok-1', 'title', 'Hey Jude']]);
+      const bobsPhone = snapshotFor(state, 'play', CONTEXT, 'tok-2');
+
+      expect(bobsPhone.yourRoundScore?.fieldPoints).toEqual({ title: 0, artist: 0 });
+      expect(JSON.stringify(bobsPhone.revealedGuesses)).not.toContain('fieldPoints');
+      expect(JSON.stringify(snapshotFor(state, 'board', CONTEXT))).not.toContain('fieldPoints');
+      expect(JSON.stringify(snapshotFor(state, 'host', CONTEXT))).not.toContain('fieldPoints');
+    });
+
+    it('gives a Player no Round score before the Reveal, nor when they took no part in the Round', () => {
+      expect(snapshotFor(playingHeyJude(), 'play', CONTEXT, 'tok-1').yourRoundScore).toBeNull();
+      const joinedLate = decide(
+        revealedAfter([]),
+        { type: 'joinSession', nickname: 'Dave', token: 'tok-4' },
+        30_000,
+      ).state;
+      expect(snapshotFor(joinedLate, 'play', CONTEXT, 'tok-4').yourRoundScore).toBeNull();
+    });
+
     /** Bob first on the Title, Alice second, Carol nothing: Bob 3, Alice 2, Carol 0. */
     const ranked = (): Step[] => [
       ['tok-2', 'title', 'Hey Jude'],
@@ -2100,10 +2140,12 @@ describe('decide', () => {
       expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourStanding).toEqual({
         points: 2,
         rank: 2,
+        playerCount: 3,
       });
       expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourStanding).toEqual({
         points: 3,
         rank: 1,
+        playerCount: 3,
       });
       expect(snapshotFor(playingHeyJude(), 'play', CONTEXT, 'tok-1').yourStanding).toBeNull();
     });
@@ -2206,6 +2248,13 @@ describe('decide', () => {
       expect(snapshotFor(loaded(TEN), 'host', CONTEXT).tracksLeft).toBe(0);
       expect(snapshotFor(firstRoundPlaying(), 'host', CONTEXT).tracksLeft).toBe(9);
       expect(snapshotFor(firstRevealed(PARTY), 'host', CONTEXT).tracksLeft).toBe(2);
+    });
+
+    it('tells each Player Controller how many tracks are left: none at the last Reveal', () => {
+      const one: LoadedPlaylist = { id: 'one', name: 'One', items: [playable('t1')] };
+
+      expect(snapshotFor(firstRevealed(PARTY), 'play', CONTEXT, 'tok-1').tracksLeft).toBe(2);
+      expect(snapshotFor(firstRevealed(one), 'play', CONTEXT, 'tok-1').tracksLeft).toBe(0);
     });
 
     it('ends a Round when its track ends, as if its 30 s had run out', () => {
@@ -2548,16 +2597,20 @@ describe('decide', () => {
       const { counts: countsBefore, ...boardBefore } = snapshotFor(before, 'board', CONTEXT);
       expect(board).toEqual(boardBefore);
       expect(counts).toEqual({ ...countsBefore, roundCount: countsBefore!.roundCount - 1 });
-      const { counts: phoneCounts, ...phone } = snapshotFor(state, 'play', CONTEXT, 'tok-1');
-      const { counts: phoneCountsBefore, ...phoneBefore } = snapshotFor(
-        before,
-        'play',
-        CONTEXT,
-        'tok-1',
-      );
+      const {
+        counts: phoneCounts,
+        tracksLeft,
+        ...phone
+      } = snapshotFor(state, 'play', CONTEXT, 'tok-1');
+      const {
+        counts: phoneCountsBefore,
+        tracksLeft: tracksLeftBefore,
+        ...phoneBefore
+      } = snapshotFor(before, 'play', CONTEXT, 'tok-1');
       expect(phone).toEqual(phoneBefore);
       expect(phoneCounts).toEqual(counts);
       expect(phoneCountsBefore).toEqual(countsBefore);
+      expect(tracksLeft).toBe(tracksLeftBefore - 1);
     });
 
     it('ignores a timeout once the track plays, and a report for a track already skipped', () => {
@@ -3266,10 +3319,12 @@ describe('decide', () => {
         expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourStanding).toEqual({
           points: 3,
           rank: 2,
+          playerCount: 4,
         });
         expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourStanding).toEqual({
           points: 3,
           rank: 1,
+          playerCount: 4,
         });
       });
 
@@ -3530,6 +3585,22 @@ describe('decide', () => {
       expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourStanding).toEqual({
         points: 0,
         rank: 1,
+        playerCount: 2,
+      });
+    });
+
+    it('rescores the overruled Player’s field points, which still add up to their Round’s', () => {
+      const { state } = decide(revealed(), overrule('Alice', 'title'), 25_000);
+
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1').yourRoundScore).toEqual({
+        points: 3,
+        grade: 'great',
+        fieldPoints: { title: 3, artist: 0 },
+      });
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-2').yourRoundScore).toEqual({
+        points: 2,
+        grade: 'good',
+        fieldPoints: { title: 2, artist: 0 },
       });
     });
 
@@ -4011,7 +4082,7 @@ describe('decide', () => {
       );
       const own = snapshotFor(state, 'play', CONTEXT, 'tok-new');
       expect(own.you).toEqual({ nickname: 'Alice', token: 'tok-new', color: '#FF2E93', points: 6 });
-      expect(own.yourStanding).toEqual({ points: 6, rank: 1 });
+      expect(own.yourStanding).toEqual({ points: 6, rank: 1, playerCount: 2 });
     });
 
     it('revokes the old token: it is no Player’s any more, and is known as rejoined', () => {
@@ -4099,6 +4170,7 @@ describe('decide', () => {
         nickname: 'Alice',
         token: 'tok-new',
         points: 0,
+        color: PLAYER_COLORS[0],
       });
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
         { nickname: 'Bob', online: true, points: 0 },
@@ -4125,6 +4197,7 @@ describe('decide', () => {
         expect(snapshotFor(state, 'play', CONTEXT, 'tok-new').yourStanding).toEqual({
           points: 6,
           rank: 1,
+          playerCount: 2,
         });
       });
 

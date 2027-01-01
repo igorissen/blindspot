@@ -23,3 +23,23 @@
 [data-field='artist'] {
   --field-color: var(--artist-color);
 }
+
+/*
+ * A Round's Grade in the same colour on every display (#112): gold for Perfect, pink for Great,
+ * cyan for Good, muted lilac for Missed. An element with a `data-grade` gets it as `--grade-accent`.
+ */
+[data-grade='perfect'] {
+  --grade-accent: #ffd23f;
+}
+
+[data-grade='great'] {
+  --grade-accent: var(--title-color);
+}
+
+[data-grade='good'] {
+  --grade-accent: var(--artist-color);
+}
+
+[data-grade='missed'] {
+  --grade-accent: #c9bbf2;
+}

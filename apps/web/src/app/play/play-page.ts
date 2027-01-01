@@ -1,20 +1,18 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, linkedSignal, signal } from '@angular/core';
 import {
-  GUESS_FIELDS,
   type GuessCommand,
   type GuessField,
   NICKNAME_LIMITS,
   type PlayerDrafts,
 } from '@blindspot/shared';
 import { clockOffsetOf } from '../session/countdown';
-import { HostCallTag } from '../session/host-call-tag';
-import { JudgementMark } from '../session/judgement-mark';
 import { OnBeat } from '../session/on-beat';
-import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
+import { perField } from '../session/guess-fields';
+import { PhoneReveal } from './phone-reveal';
 import { PlayRound } from './play-round';
 import { phaseLabel } from '../session/phase-label';
-import { GRADE_NAMES, pointsLabel, pointsWon, pointsWonLabel } from '../session/score-labels';
+import { pointsLabel } from '../session/score-labels';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
 /**
@@ -27,8 +25,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * track plays, a Title field above an Artist field, each with its own Pass and Send, locked once
  * either is used. What the Player types goes to the server as a
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
- * track, the Player's own points, grade and rank, and every Player's Guesses and points. A Player
- * who joined during a Round is told they play from the next one. At the Results it shows the
+ * "Phone: Reveal" design (#112, PhoneReveal): the track, the Player's own Grade, points and
+ * Guesses, and their rank. A Player who joined during a Round is told they play from the next one. At the Results it shows the
  * Player's final rank. A voided Round shows it was skipped and scored nothing. A Player the Host
  * removes is told so, then offered the join screen again. A Player whose stored token the server no
  * longer knows, after a restart or a New Session, is told their Session ended and offered the join screen.
@@ -39,7 +37,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
-  imports: [HostCallTag, JudgementMark, NgTemplateOutlet, OnBeat, PlayRound],
+  imports: [NgTemplateOutlet, OnBeat, PhoneReveal, PlayRound],
   template: `
     <ng-template #title>
       <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
@@ -136,6 +134,13 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 (sendGuess)="sendGuess($event)"
                 (passGuess)="passGuess($event)"
               />
+            } @else if (snapshot.phase === 'reveal' && snapshot.reveal) {
+              <bs-phone-reveal
+                [snapshot]="snapshot"
+                [you]="you"
+                [track]="snapshot.reveal"
+                [clockOffset]="clockOffset()"
+              />
             } @else {
               <p>
                 Joined as <strong>{{ you.nickname }}</strong>
@@ -145,17 +150,6 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             @if (snapshot.phase === 'voided' && snapshot.yourGuesses) {
               <p data-voided>Skipped, no points</p>
             }
-            @if (snapshot.reveal; as track) {
-              <figure data-reveal>
-                @if (track.coverUrl) {
-                  <img [src]="track.coverUrl" alt="" width="240" height="240" />
-                }
-                <figcaption>
-                  <strong>{{ track.title }}</strong>
-                  <span>{{ track.artists.join(', ') }}</span>
-                </figcaption>
-              </figure>
-            }
             @if (snapshot.phase === 'results' && snapshot.yourStanding; as standing) {
               <p data-final-rank>
                 @if (standing.rank === 1) {
@@ -163,37 +157,6 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 }
                 Final rank {{ standing.rank }} · {{ pointsLabel(standing.points) }}
               </p>
-            } @else if (snapshot.yourStanding; as standing) {
-              <p data-your-score>
-                @if (yourRoundScore(); as score) {
-                  <strong>{{ gradeNames[score.grade] }}</strong> ·
-                  {{ pointsWonLabel(score.points) }} ·
-                }
-                Rank {{ standing.rank }} · {{ pointsLabel(standing.points) }} in all
-              </p>
-            }
-            @if (snapshot.revealedGuesses; as everyone) {
-              <ul data-revealed-guesses aria-label="Guesses">
-                @for (player of everyone; track player.nickname) {
-                  <li>
-                    <strong>{{ player.nickname }}</strong>
-                    @for (field of guessFields; track field) {
-                      <span [attr.data-field]="field">
-                        {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
-                        @if (player.judgements; as judged) {
-                          <bs-judgement-mark [judgement]="judged[field]" />
-                        }
-                        @if (player.hostCalls[field]) {
-                          <bs-host-call-tag />
-                        }
-                      </span>
-                    }
-                    @if (player.score; as score) {
-                      <span data-points>{{ pointsWon(score.points) }}</span>
-                    }
-                  </li>
-                }
-              </ul>
             }
             <p class="tip">Keep your screen on so you stay in the Session.</p>
           }
@@ -480,23 +443,7 @@ export default class PlayPage {
     return this.joinError();
   });
   protected readonly nicknameLimits = NICKNAME_LIMITS;
-  protected readonly guessFields = GUESS_FIELDS;
-  protected readonly fieldNames = GUESS_FIELD_NAMES;
-  protected readonly label = guessLabel;
-  protected readonly gradeNames = GRADE_NAMES;
-  protected readonly pointsWon = pointsWon;
   protected readonly pointsLabel = pointsLabel;
-  protected readonly pointsWonLabel = pointsWonLabel;
-
-  /**
-   * The Player's own points and grade in the revealed Round: none when they joined during it, so
-   * took no part, though they still have a rank in the Session.
-   */
-  protected readonly yourRoundScore = computed(() => {
-    const snapshot = this.snapshot();
-    return snapshot?.revealedGuesses?.find(({ nickname }) => nickname === snapshot.you?.nickname)
-      ?.score;
-  });
   /**
    * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the
    * server kept, so a reload mid-Round restores them; a later snapshot never overwrites typing.

@@ -6,7 +6,7 @@ import { GRADE_NAMES } from '../session/score-labels';
  * A Player's Grade for the Round in their row of the Board's Reveal: a slanted pill in the Grade's
  * own colours, as the dance-party canvas draws it (#13). It pops in once, unless the OS asks for
  * reduced motion; put it on the beat with `bsOnBeat`. It takes the Board's theme from the page:
- * `--px`, `--display` and its colours.
+ * `--px`, `--display` and `--stage`, and its Grade's accent from the global styles.
  */
 @Component({
   selector: 'bs-grade-badge',
@@ -26,24 +26,15 @@ import { GRADE_NAMES } from '../session/score-labels';
       transform: skewX(-9deg);
     }
 
-    :host([data-grade='perfect']) {
-      --grade-background: var(--gold);
-      --grade-color: var(--stage);
-    }
-
-    :host([data-grade='great']) {
-      --grade-background: var(--pink);
-      --grade-color: var(--stage);
-    }
-
-    :host([data-grade='good']) {
-      --grade-background: var(--cyan);
+    /* Each Grade's accent, from the global styles, as the Player Controller shows it too. */
+    :host {
+      --grade-background: var(--grade-accent);
       --grade-color: var(--stage);
     }
 
     :host([data-grade='missed']) {
       --grade-background: rgb(255 255 255 / 10%);
-      --grade-color: var(--muted);
+      --grade-color: var(--grade-accent);
     }
 
     @media (prefers-reduced-motion: no-preference) {

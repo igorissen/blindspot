@@ -10,9 +10,8 @@ import {
 } from '@blindspot/shared';
 import { injectRoundClock } from '../session/countdown';
 import { GUESS_FIELD_NAMES } from '../session/guess-fields';
-import { initialOf } from '../session/initial';
 import { OnBeat } from '../session/on-beat';
-import { pointsLabel } from '../session/score-labels';
+import { PhoneHeader } from './phone-header';
 
 /** How many equaliser bars bounce under the header. */
 const BAR_COUNT = 20;
@@ -46,21 +45,10 @@ const FIELD_COPY: Record<GuessField, { placeholder: string; send: string }> = {
  */
 @Component({
   selector: 'bs-play-round',
-  imports: [OnBeat],
+  imports: [OnBeat, PhoneHeader],
   template: `
     <div class="round">
-      <header data-round-header class="header">
-        <span
-          aria-hidden="true"
-          data-player-avatar
-          class="avatar"
-          [style.--avatar-color]="you().color"
-          >{{ initial() }}</span
-        >
-        <p data-you class="you">
-          <strong class="nickname">{{ you().nickname }}</strong>{{ ' ' }}
-          <span class="points">{{ points() }}</span>
-        </p>
+      <bs-phone-header data-round-header [you]="you()">
         <div class="ring" [bsOnBeat]="clockOffset()">
           <span aria-hidden="true" class="ring-border" [bsOnBeat]="clockOffset()"></span>
           <p data-ring class="ring-face" role="timer" aria-label="Seconds left">
@@ -71,7 +59,7 @@ const FIELD_COPY: Record<GuessField, { placeholder: string; send: string }> = {
             }
           </p>
         </div>
-      </header>
+      </bs-phone-header>
 
       <div aria-hidden="true" data-bars class="bars">
         @for (bar of bars; track $index) {
@@ -172,48 +160,6 @@ const FIELD_COPY: Record<GuessField, { placeholder: string; send: string }> = {
       flex-direction: column;
       gap: 22px;
       flex: 1;
-    }
-
-    .header {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-
-    .avatar {
-      flex: none;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 48px;
-      height: 48px;
-      border-radius: 50%;
-      background: var(--avatar-color);
-      color: var(--stage);
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: 22px;
-    }
-
-    .you {
-      flex: 1;
-      min-width: 0;
-      margin: 0;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .nickname {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-weight: 800;
-      font-size: 18px;
-    }
-
-    .points {
-      font-size: 15px;
-      color: var(--muted);
     }
 
     .ring {
@@ -501,8 +447,6 @@ export class PlayRound {
 
   /** The ring's seconds left, pink once they are few; `null` until the Round's track plays. */
   protected readonly clock = injectRoundClock(this.snapshot, this.clockOffset);
-  protected readonly initial = computed(() => initialOf(this.you().nickname));
-  protected readonly points = computed(() => pointsLabel(this.you().points));
 
   /**
    * Whether the Player joined during the Round playing, so takes no part in it: the server sends
