@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, linkedSignal, signal } from '@angular/core';
 import {
   GUESS_FIELDS,
@@ -8,9 +9,10 @@ import {
   type PlayerDrafts,
   type PlayerGuesses,
 } from '@blindspot/shared';
-import { injectCountdown } from '../session/countdown';
+import { clockOffsetOf, injectCountdown } from '../session/countdown';
 import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
+import { OnBeat } from '../session/on-beat';
 import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
 import { GRADE_NAMES, pointsLabel, pointsWon, pointsWonLabel } from '../session/score-labels';
@@ -18,7 +20,8 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
 /**
  * The Player Controller, opened on each Player's phone at the laptop's LAN IP.
- * Before *Start Session* it says the Session is not open yet; once joining opens,
+ * Until a Player has joined, it shows the join screen of the "Phone: join" design (#110), and none
+ * of the Round or the Reveal. Before *Start Session* it says the Session is not open yet; once joining opens,
  * it offers a Nickname field and keeps the server-issued playerToken in
  * localStorage so a reload reconnects the Player (ADR 0004). During a Round it
  * counts down and, once the track plays, offers the "Stacked" layout of the
@@ -37,58 +40,92 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
-  imports: [HostCallTag, JudgementMark],
+  imports: [HostCallTag, JudgementMark, NgTemplateOutlet, OnBeat],
   template: `
-    <h1>Player Controller</h1>
-    <p data-phase>{{ phase() }}</p>
+    <ng-template #title>
+      <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
+    </ng-template>
 
-    @if (snapshot(); as snapshot) {
-      @if (sessionEnded() && !removed()) {
-        <p role="alert">This game has ended. Join the new one.</p>
-      }
-      @if (rejoinedElsewhere()) {
-        <p role="alert">Rejoined on another phone.</p>
-      }
-      @if (removed()) {
-        <p role="alert">Removed by the Host</p>
-        <button type="button" (click)="removed.set(false)">Back to the join screen</button>
-      } @else if (!snapshot.you && snapshot.phase === 'setup') {
-        <p>The Session is not open yet. Ask the Host to start it.</p>
-      } @else {
-        @if (snapshot.you; as you) {
-          <p>
-            Joined as <strong>{{ you.nickname }}</strong>
+    @if (joinScreen()) {
+      <div class="join-screen">
+        <div aria-hidden="true" class="blobs">
+          <i class="blob blob-pink"></i>
+          <i class="blob blob-cyan"></i>
+        </div>
+        <div class="join">
+          <!-- bsOnBeat lines the title up with the server's clock once, as it is created: create it
+               again when the first snapshot brings that clock. -->
+          @if (snapshot() !== undefined) {
+            <ng-container [ngTemplateOutlet]="title" />
+          } @else {
+            <ng-container [ngTemplateOutlet]="title" />
+          }
+          <p class="intro">
+            Listen to the track on the TV. Guess the title and the artist before the time runs out.
           </p>
-        } @else {
-          @if (snapshot.phase === 'results') {
-            <p>This Session has ended. Join the next one when the Host starts it.</p>
-            <p>Lost your place? Type your Nickname to see your final rank.</p>
+          @if (joinErrorShown(); as error) {
+            <p role="alert" class="alert join-error">{{ error }}</p>
           }
-          <form (submit)="join($event)">
-            <label>
-              Nickname
-              <input
-                name="nickname"
-                type="text"
-                [value]="nickname()"
-                (input)="editNickname($any($event.target).value)"
-                [minLength]="nicknameLimits.min"
-                [maxLength]="nicknameLimits.max"
-                required
-                autocomplete="off"
-              />
-            </label>
-            <button type="submit">
-              {{ snapshot.phase === 'results' ? 'Find my rank' : 'Join' }}
-            </button>
-          </form>
-          @if (rejoinAs(); as held) {
-            <p role="alert">Rejoin as {{ held }}?</p>
-            <button type="button" (click)="rejoin(held)">Rejoin</button>
-          } @else if (joinError(); as error) {
-            <p role="alert">{{ error }}</p>
-          }
-        }
+          <div class="join-actions">
+            @if (snapshot(); as snapshot) {
+              @if (sessionEnded() && !removed()) {
+                <p role="alert" class="alert">This game has ended. Join the new one.</p>
+              }
+              @if (rejoinedElsewhere()) {
+                <p role="alert" class="alert">Rejoined on another phone.</p>
+              }
+              @if (removed()) {
+                <p role="alert" class="alert">Removed by the Host</p>
+                <button type="button" class="secondary" (click)="removed.set(false)">
+                  Back to the join screen
+                </button>
+              } @else if (snapshot.phase === 'setup') {
+                <p class="note">The Session is not open yet. Ask the Host to start it.</p>
+              } @else {
+                @if (snapshot.phase === 'results') {
+                  <p class="note">
+                    This Session has ended. Join the next one when the Host starts it.
+                  </p>
+                  <p class="note">Lost your place? Type your Nickname to see your final rank.</p>
+                }
+                <form class="join-form" (submit)="join($event)">
+                  <label for="nickname">Your nickname</label>
+                  <input
+                    id="nickname"
+                    name="nickname"
+                    type="text"
+                    placeholder="What should the TV call you?"
+                    [value]="nickname()"
+                    (input)="editNickname($any($event.target).value)"
+                    [minLength]="nicknameLimits.min"
+                    [maxLength]="nicknameLimits.max"
+                    required
+                    autocomplete="off"
+                  />
+                  <button type="submit" class="cta" [bsOnBeat]="clockOffset()">
+                    {{ snapshot.phase === 'results' ? 'Find my rank' : 'Join' }}
+                  </button>
+                </form>
+                @if (rejoinAs(); as held) {
+                  <p role="alert" class="alert">Rejoin as {{ held }}?</p>
+                  <button type="button" class="secondary" (click)="rejoin(held)">Rejoin</button>
+                }
+              }
+              <p class="tip">Keep your screen on so you stay in the Session.</p>
+            } @else {
+              <p class="note">{{ phase() }}</p>
+            }
+          </div>
+        </div>
+      </div>
+    } @else if (snapshot(); as snapshot) {
+      <h1>Player Controller</h1>
+      <p data-phase>{{ phase() }}</p>
+
+      @if (snapshot.you; as you) {
+        <p>
+          Joined as <strong>{{ you.nickname }}</strong>
+        </p>
         @if (countdown() !== null) {
           <p>
             <span data-countdown>{{ countdown() }}</span> s left
@@ -189,6 +226,229 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
     }
   `,
   styles: `
+    /*
+     * The join screen, from the "Phone: join" artboard: the dance-party canvas on a phone, filling
+     * its screen, with the form at the bottom.
+     */
+    .join-screen {
+      --stage: #14052e;
+      --muted: #c9bbf2;
+      --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
+      position: fixed;
+      inset: 0;
+      overflow-y: auto;
+      background: var(--stage);
+      color: #fff;
+      font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
+    }
+
+    .blobs {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+    }
+
+    .blob-pink {
+      width: 320px;
+      height: 320px;
+      left: -120px;
+      top: 80px;
+      background: var(--title-color);
+      opacity: 0.45;
+    }
+
+    .blob-cyan {
+      width: 300px;
+      height: 300px;
+      right: -130px;
+      top: 300px;
+      background: var(--artist-color);
+      opacity: 0.35;
+    }
+
+    .join {
+      position: relative;
+      box-sizing: border-box;
+      min-height: 100%;
+      padding: 64px 24px 40px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .title {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: 64px;
+      line-height: 0.9;
+      letter-spacing: -0.03em;
+      text-shadow:
+        4px 4px 0 var(--artist-color),
+        -3px -3px 0 var(--title-color);
+      transform: skewX(-9deg);
+      transform-origin: 0 50%;
+    }
+
+    .title span {
+      display: block;
+    }
+
+    .intro {
+      margin: 24px 0 0;
+      font-size: 19px;
+      line-height: 1.4;
+      color: var(--muted);
+    }
+
+    .alert.join-error {
+      margin-top: 24px;
+    }
+
+    .join-actions {
+      margin-top: auto;
+      padding-top: 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .join-form {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .join-form label {
+      font-weight: 800;
+      font-size: 16px;
+      color: var(--title-color);
+    }
+
+    .join-form input {
+      font: inherit;
+      font-size: 20px;
+      padding: 16px 18px;
+      border-radius: 16px;
+      border: 3px solid var(--title-color);
+      background: #fff;
+      color: var(--stage);
+    }
+
+    .join-form input::placeholder {
+      color: #6a5d86;
+    }
+
+    .cta,
+    .secondary {
+      min-height: 44px;
+      border-radius: 999px;
+      font-family: var(--display);
+      font-weight: 900;
+      cursor: pointer;
+    }
+
+    .cta {
+      padding: 20px;
+      border: none;
+      background: var(--title-color);
+      color: var(--stage);
+      font-size: 22px;
+    }
+
+    .secondary {
+      padding: 12px 20px;
+      border: 3px solid var(--artist-color);
+      background: transparent;
+      color: #fff;
+      font-size: 16px;
+    }
+
+    .note,
+    .alert {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.4;
+    }
+
+    .note {
+      color: var(--muted);
+    }
+
+    .alert {
+      padding: 12px 16px;
+      border-radius: 16px;
+      border: 2px solid var(--title-color);
+      background: rgb(255 46 147 / 0.15);
+      font-weight: 700;
+    }
+
+    .join-screen .tip {
+      margin: 0;
+      font-size: 14px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    /*
+     * The title pulses and the button glows on the 120 BPM beat (one beat is 0.5 s), lined up with
+     * the server's clock by bsOnBeat; the blobs drift slowly, off the beat. None runs unless the OS
+     * allows motion.
+     */
+    @media (prefers-reduced-motion: no-preference) {
+      .title {
+        animation: beat 0.5s ease-out infinite;
+      }
+
+      .cta {
+        animation: glow 1s ease-out infinite;
+      }
+
+      .blob-pink {
+        animation: drift 6s ease-in-out infinite;
+      }
+
+      .blob-cyan {
+        animation: drift 7s ease-in-out infinite reverse;
+      }
+    }
+
+    @keyframes beat {
+      0%,
+      100% {
+        transform: skewX(-9deg) scale(1);
+      }
+      12% {
+        transform: skewX(-9deg) scale(1.05);
+      }
+    }
+
+    @keyframes glow {
+      0%,
+      100% {
+        box-shadow: 0 0 0 0 rgb(255 46 147 / 0.7);
+      }
+      50% {
+        box-shadow: 0 0 0 14px rgb(255 46 147 / 0);
+      }
+    }
+
+    @keyframes drift {
+      0%,
+      100% {
+        transform: translate(0, 0);
+      }
+      50% {
+        transform: translate(30px, -40px);
+      }
+    }
+
     [data-guess-field] {
       border-left: 4px solid var(--field-color);
       padding-left: 8px;
@@ -209,6 +469,8 @@ export default class PlayPage {
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
   protected readonly countdown = injectCountdown(this.snapshot);
+  /** The server's clock minus this browser's, so the join screen's animations follow the server's beat. */
+  protected readonly clockOffset = clockOffsetOf(this.snapshot);
   protected readonly nickname = signal('');
   protected readonly joinError = signal<string | undefined>(undefined);
   /**
@@ -216,6 +478,15 @@ export default class PlayPage {
    * refused; cleared once the Player edits the Nickname or answers.
    */
   protected readonly rejoinAs = signal<string | undefined>(undefined);
+  /**
+   * Why the server refused the Player's last join or rejoin, shown under the intro while the join
+   * form is offered and no *Rejoin as …?* is.
+   */
+  protected readonly joinErrorShown = computed(() => {
+    const snapshot = this.snapshot();
+    if (!snapshot || snapshot.phase === 'setup' || this.removed() || this.rejoinAs()) return;
+    return this.joinError();
+  });
   protected readonly nicknameLimits = NICKNAME_LIMITS;
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
@@ -280,6 +551,11 @@ export default class PlayPage {
    * so until the Player joins the new one.
    */
   protected readonly sessionEnded = signal(false);
+  /**
+   * Whether the phone shows the join screen: until its Player has joined, and while it says the Host
+   * removed them.
+   */
+  protected readonly joinScreen = computed(() => this.removed() || !this.snapshot()?.you);
   /**
    * Whether the server said this phone's token was given up when its Player rejoined on another
    * phone: it says so until the Player joins again.

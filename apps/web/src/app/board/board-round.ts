@@ -3,7 +3,7 @@ import type { BoardSnapshot } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
 import { GUESS_FIELD_NAMES } from '../session/guess-fields';
 import { initialOf } from './initial';
-import { OnBeat } from './on-beat';
+import { OnBeat } from '../session/on-beat';
 import { raceCards } from './race-view';
 import { ROOMY_PLAYER_COUNT } from './roomy';
 

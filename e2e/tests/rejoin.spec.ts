@@ -11,8 +11,8 @@ const REJOIN_WAIT_MS = 20_000;
  */
 async function waitForRejoinOffer(phone: Page, nickname: string, submit: string): Promise<void> {
   await expect(async () => {
-    await phone.getByLabel('Nickname').fill(nickname.toLowerCase());
-    await phone.getByRole('button', { name: submit }).click();
+    await phone.getByLabel('Your nickname').fill(nickname.toLowerCase());
+    await phone.getByRole('button', { name: submit, exact: true }).click();
     await expect(phone.getByRole('alert')).toHaveText(`Rejoin as ${nickname}?`, { timeout: 1_000 });
   }).toPass({ timeout: REJOIN_WAIT_MS });
 }
@@ -39,8 +39,8 @@ test('A Player whose phone lost their token rejoins under their Nickname, and ag
 
   // A Nickname held by an online Player is still refused.
   const stranger = await openPhone('pixel', '/play');
-  await stranger.getByLabel('Nickname').fill('bob');
-  await stranger.getByRole('button', { name: 'Join' }).click();
+  await stranger.getByLabel('Your nickname').fill('bob');
+  await stranger.getByRole('button', { name: 'Join', exact: true }).click();
   await expect(stranger.getByRole('alert')).toHaveText('That Nickname is taken.');
 
   // Alice's phone goes offline, keeping her token; she picks up a phone with no token at all.
@@ -60,7 +60,7 @@ test('A Player whose phone lost their token rejoins under their Nickname, and ag
   const back = await oldPhone.newPage();
   await back.goto('/play');
   await expect(back.getByRole('alert')).toHaveText('Rejoined on another phone.');
-  await expect(back.getByLabel('Nickname')).toBeVisible();
+  await expect(back.getByLabel('Your nickname')).toBeVisible();
 
   // The Session ends while her phone is offline again: another phone finds her final rank.
   await host.getByRole('button', { name: 'Start Round' }).click();

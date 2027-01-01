@@ -165,10 +165,104 @@ describe('the Player Controller', () => {
     expect(socket.auth.playerToken).toBe('tok-123');
   });
 
-  it('shows the phase it receives', () => {
-    receive(JOINING);
+  it('shows the phase it receives once joined', () => {
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
 
     expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
+  });
+
+  describe('the join screen', () => {
+    const headings = () => [...page().querySelectorAll('h1')].map((h1) => words(h1));
+    const nicknameField = () => page().querySelector('input[name="nickname"]') as HTMLInputElement;
+    const submit = () => words(page().querySelector('button[type="submit"]'));
+
+    it.each([
+      ['while connecting', undefined],
+      ['during Setup', SETUP],
+      ['in Joining', JOINING],
+    ])('is titled BLIND SPOT, with no phase line, %s', (_, snapshot) => {
+      if (snapshot) receive(snapshot);
+
+      expect(headings()).toEqual(['BLIND SPOT']);
+      expect(page().querySelector('[data-phase]')).toBeNull();
+      expect(text()).not.toContain('Player Controller');
+    });
+
+    it('puts the title’s pulse on the server’s beat once the first snapshot arrives', () => {
+      vi.useFakeTimers({ now: 10_000 });
+      open();
+      // The server's clock is 250 ms past a two-beat bar when the snapshot arrives.
+      receive({ ...JOINING, serverNow: 20_250 });
+      vi.useRealTimers();
+
+      expect((page().querySelector('h1') as HTMLElement).style.animationDelay).toBe('-250ms');
+    });
+
+    it('says how to play', () => {
+      receive(JOINING);
+
+      expect(text()).toContain(
+        'Listen to the track on the TV. Guess the title and the artist before the time runs out.',
+      );
+    });
+
+    it('labels the Nickname field "Your nickname" and asks what the TV should call the Player', () => {
+      receive(JOINING);
+
+      const label = page().querySelector(`label[for="${nicknameField().id}"]`);
+      expect(nicknameField().id).not.toBe('');
+      expect(words(label)).toBe('Your nickname');
+      expect(nicknameField().placeholder).toBe('What should the TV call you?');
+      expect(nicknameField().required).toBe(true);
+      expect(nicknameField().autocomplete).toBe('off');
+    });
+
+    it('offers to join the Session', () => {
+      receive(JOINING);
+
+      expect(submit()).toBe('Join');
+    });
+
+    it('shows a refused join under the intro, above the form', async () => {
+      receive(JOINING);
+      socket.nextAck({ ok: false, error: 'That Nickname is taken.' });
+
+      join('Alice');
+      await settle();
+
+      const error = page().querySelector('[role="alert"]') as HTMLElement;
+      const intro = [...page().querySelectorAll('p')].find((p) =>
+        p.textContent?.includes('Listen to the track'),
+      ) as HTMLElement;
+      const form = page().querySelector('form') as HTMLElement;
+      expect(words(error)).toBe('That Nickname is taken.');
+      expect(intro.compareDocumentPosition(error) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(error.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows the keep-screen-on tip under the button', () => {
+      receive(JOINING);
+
+      const tip = page().querySelector('.tip');
+      const button = page().querySelector('button[type="submit"]') as HTMLElement;
+      expect(words(tip)).toBe('Keep your screen on so you stay in the Session.');
+      expect(button.compareDocumentPosition(tip!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it('shows no Round countdown or Reveal before the Player joins', () => {
+      receive({
+        ...JOINING,
+        phase: 'reveal',
+        round: { number: 1, roundEndsAt: 31_000 },
+        reveal: { title: 'Midnight', artists: ['Neon'], coverUrl: null },
+        revealedGuesses: [],
+      });
+
+      expect(page().querySelector('[data-countdown]')).toBeNull();
+      expect(page().querySelector('[data-reveal]')).toBeNull();
+      expect(page().querySelector('[data-revealed-guesses]')).toBeNull();
+      expect(nicknameField()).not.toBeNull();
+    });
   });
 
   describe('a Round', () => {

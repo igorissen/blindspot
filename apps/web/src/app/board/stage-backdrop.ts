@@ -1,6 +1,6 @@
 import { Component, input } from '@angular/core';
 import { PLAYER_COLORS } from '@blindspot/shared';
-import { OnBeat } from './on-beat';
+import { OnBeat } from '../session/on-beat';
 
 /** The six Player colors the dance-party canvas shows, which the dance floor uses. */
 const CANVAS_COLORS = PLAYER_COLORS.slice(0, 6);
