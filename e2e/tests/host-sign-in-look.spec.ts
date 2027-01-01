@@ -30,6 +30,12 @@ async function openSignedOut(host: Page) {
   await expect(host.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 }
 
+/** How many of the equaliser bars are bouncing. */
+const bounces = (host: Page) =>
+  host
+    .locator('[data-equaliser] i')
+    .evaluateAll((bars) => bars.filter((bar) => bar.getAnimations().length > 0).length);
+
 // Socket.IO's long poll is still in flight as a test ends.
 test.afterEach(({ page: host }) => host.unrouteAll({ behavior: 'ignoreErrors' }));
 
@@ -76,7 +82,7 @@ test('Signed out, Setup is a centred sign-in block with no settings drawer, at 1
   const bars = block.locator('[data-equaliser]');
   await expect(bars).toHaveAttribute('aria-hidden', 'true');
   await expect(bars.locator('i')).toHaveCount(12);
-  expect(await host.evaluate(() => document.getAnimations().length)).toBe(12);
+  expect(await bounces(host)).toBe(12);
 });
 
 test('Signed out in a narrow window, nothing overflows sideways', async ({ page: host }) => {
@@ -96,5 +102,5 @@ test('Signed out, the equaliser bars stand still under reduced motion', async ({
   await host.emulateMedia({ reducedMotion: 'reduce' });
   await openSignedOut(host);
 
-  expect(await host.evaluate(() => document.getAnimations().length)).toBe(0);
+  expect(await bounces(host)).toBe(0);
 });

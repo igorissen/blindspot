@@ -46,8 +46,7 @@ import { ConfirmDialog } from './confirm-dialog';
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session. A volume slider is always there, and the settings
  * drawer opens in any phase once the Host is signed in, its changes applying from the next Round.
- * Each phase has one main
- * button, kept in view and run by Space; Esc cancels a confirm.
+ * Each phase has one main button, kept in view and run by Space; Esc cancels a confirm.
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
@@ -903,21 +902,25 @@ import { ConfirmDialog } from './confirm-dialog';
     }
 
     /* The phase's main action: a large yellow pill, with the Space key cap inside it. */
-    .main-button {
+    .main-button,
+    .sign-in-link {
       display: inline-flex;
       align-items: center;
-      gap: 16px;
       min-height: 60px;
-      padding: 0 14px 0 32px;
-      border: 0;
       border-radius: 999px;
       background: var(--yellow);
       color: var(--stage);
       font-family: var(--display);
       font-weight: 800;
       font-size: 20px;
-      cursor: pointer;
       box-shadow: 0 0 32px rgb(255 210 63 / 35%);
+    }
+
+    .main-button {
+      gap: 16px;
+      padding: 0 14px 0 32px;
+      border: 0;
+      cursor: pointer;
     }
 
     .main-button kbd {
@@ -978,7 +981,12 @@ import { ConfirmDialog } from './confirm-dialog';
       width: 12px;
       height: 100%;
       border-radius: 6px;
-      animation: equalise 0.5s ease-in-out infinite;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .equaliser i {
+        animation: equalise 0.5s ease-in-out infinite;
+      }
     }
 
     @keyframes equalise {
@@ -988,12 +996,6 @@ import { ConfirmDialog } from './confirm-dialog';
       }
       50% {
         transform: scaleY(1);
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .equaliser i {
-        animation: none;
       }
     }
 
@@ -1020,29 +1022,13 @@ import { ConfirmDialog } from './confirm-dialog';
 
     /* The main action while signed out: a link drawn as the main button's yellow pill. */
     .sign-in-link {
-      display: inline-flex;
-      align-items: center;
-      min-height: 60px;
       padding: 0 36px;
-      border-radius: 999px;
-      background: var(--yellow);
-      color: var(--stage);
-      font-family: var(--display);
-      font-weight: 800;
-      font-size: 20px;
       text-decoration: none;
-      box-shadow: 0 0 32px rgb(255 210 63 / 35%);
     }
 
     .sign-in .premium {
       font-size: 15px;
       color: #9c8bcb;
-    }
-
-    @media (max-width: 600px) {
-      .sign-in h2 {
-        font-size: 40px;
-      }
     }
 
     [data-guesses] [data-field] {
@@ -1100,9 +1086,9 @@ export default class HostPage {
   /** Whether the Host is signed out of Spotify: the settings drawer waits until they sign in. */
   protected readonly signedOut = computed(() => this.snapshot()?.signIn.status === 'signedOut');
   /**
-   * Whether the settings drawer is open: it opens on arriving in Setup signed in, beside the
-   * Playlist picker, and closes on leaving it; otherwise it stays as the Host leaves it, and closes
-   * on Esc.
+   * Whether the Host has the settings drawer open, which `drawerShown` then gates on signing in:
+   * it opens on arriving in Setup signed in, beside the Playlist picker, and closes on leaving it;
+   * otherwise it stays as the Host leaves it, and closes on Esc.
    */
   protected readonly settingsOpen = linkedSignal({
     source: computed(() => this.snapshot()?.phase === 'setup' && !this.signedOut()),
