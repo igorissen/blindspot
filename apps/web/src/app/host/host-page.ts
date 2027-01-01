@@ -35,6 +35,7 @@ import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
 import { GUESS_FIELD_NAMES, guessLabel } from '../session/guess-fields';
 import { phaseLabel } from '../session/phase-label';
+import { onPodium } from '../session/podium';
 import { pointsLabel, pointsWon } from '../session/score-labels';
 import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
@@ -1435,7 +1436,7 @@ export default class HostPage {
       ...standing,
       color: colors.get(standing.nickname),
       initial: initialOf(standing.nickname),
-      podium: standing.rank <= 3,
+      podium: onPodium(standing.rank),
     }));
   });
   /**

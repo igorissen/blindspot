@@ -1,8 +1,6 @@
 import type { BoardStanding } from '@blindspot/shared';
 import { listNames } from '../session/name-list';
-
-/** The ranks that stand on the podium. */
-const PODIUM_RANKS = [1, 2, 3] as const;
+import { onPodium, PODIUM_RANKS } from '../session/podium';
 
 /** One step of the podium: a rank, and every Player who shares it. */
 export interface PodiumStep {
@@ -37,7 +35,7 @@ export function podiumView(standings: BoardStanding[]): PodiumView {
   return {
     heading: winnersHeading(podium[0]?.rank === 1 ? podium[0].players : []),
     podium,
-    rest: standings.filter(({ rank }) => rank > PODIUM_RANKS.length),
+    rest: standings.filter(({ rank }) => !onPodium(rank)),
   };
 }
 

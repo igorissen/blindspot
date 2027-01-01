@@ -1,49 +1,7 @@
-import { type Locator, type Page } from '@playwright/test';
+import { PLAYER_COLORS } from '@blindspot/shared';
 import { expect, test } from '../support/phones.js';
+import { contrast, NARROW, rgb, sidewaysOverflow, WIDE } from '../support/host-look.js';
 import { join, showFinalResults, startSession } from '../support/session.js';
-
-/** The "Host: final results" artboard's width, and a narrow laptop window. */
-const WIDE = { width: 1440, height: 900 };
-const NARROW = { width: 390, height: 844 };
-
-/** How far the Host Console scrolls sideways: nothing should. */
-function sidewaysOverflow(host: Page) {
-  return host.evaluate(() => {
-    const console = document.querySelector('.console')!;
-    return console.scrollWidth - console.clientWidth;
-  });
-}
-
-/**
- * WCAG 2's contrast ratio between the text colour of `text` and the background of `row`, both
- * opaque, as the browser computed them: `rgb(…)`, or `color(srgb …)` for a `color-mix()`.
- */
-async function contrast(text: Locator, row: Locator): Promise<number> {
-  const channels = (css: string) => {
-    const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)\)/.exec(css);
-    if (srgb) return srgb.slice(1, 4).map(Number);
-    return /rgb\((\d+), (\d+), (\d+)\)/
-      .exec(css)!
-      .slice(1, 4)
-      .map((channel) => Number(channel) / 255);
-  };
-  const luminance = (css: string) => {
-    const [r, g, b] = channels(css).map((channel) =>
-      channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4,
-    );
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  };
-  const color = await text.evaluate((element) => getComputedStyle(element).color);
-  const background = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
-  const [lighter, darker] = [luminance(color), luminance(background)].sort((a, b) => b - a);
-  return (lighter + 0.05) / (darker + 0.05);
-}
-
-/** `#RRGGBB` as the browser reports a colour: `rgb(r, g, b)`. */
-function rgb(hex: string): string {
-  const [r, g, b] = [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16));
-  return `rgb(${r}, ${g}, ${b})`;
-}
 
 test('Final results is a centred column of Standings in the Players’ colours, with no Players panel', async ({
   page: host,
@@ -91,6 +49,30 @@ test('Final results is a centred column of Standings in the Players’ colours, 
       expect(await contrast(row.locator(part), row)).toBeGreaterThanOrEqual(4.5);
     }
   }
+
+  // Whichever of the 12 neon colours a Player has, on the podium or below it, every word of
+  // their row reads at 4.5:1: the blue one included, whose rank takes a tenth of white for it.
+  const row = rows.first();
+  for (const color of PLAYER_COLORS) {
+    for (const podium of [true, false]) {
+      await row.evaluate(
+        (element, [color, podium]) => {
+          (element as HTMLElement).style.setProperty('--player-color', color as string);
+          element.toggleAttribute('data-podium', podium as boolean);
+        },
+        [color, podium],
+      );
+      for (const part of ['.rank', '.nickname', '.points']) {
+        const ratio = await contrast(row.locator(part), row);
+        expect(
+          ratio,
+          `${part} of a ${podium ? 'podium' : 'lower'} row in ${color}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  }
+  await row.evaluate((element) => element.toggleAttribute('data-podium', true));
+  await expect(row.locator('.avatar')).toHaveCSS('width', '56px');
 
   const newSession = host.getByRole('button', { name: 'New Session' });
   await expect(newSession).toHaveCSS('background-color', 'rgb(255, 210, 63)');

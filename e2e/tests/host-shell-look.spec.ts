@@ -1,22 +1,11 @@
 import { type Page } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
+import { NARROW, sidewaysOverflow, WIDE } from '../support/host-look.js';
 import { join, startSession } from '../support/session.js';
-
-/** The "Host: …" artboards' width, and a narrow laptop window. */
-const WIDE = { width: 1440, height: 900 };
-const NARROW = { width: 390, height: 844 };
 
 /** The box of the first element `selector` matches on `host`. */
 async function box(host: Page, selector: string) {
   return (await host.locator(selector).first().boundingBox())!;
-}
-
-/** How far the Host Console scrolls sideways: nothing should. */
-function sidewaysOverflow(host: Page) {
-  return host.evaluate(() => {
-    const console = document.querySelector('.console')!;
-    return console.scrollWidth - console.clientWidth;
-  });
 }
 
 /** Leaves the Session in Setup for the next scenario. */
