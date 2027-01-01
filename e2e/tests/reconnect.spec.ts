@@ -24,7 +24,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
   const aliceDot = host
     .locator('[data-players] li', { hasText: 'Alice' })
     .locator('[data-online-dot]');
-  await expect(aliceDot).toHaveAttribute('aria-label', 'online');
+  await expect(aliceDot).toHaveAttribute('data-online', 'true');
 
   // Alice types an Artist Draft, then sends her Title: once it locks, the Draft reached the server too.
   await host.getByRole('button', { name: 'Start Round' }).click();
@@ -39,7 +39,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
   await expect(field(alice, 'title')).toContainText('A Title Guess');
   await expect(field(alice, 'title').locator('form')).toHaveCount(0);
   await expect(field(alice, 'artist').getByRole('textbox')).toHaveValue('Someone Else');
-  await expect(aliceDot).toHaveAttribute('aria-label', 'online');
+  await expect(aliceDot).toHaveAttribute('data-online', 'true');
 
   // Her phone goes offline: the Board dims her race card and the Host Console shows her offline.
   const phone = alice.context();
@@ -49,7 +49,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
   await expect(board.locator('[data-race] li', { hasText: 'Bob' })).not.toHaveAttribute(
     'data-offline',
   );
-  await expect(aliceDot).toHaveAttribute('aria-label', 'offline');
+  await expect(aliceDot).toHaveAttribute('data-online', 'false');
 
   // The Round ends while she is offline: her last Draft is auto-submitted as her Artist Guess.
   await host.getByRole('button', { name: 'End Round early' }).click();

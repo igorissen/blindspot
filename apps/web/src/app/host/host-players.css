@@ -1,0 +1,95 @@
+/*
+ * The Players panel (#132), from the "Host: Joining" artboard, in the right-hand column from
+ * Joining through the last Reveal: each Player in a pill row with their avatar, Nickname,
+ * Online/Offline, points and Remove. It reads the colour tokens `.console` sets.
+ */
+.players h2 {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 22px;
+}
+
+.players .joined {
+  font-family: var(--body);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+[data-players] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+[data-players] li {
+  --avatar-size: 44px;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 44px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 4%);
+}
+
+.player-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.players .nickname {
+  font-size: 17px;
+}
+
+.presence {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+[data-online-dot] {
+  flex: none;
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6b54a8;
+}
+
+[data-online-dot][data-online='true'] {
+  background: var(--lime);
+}
+
+.players .points {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--yellow);
+  white-space: nowrap;
+}
+
+/* Remove: an icon-only button, coral as every destructive action is. */
+.pill.remove {
+  width: 44px;
+  padding: 0;
+  border-color: transparent;
+  color: var(--coral-text);
+}
+
+.pill.remove:hover {
+  border-color: var(--coral);
+}

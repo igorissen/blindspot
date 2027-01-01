@@ -545,6 +545,12 @@ describe('the Host Console', () => {
       expect(page().querySelector('[aria-pressed]')).toBeNull();
     });
 
+    it('tells the Host how Players join and when to start', () => {
+      expect(text()).toContain(
+        'Players join from the QR code on the TV. Start the first Round once everyone is in.',
+      );
+    });
+
     it('goes back to Setup from the ⋯ menu', () => {
       expect(text()).not.toContain('Back to Setup');
 
@@ -554,7 +560,7 @@ describe('the Host Console', () => {
       expect(socket.sent).toContainEqual({ type: 'backToSetup' });
     });
 
-    it('lists the joined Players with their online dots', () => {
+    it('lists the joined Players, each online or offline, with a dot', () => {
       receive({
         ...LOADED,
         phase: 'joining',
@@ -566,12 +572,57 @@ describe('the Host Console', () => {
 
       const items = [...page().querySelectorAll('[data-players] li')];
       expect(items).toHaveLength(2);
-      expect(items[0].textContent).toContain('Alice');
+      expect(words(items[0])).toContain('Alice Online 0 points');
+      expect(words(items[1])).toContain('Bob Offline 0 points');
       expect(items[0].querySelector('[data-online-dot]')?.getAttribute('data-online')).toBe('true');
-      expect(items[1].textContent).toContain('Bob');
       expect(items[1].querySelector('[data-online-dot]')?.getAttribute('data-online')).toBe(
         'false',
       );
+    });
+
+    it('heads the Players with how many have joined', () => {
+      receive({
+        ...LOADED,
+        phase: 'joining',
+        players: [
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+          { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
+        ],
+      });
+
+      expect(words(page().querySelector('#players')!)).toBe('Players 2 joined');
+    });
+
+    it('shows each Player’s avatar in their own neon colour, grey while they are offline', () => {
+      receive({
+        ...LOADED,
+        phase: 'joining',
+        players: [
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+          { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
+        ],
+      });
+
+      const avatars = [
+        ...page().querySelectorAll<HTMLElement>('[data-players] [data-player-avatar]'),
+      ];
+      expect(avatars.map((avatar) => avatar.style.getPropertyValue('--avatar-color'))).toEqual([
+        '#FF2E93',
+        '#1FE5FF',
+      ]);
+      expect(avatars.map((avatar) => avatar.hasAttribute('data-offline'))).toEqual([false, true]);
+    });
+
+    it('offers to remove each Player with an icon-only button named after them', () => {
+      receive({
+        ...LOADED,
+        phase: 'joining',
+        players: [{ nickname: 'Alice', color: '#FF2E93', online: true, points: 0 }],
+      });
+
+      const remove = page().querySelector('[data-players] li button')!;
+      expect(remove.getAttribute('aria-label')).toBe('Remove Alice');
+      expect(remove.textContent?.trim()).toBe('');
     });
 
     it('shows each Player’s points in the Session', () => {
@@ -589,6 +640,16 @@ describe('the Host Console', () => {
           points.textContent?.trim(),
         ),
       ).toEqual(['5 points', '0 points']);
+    });
+
+    it('shows no Players panel back in Setup, though the Players are still in the Session', () => {
+      const players = [{ nickname: 'Alice', color: '#FF2E93' as const, online: true, points: 0 }];
+      receive({ ...LOADED, phase: 'joining', players });
+      expect(page().querySelector('[data-players]')).not.toBeNull();
+
+      receive({ ...LOADED, phase: 'setup', players });
+
+      expect(page().querySelector('[data-players]')).toBeNull();
     });
 
     it('shows no Players section when nobody joined', () => {
@@ -1338,14 +1399,58 @@ describe('the Host Console', () => {
         expect(dialog()).toBeNull();
       });
 
-      it('keeps the Player when the Host cancels', () => {
+      it.each<[string, () => void]>([
+        ['Cancel', () => click('Cancel')],
+        [
+          'Esc',
+          () => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+          },
+        ],
+      ])('keeps the Player when the Host cancels with %s', (_, cancel) => {
         receive(TWO_IN);
         click('Remove Bob');
 
-        click('Cancel');
+        cancel();
 
         expect(dialog()).toBeNull();
         expect(socket.sent.some(({ type }) => type === 'removePlayer')).toBe(false);
+      });
+
+      it('drops the confirm once the Players panel goes, at the Results', () => {
+        receive({ ...PLAYING, phase: 'reveal', tracksLeft: 0, players: TWO_IN.players });
+        click('Remove Bob');
+
+        receive({ ...PLAYING, phase: 'results', standings: [], players: TWO_IN.players });
+
+        expect(dialog()).toBeNull();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', cancelable: true }));
+        expect(socket.sent).toContainEqual({ type: 'newSession' });
+      });
+
+      it('asks in a modal confirm with today’s wording', () => {
+        receive(TWO_IN);
+        click('Remove Bob');
+
+        expect(dialog()?.getAttribute('aria-modal')).toBe('true');
+        expect(words(dialog())).toBe(
+          'Remove Bob? Their phone goes back to the join screen. Joining again makes them a new ' +
+            'Player with no points. Cancel Yes, remove',
+        );
+      });
+
+      it('moves focus into the confirm, and back to the Player’s Remove button on Cancel', async () => {
+        receive(TWO_IN);
+        click('Remove Bob');
+        await fixture.whenStable();
+
+        expect(dialog()?.contains(document.activeElement)).toBe(true);
+
+        click('Cancel');
+        await fixture.whenStable();
+
+        expect(document.activeElement).toBe(button('Remove Bob'));
       });
     });
 
@@ -1560,7 +1665,7 @@ describe('the Host Console', () => {
       it('shows the next track in Joining and skips it on the Host’s click', () => {
         receive({ ...JOINED, upNext: NEXT });
 
-        expect(upNext()?.textContent).toContain('Up next');
+        expect(words(upNext()?.querySelector('#up-next'))).toBe('Up next · only you see it');
         expect(upNext()?.textContent).toContain('Neon Rain');
         expect(upNext()?.textContent).toContain('Static Bloom');
         click('Skip');
@@ -1810,6 +1915,16 @@ describe('the Host Console', () => {
           ).toEqual(['1 Bob 7 points', '2 Alice 7 points', '3 Carol 2 points']);
           expect(() => button('Start Round')).toThrow();
           expect(() => button('Final results')).toThrow();
+        });
+
+        it('shows no Players panel, though the Players are still in the Session', () => {
+          receive({ ...LAST_REVEAL, players: JOINED.players });
+          expect(page().querySelector('[data-players]')).not.toBeNull();
+
+          receive({ ...RESULTS, players: JOINED.players });
+
+          expect(page().querySelector('[data-players]')).toBeNull();
+          expect(page().querySelector('#players')).toBeNull();
         });
 
         it('starts a New Session on the Host’s click', () => {
