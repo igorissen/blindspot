@@ -88,9 +88,10 @@ const PROJECTIONS: {
   play: (state, { now }, playerToken) => ({
     phase: state.phase,
     serverNow: now,
-    you: playerToken ? ownPlayer(state.players, playerToken) : null,
+    you: playerToken ? ownPlayer(state, playerToken) : null,
     round: state.round && roundTimer(state.round),
     reveal: revealed(state),
+    counts: roundCounts(state, now),
     yourGuesses: playerToken ? ownGuesses(state, playerToken) : null,
     yourDrafts: playerToken ? ownDrafts(state, playerToken) : null,
     revealedGuesses: revealedGuesses(state, (round, player) => judgedGuesses(state, round, player)),
@@ -180,9 +181,11 @@ function isOnline({ offlineSince }: Player): boolean {
 }
 
 /** The Player a Controller belongs to, or `null` when the token is unknown (a stale Session). */
-function ownPlayer(players: Player[], token: PlayerToken): OwnPlayer | null {
+function ownPlayer({ players, roundScores }: SessionState, token: PlayerToken): OwnPlayer | null {
   const player = players.find((candidate) => candidate.token === token);
-  return player ? { nickname: player.nickname, token: player.token } : null;
+  if (!player) return null;
+  const { nickname, color } = player;
+  return { nickname, token, color, points: sessionPoints(roundScores, token) };
 }
 
 /** The Round as the Host Console sees it: its countdown and, always, its track and every Guess. */
@@ -241,8 +244,9 @@ function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
 }
 
 /**
- * Where the Round stands, as the Board shows it above the countdown: "Round 3 of 6" and "4 of 6
- * are done", counted by the rule that ends the Round early; `null` outside a Round.
+ * Where the Round stands, as the Board shows it above the countdown, "Round 3 of 6" and "4 of 6
+ * are done", and a Player Controller once its Player is locked in, counted by the rule that ends
+ * the Round early; `null` outside a Round.
  */
 function roundCounts(state: SessionState, now: number): RoundCounts | null {
   const waiting = whoRoundWaitsFor(state, now);

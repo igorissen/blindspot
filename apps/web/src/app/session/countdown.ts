@@ -1,6 +1,9 @@
 import type { Phase, RoundTimer } from '@blindspot/shared';
 import { DestroyRef, type Signal, computed, inject, signal } from '@angular/core';
 
+/** The seconds left at which a Round's countdown turns pink, on the Board and on each phone. */
+export const URGENT_SECONDS = 5;
+
 /** How often the countdown checks the clock: often enough that each second turns over on time. */
 const TICK_MS = 250;
 
@@ -46,5 +49,26 @@ export function injectCountdown(
     const current = snapshot();
     const roundEndsAt = current?.phase === 'round' ? current.round?.roundEndsAt : null;
     return roundEndsAt == null ? null : secondsLeft(roundEndsAt, clockOffset(), now());
+  });
+}
+
+/** A Round's countdown as a ring shows it: the seconds left, and whether they are few enough to urge. */
+export interface RoundClock {
+  seconds: number;
+  urgent: boolean;
+}
+
+/**
+ * The seconds left in the current Round for a countdown ring, pink once `URGENT_SECONDS` or fewer
+ * are left: `null` outside a Round and until its track is playing. The Board and each phone share it.
+ */
+export function injectRoundClock(
+  snapshot: Signal<TimedSnapshot | undefined>,
+  clockOffset: Signal<number>,
+): Signal<RoundClock | null> {
+  const countdown = injectCountdown(snapshot, clockOffset);
+  return computed(() => {
+    const seconds = countdown();
+    return seconds === null ? null : { seconds, urgent: seconds <= URGENT_SECONDS };
   });
 }

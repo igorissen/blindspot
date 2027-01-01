@@ -132,6 +132,7 @@ describe('the Session gateway', () => {
         you: null,
         round: null,
         reveal: null,
+        counts: null,
         yourGuesses: null,
         yourDrafts: null,
         revealedGuesses: null,
@@ -377,6 +378,7 @@ describe('the Session gateway', () => {
         you: null,
         round: null,
         reveal: null,
+        counts: null,
         yourGuesses: null,
         yourDrafts: null,
         revealedGuesses: null,
@@ -610,7 +612,12 @@ describe('the Session gateway', () => {
 
       const reconnected = await server.connect('play', token);
 
-      expect(reconnected.snapshots[0].you).toEqual({ nickname: 'Alice', token });
+      expect(reconnected.snapshots[0].you).toEqual({
+        nickname: 'Alice',
+        token,
+        color: '#FF2E93',
+        points: 0,
+      });
     });
 
     it('tells a Controller with a stale token its Session ended, and gives it no Player: the Session restarted', async () => {

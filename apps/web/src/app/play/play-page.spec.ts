@@ -2,6 +2,7 @@ import {
   PLAYER_REJOINED_EVENT,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
+  type OwnPlayer,
   type PlayerSnapshot,
   SNAPSHOT_EVENT,
 } from '@blindspot/shared';
@@ -18,6 +19,7 @@ const JOINING: PlayerSnapshot = {
   you: null,
   round: null,
   reveal: null,
+  counts: null,
   yourGuesses: null,
   yourDrafts: null,
   revealedGuesses: null,
@@ -95,7 +97,10 @@ describe('the Player Controller', () => {
   });
 
   it('keeps the screen-on tip once joined', () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({
+      ...JOINING,
+      you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 },
+    });
 
     expect(page().querySelectorAll('.tip')).toHaveLength(1);
   });
@@ -130,21 +135,30 @@ describe('the Player Controller', () => {
     receive(JOINING);
 
     join('Alice');
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({
+      ...JOINING,
+      you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 },
+    });
     await fixture.whenStable();
 
     expect(localStorage.getItem(PLAYER_TOKEN_KEY)).toBe('tok-123');
   });
 
   it('greets the Player by nickname once joined', () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({
+      ...JOINING,
+      you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 },
+    });
 
     expect(text()).toContain('Alice');
     expect(page().querySelector('input[name="nickname"]')).toBeNull();
   });
 
   it('reconnects with the playerToken issued since the page opened: a phone lock costs no reload', async () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({
+      ...JOINING,
+      you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 },
+    });
     await fixture.whenStable();
 
     expect(socket.auth.playerToken).toBe('tok-123');
@@ -166,7 +180,10 @@ describe('the Player Controller', () => {
   });
 
   it('shows the phase it receives once joined', () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({
+      ...JOINING,
+      you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 },
+    });
 
     expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
   });
@@ -266,7 +283,7 @@ describe('the Player Controller', () => {
   });
 
   describe('a Round', () => {
-    const ALICE = { nickname: 'Alice', token: 'tok-123' };
+    const ALICE: OwnPlayer = { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 };
     /** Alice's Controller in the first Round, 30 s left on the server's clock. */
     const ROUND: PlayerSnapshot = {
       ...JOINING,
@@ -297,6 +314,88 @@ describe('the Player Controller', () => {
       expect(countdown()).toBeUndefined();
     });
 
+    describe('its header', () => {
+      const header = () => page().querySelector('[data-round-header]');
+      const ring = () => page().querySelector('[data-ring]');
+      const bars = () => page().querySelectorAll('[data-bars] i');
+
+      it('shows the Player’s avatar in their neon color, their Nickname and their points', () => {
+        receive({ ...ROUND, you: { ...ALICE, color: '#B6FF3B', points: 6 } });
+
+        const avatar = page().querySelector('[data-player-avatar]') as HTMLElement;
+        expect(avatar.textContent?.trim()).toBe('A');
+        expect(avatar.style.getPropertyValue('--avatar-color')).toBe('#B6FF3B');
+        expect(avatar.getAttribute('aria-hidden')).toBe('true');
+        expect(words(page().querySelector('[data-you]'))).toBe('Alice 6 points');
+      });
+
+      it('reads "0 points" before the Player scores', () => {
+        receive(ROUND);
+
+        expect(words(page().querySelector('[data-you]'))).toBe('Alice 0 points');
+      });
+
+      it('shows the seconds left in a ring labelled for screen readers', () => {
+        receive(ROUND);
+
+        expect(ring()?.getAttribute('aria-label')).toBe('Seconds left');
+        expect(ring()?.contains(page().querySelector('[data-countdown]'))).toBe(true);
+      });
+
+      it('turns the seconds pink at 5 seconds or fewer', () => {
+        vi.useFakeTimers({ now: 500_000 });
+        open();
+        receive(ROUND);
+        const urgent = () => page().querySelector('[data-countdown]')?.hasAttribute('data-urgent');
+        expect(urgent()).toBe(false);
+
+        vi.advanceTimersByTime(25_000);
+        fixture.detectChanges();
+
+        expect(countdown()).toBe('5');
+        expect(urgent()).toBe(true);
+      });
+
+      it('shows the header, an empty ring and the bars before the track plays', () => {
+        receive({ ...ROUND, round: { number: 1, roundEndsAt: null } });
+
+        expect(header()).not.toBeNull();
+        expect(ring()).not.toBeNull();
+        expect(ring()?.textContent?.trim()).toBe('');
+        expect(bars()).toHaveLength(20);
+      });
+
+      it('shows 20 equaliser bars, hidden from assistive tech', () => {
+        receive(ROUND);
+
+        expect(bars()).toHaveLength(20);
+        expect(page().querySelector('[data-bars]')?.getAttribute('aria-hidden')).toBe('true');
+      });
+
+      it('shows the header to a Player who joined during the Round', () => {
+        receive(ROUND);
+
+        expect(header()).not.toBeNull();
+        expect(bars()).toHaveLength(20);
+        expect(page().querySelector('[data-joined-mid-round]')).not.toBeNull();
+      });
+
+      it('replaces “Joined as …” during a Round', () => {
+        receive(ROUND);
+
+        expect(text()).not.toContain('Joined as');
+      });
+    });
+
+    it('keeps “Player Controller” and the phase for screen readers only', () => {
+      receive(ROUND);
+
+      const heading = page().querySelector('h1');
+      expect(heading?.textContent).toBe('Player Controller');
+      expect(heading?.classList).toContain('visually-hidden');
+      expect(page().querySelector('[data-phase]')?.classList).toContain('visually-hidden');
+    });
+
     describe('Guesses', () => {
       const NO_GUESSES = { title: null, artist: null };
       /** Alice's Controller once the track plays, with neither field locked. */
@@ -317,7 +416,7 @@ describe('the Player Controller', () => {
         fixture.detectChanges();
       }
 
-      it('stacks a Title field above an Artist field, each with its own Send and Pass', () => {
+      it('stacks a Title field above an Artist field, each with its own Pass and Send', () => {
         receive(GUESSING);
 
         const fields = [...page().querySelectorAll('[data-guess-field]')];
@@ -327,7 +426,7 @@ describe('the Player Controller', () => {
         ]);
         for (const name of ['title', 'artist'] as const) {
           expect(input(name)?.maxLength).toBe(200);
-          expect(fieldButton(name, 'Send')).toBeDefined();
+          expect(fieldButton(name, `Send ${name}`)).toBeDefined();
           expect(fieldButton(name, 'Pass')).toBeDefined();
         }
       });
@@ -341,10 +440,10 @@ describe('the Player Controller', () => {
 
       it('sends the typed Title, and can’t send an empty one', () => {
         receive(GUESSING);
-        expect(fieldButton('title', 'Send')?.disabled).toBe(true);
+        expect(fieldButton('title', 'Send title')?.disabled).toBe(true);
 
         type('title', 'Midnight Arcade');
-        fieldButton('title', 'Send')?.click();
+        fieldButton('title', 'Send title')?.click();
 
         expect(socket.sent).toContainEqual({
           type: 'sendGuess',
@@ -395,7 +494,7 @@ describe('the Player Controller', () => {
         });
 
         expect(input('title')).toBeNull();
-        expect(fieldButton('title', 'Send')).toBeUndefined();
+        expect(fieldButton('title', 'Send title')).toBeUndefined();
         expect(field('title')?.textContent).toContain('Midnight Arcade');
         expect(input('artist')).not.toBeNull();
 
@@ -408,7 +507,79 @@ describe('the Player Controller', () => {
         });
 
         expect(input('artist')).toBeNull();
-        expect(field('artist')?.textContent).toContain('Passed');
+        expect(words(field('artist')?.querySelector('[data-locked="passed"]'))).toBe(
+          'You passed Locked',
+        );
+      });
+
+      it('labels each open field, with the design’s placeholder, Pass before Send', () => {
+        receive(GUESSING);
+
+        for (const [name, label, placeholder] of [
+          ['title', 'Title', 'Song title'],
+          ['artist', 'Artist', 'Artist name'],
+        ] as const) {
+          expect(field(name)?.querySelector('label')?.textContent?.trim()).toBe(label);
+          expect(input(name)?.labels?.[0]?.textContent?.trim()).toBe(label);
+          expect(input(name)?.placeholder).toBe(placeholder);
+          expect(
+            [...(field(name)?.querySelectorAll('button') ?? [])].map((button) => words(button)),
+          ).toEqual(['Pass', `Send ${name}`]);
+        }
+      });
+
+      it('shows a sent field as a Locked card with the Guess', () => {
+        receive({
+          ...GUESSING,
+          yourGuesses: { title: { status: 'sent', text: 'Midnight Arcade' }, artist: null },
+        });
+
+        expect(words(field('title')?.querySelector('[data-locked="sent"]'))).toBe(
+          'Midnight Arcade Locked',
+        );
+        expect(field('title')?.querySelector('.field-label')?.textContent?.trim()).toBe('Title');
+      });
+
+      it('keeps Send disabled while a Send or Pass is pending', () => {
+        receive(GUESSING);
+        type('title', 'Midnight');
+
+        fieldButton('title', 'Pass')?.click();
+        fixture.detectChanges();
+
+        expect(fieldButton('title', 'Send title')?.disabled).toBe(true);
+        expect(fieldButton('title', 'Pass')?.disabled).toBe(true);
+      });
+
+      it('shows both hints while a field is open', () => {
+        receive({
+          ...GUESSING,
+          yourGuesses: { title: { status: 'passed' }, artist: null },
+          counts: { roundCount: 6, waitedFor: 6, done: 2 },
+        });
+
+        expect(text()).toContain(
+          'One try per field. Whatever you typed is sent when time runs out.',
+        );
+        expect(text()).toContain('Keep your screen on so you stay in the Session.');
+        expect(page().querySelector('[data-locked-in]')).toBeNull();
+      });
+
+      it('says the Player is locked in once both fields are, with the Board’s done counts', () => {
+        receive({
+          ...GUESSING,
+          yourGuesses: {
+            title: { status: 'sent', text: 'Midnight Arcade' },
+            artist: { status: 'passed' },
+          },
+          counts: { roundCount: 6, waitedFor: 6, done: 5 },
+        });
+
+        expect(words(page().querySelector('[data-locked-in]'))).toBe(
+          'You’re locked in 5 of 6 are done. Watch the TV.',
+        );
+        expect(text()).not.toContain('One try per field');
+        expect(text()).toContain('Keep your screen on so you stay in the Session.');
       });
 
       it('shows why the server refused a Guess', async () => {
@@ -617,7 +788,7 @@ describe('the Player Controller', () => {
     const RESULTS: PlayerSnapshot = {
       ...JOINING,
       phase: 'results',
-      you: { nickname: 'Alice', token: 'tok-1' },
+      you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 },
       yourStanding: { points: 7, rank: 2 },
     };
     const finalRank = () => words(page().querySelector('[data-final-rank]'));
@@ -733,14 +904,20 @@ describe('the Player Controller', () => {
     });
 
     it('stops saying so once the Player joins again', () => {
-      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
+      receive({
+        ...JOINING,
+        you: { nickname: 'Alice', token: 'tok-new', color: '#FF2E93', points: 0 },
+      });
 
       expect(alert()).toBeUndefined();
     });
   });
 
   describe('when the Host removes the Player', () => {
-    const JOINED: PlayerSnapshot = { ...JOINING, you: { nickname: 'Alice', token: 'tok-1' } };
+    const JOINED: PlayerSnapshot = {
+      ...JOINING,
+      you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 },
+    };
 
     function removed() {
       receive(JOINED);
@@ -795,7 +972,10 @@ describe('the Player Controller', () => {
 
     it('stops saying so once the Player joins the new Session', () => {
       receive(JOINING);
-      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
+      receive({
+        ...JOINING,
+        you: { nickname: 'Alice', token: 'tok-new', color: '#FF2E93', points: 0 },
+      });
 
       expect(alert()).toBeUndefined();
       expect(text()).toContain('Joined as Alice');

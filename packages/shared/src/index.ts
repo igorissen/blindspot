@@ -320,9 +320,9 @@ export interface RoundTimer {
 }
 
 /**
- * What the Board shows above a Round's countdown: "Round 3 of 6" and "4 of 6 are
- * done". The counts come from the rule that ends a Round early, so they reach "6 of 6" exactly
- * when it ends.
+ * What the Board shows above a Round's countdown, "Round 3 of 6" and "4 of 6 are done", and a
+ * Player Controller once its Player is locked in: "4 of 6 are done". The counts come from the rule
+ * that ends a Round early, so they reach "6 of 6" exactly when it ends.
  */
 export interface RoundCounts {
   /**
@@ -448,6 +448,10 @@ export interface BoardSnapshot extends SnapshotBase {
 export interface OwnPlayer {
   nickname: string;
   token: PlayerToken;
+  /** The Player's neon color, the one the Board shows them in. */
+  color: PlayerColor;
+  /** The Player's points in the Session so far, in every phase: 0 before they score. */
+  points: number;
 }
 
 export interface PlayerSnapshot extends SnapshotBase {
@@ -457,6 +461,11 @@ export interface PlayerSnapshot extends SnapshotBase {
   round: RoundTimer | null;
   /** The track, once the Round is revealed; `null` until then. */
   reveal: TrackDetails | null;
+  /**
+   * While a Round is on, how many of the Players it waits for are done, the same counts the Board
+   * shows; `null` in every other phase. They carry no Guess text.
+   */
+  counts: RoundCounts | null;
   /** This Player's own Guesses in the current Round; `null` before their first Round. */
   yourGuesses: PlayerGuesses | null;
   /**

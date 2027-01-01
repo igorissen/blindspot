@@ -1,14 +1,11 @@
 import { Component, computed, input } from '@angular/core';
 import type { BoardSnapshot } from '@blindspot/shared';
-import { injectCountdown } from '../session/countdown';
+import { injectRoundClock } from '../session/countdown';
 import { GUESS_FIELD_NAMES } from '../session/guess-fields';
-import { initialOf } from './initial';
+import { initialOf } from '../session/initial';
 import { OnBeat } from '../session/on-beat';
 import { raceCards } from './race-view';
 import { ROOMY_PLAYER_COUNT } from './roomy';
-
-/** The seconds left at which the Round's countdown turns pink. */
-const URGENT_SECONDS = 5;
 
 /** How many equaliser bars stand on each side of the Round's countdown ring. */
 const BAR_COUNT = 7;
@@ -426,13 +423,8 @@ export class BoardRound {
   protected readonly initial = initialOf;
   protected readonly pinkBarOffsets = PINK_BAR_OFFSETS;
   protected readonly cyanBarOffsets = CYAN_BAR_OFFSETS;
-  /** The seconds left in the Round, `null` until its track plays. */
-  private readonly countdown = injectCountdown(this.snapshot, this.clockOffset);
   /** The ring's seconds left, pink once they are few; `null` until the Round's track plays. */
-  protected readonly clock = computed(() => {
-    const seconds = this.countdown();
-    return seconds === null ? null : { seconds, urgent: seconds <= URGENT_SECONDS };
-  });
+  protected readonly clock = injectRoundClock(this.snapshot, this.clockOffset);
   /** The Round's header: "Round 3 of 6" and "4 of 6 are done". */
   protected readonly counts = computed(() => {
     const { round, counts } = this.snapshot();

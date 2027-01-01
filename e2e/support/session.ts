@@ -22,7 +22,8 @@ export async function startSession(host: Page): Promise<void> {
 export async function join(phone: Page, nickname: string): Promise<void> {
   await phone.getByLabel('Your nickname').fill(nickname);
   await phone.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(phone.getByText(`Joined as ${nickname}`)).toBeVisible();
+  // "Joined as …" between Rounds; during a Round the header shows the Nickname instead.
+  await expect(phone.getByText(nickname, { exact: true })).toBeVisible();
 }
 
 /** Ends the Session from a Reveal on the Host Console, confirming it, and shows the Final results. */
