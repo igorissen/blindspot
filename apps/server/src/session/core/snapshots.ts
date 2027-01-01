@@ -132,10 +132,11 @@ function hostPlaylist(playlist: PickedPlaylist): PlaylistPick {
   return { status: 'loaded', id, name, loadedCount: tracks.length, skippedCount };
 }
 
-/** The Player list the Host Console sees: Nicknames, online dots and points, never tokens. */
+/** The Player list the Host Console sees: Nicknames, neon colors, online dots and points, never tokens. */
 function playerSummaries({ players, roundScores }: SessionState): PlayerSummary[] {
   return players.map((player) => ({
     nickname: player.nickname,
+    color: player.color,
     online: isOnline(player),
     points: sessionPoints(roundScores, player.token),
   }));

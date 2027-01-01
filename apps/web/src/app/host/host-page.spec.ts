@@ -559,8 +559,8 @@ describe('the Host Console', () => {
         ...LOADED,
         phase: 'joining',
         players: [
-          { nickname: 'Alice', online: true, points: 0 },
-          { nickname: 'Bob', online: false, points: 0 },
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+          { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
         ],
       });
 
@@ -579,8 +579,8 @@ describe('the Host Console', () => {
         ...LOADED,
         phase: 'joining',
         players: [
-          { nickname: 'Alice', online: true, points: 5 },
-          { nickname: 'Bob', online: false, points: 0 },
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 5 },
+          { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
         ],
       });
 
@@ -602,7 +602,7 @@ describe('the Host Console', () => {
     const JOINED: HostSnapshot = {
       ...LOADED,
       phase: 'joining',
-      players: [{ nickname: 'Alice', online: true, points: 0 }],
+      players: [{ nickname: 'Alice', color: '#FF2E93', online: true, points: 0 }],
       tracksLeft: 7,
     };
     const TRACK = {
@@ -739,9 +739,9 @@ describe('the Host Console', () => {
     });
 
     describe('with every Player offline', () => {
-      const OFFLINE = [
-        { nickname: 'Alice', online: false, points: 0 },
-        { nickname: 'Bob', online: false, points: 0 },
+      const OFFLINE: HostSnapshot['players'] = [
+        { nickname: 'Alice', color: '#FF2E93', online: false, points: 0 },
+        { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
       ];
       const warning = () => page().querySelector('[data-offline-warning]')?.textContent;
 
@@ -1054,6 +1054,36 @@ describe('the Host Console', () => {
       expect(countdown()).toBe('20');
     });
 
+    it('marks the countdown’s last 5 seconds, so its number turns pink', () => {
+      vi.useFakeTimers({ now: 500_000 });
+      open();
+      receive(PLAYING);
+      const lastSeconds = () =>
+        page().querySelector('[data-countdown]')?.hasAttribute('data-last-seconds');
+      vi.advanceTimersByTime(24_000);
+      fixture.detectChanges();
+      expect(countdown()).toBe('6');
+      expect(lastSeconds()).toBe(false);
+
+      vi.advanceTimersByTime(1_000);
+      fixture.detectChanges();
+
+      expect(countdown()).toBe('5');
+      expect(lastSeconds()).toBe(true);
+    });
+
+    it('says the track is starting inside the countdown ring until it plays', () => {
+      receive(STARTING);
+
+      const ring = page().querySelector('[role="timer"]');
+      expect(words(ring)).toBe('Starting the track…');
+      expect(countdown()).toBeUndefined();
+
+      receive(PLAYING);
+
+      expect(words(ring)).toMatch(/^\d+ s left$/);
+    });
+
     describe('after a refresh mid-Round', () => {
       it('unlocks audio and resumes the music on one click', () => {
         receive(PLAYING);
@@ -1156,6 +1186,36 @@ describe('the Host Console', () => {
         expect(socket.sent).not.toContainEqual({ type: 'voidRound' });
       });
 
+      it.each<[string, () => void]>([
+        ['Cancel', () => click('Cancel')],
+        [
+          'Esc',
+          () => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+          },
+        ],
+      ])(
+        'moves focus into the modal Void Round confirm, and back to Void Round after %s',
+        async (_, close) => {
+          receive(PLAYING);
+          click('Void Round');
+          await fixture.whenStable();
+
+          const shown = dialog() as HTMLElement;
+          expect(shown.getAttribute('aria-modal')).toBe('true');
+          expect(words(shown)).toBe(
+            'Void this Round? The music stops and the Round scores nothing. Cancel Yes, void it',
+          );
+          expect(shown.contains(document.activeElement)).toBe(true);
+
+          close();
+          await fixture.whenStable();
+
+          expect(document.activeElement).toBe(button('Void Round'));
+        },
+      );
+
       it('keeps the confirm open while snapshots of the same Round arrive', () => {
         receive(PLAYING);
         click('Void Round');
@@ -1239,7 +1299,10 @@ describe('the Host Console', () => {
       const dialog = () => page().querySelector('[role="alertdialog"]');
       const TWO_IN: HostSnapshot = {
         ...JOINED,
-        players: [...JOINED.players, { nickname: 'Bob', online: false, points: 0 }],
+        players: [
+          ...JOINED.players,
+          { nickname: 'Bob', color: '#1FE5FF', online: false, points: 0 },
+        ],
       };
 
       it.each<[string, HostSnapshot]>([
@@ -1282,8 +1345,8 @@ describe('the Host Console', () => {
       const GUESSED: HostSnapshot = {
         ...PLAYING,
         players: [
-          { nickname: 'Alice', online: true, points: 0 },
-          { nickname: 'Bob', online: true, points: 0 },
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+          { nickname: 'Bob', color: '#1FE5FF', online: true, points: 0 },
         ],
         round: {
           ...PLAYING.round!,
@@ -1310,7 +1373,7 @@ describe('the Host Console', () => {
       };
       const rows = () =>
         [...page().querySelectorAll('[data-guesses] tbody tr')].map((row) =>
-          [...row.querySelectorAll('th, td')].map((cell) => cell.textContent?.trim()),
+          [...row.querySelectorAll('th, td')].map((cell) => nameOf(cell)),
         );
 
       it('shows each Player’s Guess text as it arrives, judging none before the Reveal', () => {
@@ -1321,6 +1384,33 @@ describe('the Host Console', () => {
           ['Bob', '—', '—'],
         ]);
         expect(page().querySelector('[data-judgement]')).toBeNull();
+      });
+
+      it('heads each row with the Player’s avatar, their initial in their own neon colour', () => {
+        receive(GUESSED);
+
+        const avatars = [
+          ...page().querySelectorAll<HTMLElement>('[data-guesses] tbody th [data-player-avatar]'),
+        ];
+        expect(avatars.map((avatar) => words(avatar))).toEqual(['A', 'B']);
+        expect(avatars.map((avatar) => avatar.getAttribute('aria-hidden'))).toEqual([
+          'true',
+          'true',
+        ]);
+        expect(avatars.map((avatar) => avatar.style.getPropertyValue('--avatar-color'))).toEqual([
+          '#FF2E93',
+          '#1FE5FF',
+        ]);
+      });
+
+      it('greys the avatar of a Player who is offline', () => {
+        receive({
+          ...GUESSED,
+          players: [GUESSED.players[0], { ...GUESSED.players[1], online: false }],
+        });
+
+        const offline = page().querySelectorAll('[data-guesses] [data-player-avatar]')[1];
+        expect(offline.hasAttribute('data-offline')).toBe(true);
       });
 
       it('still shows every Guess at the Reveal, each marked right, wrong or passed', () => {
@@ -1410,7 +1500,7 @@ describe('the Host Console', () => {
 
           expect(
             [...page().querySelectorAll('[data-guesses] [data-host-call]')].map((tag) =>
-              tag.closest('tr')?.querySelector('th')?.textContent?.trim(),
+              nameOf(tag.closest('tr')!.querySelector('th')!),
             ),
           ).toEqual(['Bob']);
         });

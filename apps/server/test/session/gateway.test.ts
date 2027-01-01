@@ -591,7 +591,9 @@ describe('the Session gateway', () => {
       await player.socket.emitWithAck(COMMAND_EVENT, { type: 'joinSession', nickname: 'Alice' });
 
       const snapshot = await host.snapshotWhere((s) => s.players.length === 1);
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
+      expect(snapshot.players).toEqual([
+        { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+      ]);
     });
 
     it('marks a Player offline on the Host Console when their Controller disconnects', async () => {
@@ -605,7 +607,9 @@ describe('the Session gateway', () => {
       const snapshot = await host.snapshotWhere(
         (s) => s.players.length === 1 && !s.players[0].online,
       );
-      expect(snapshot.players).toEqual([{ nickname: 'Alice', online: false, points: 0 }]);
+      expect(snapshot.players).toEqual([
+        { nickname: 'Alice', color: '#FF2E93', online: false, points: 0 },
+      ]);
     });
 
     it('lets a Player reconnect with their token and see their own snapshot', async () => {
@@ -693,7 +697,9 @@ describe('the Session gateway', () => {
       const offline = await host.snapshotWhere(
         (s) => s.players.length === 1 && !s.players[0].online,
       );
-      expect(offline.players).toEqual([{ nickname: 'Alice', online: false, points: 0 }]);
+      expect(offline.players).toEqual([
+        { nickname: 'Alice', color: '#FF2E93', online: false, points: 0 },
+      ]);
     });
 
     it('tells every Controller of a removed Player, revokes their token and lets them join again', async () => {
@@ -775,7 +781,9 @@ describe('the Session gateway', () => {
         expect(you.nickname).toBe('Alice');
         expect(you.token).not.toBe(old);
         const back = await host.snapshotWhere((s) => s.players[0]?.online === true);
-        expect(back.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
+        expect(back.players).toEqual([
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+        ]);
 
         phone.socket.disconnect();
         await host.snapshotWhere((s) => s.players[0]?.online === false);
@@ -1292,7 +1300,9 @@ describe('the Session gateway', () => {
           }),
         ).toEqual({ ok: true });
         const rejoined = await host.snapshotWhere((snapshot) => snapshot.players.length === 1);
-        expect(rejoined.players).toEqual([{ nickname: 'Alice', online: true, points: 0 }]);
+        expect(rejoined.players).toEqual([
+          { nickname: 'Alice', color: '#FF2E93', online: true, points: 0 },
+        ]);
       });
 
       it('refuses a join at the Results: the Session has ended', async () => {
