@@ -9,15 +9,20 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { routes } from './app.routes';
 import { fakeSessionSockets } from './session/fake-session-socket';
+import { words } from './session/words';
 import { SESSION_SOCKET_FACTORY } from './session/session-socket';
 
-const PAGES: { display: Display; heading: string }[] = [
-  { display: 'host', heading: 'Host Console' },
-  { display: 'board', heading: 'Board' },
-  { display: 'play', heading: 'Player Controller' },
+/** Each display, its name, and the heading it opens on: a Player Controller opens on its join screen. */
+const PAGES: { display: Display; name: string; heading: string }[] = [
+  { display: 'host', name: 'Host Console', heading: 'Host Console' },
+  { display: 'board', name: 'Board', heading: 'Board' },
+  { display: 'play', name: 'Player Controller', heading: 'BLIND SPOT' },
 ];
 
-/** A whole snapshot in Joining for each display, as the server would send it. */
+/**
+ * A whole snapshot in Joining for each display, as the server would send it. The Player Controller's
+ * Player has joined: its join screen shows no phase.
+ */
 const JOINING: { [D in Display]: SnapshotFor[D] } = {
   host: {
     phase: 'joining',
@@ -50,7 +55,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
   play: {
     phase: 'joining',
     serverNow: 0,
-    you: null,
+    you: { nickname: 'Alice', token: 'tok-1' },
     round: null,
     reveal: null,
     yourGuesses: null,
@@ -81,28 +86,28 @@ describe('display routes', () => {
     return harness;
   }
 
-  it.each(PAGES)('renders the $heading at /$display', async ({ display, heading }) => {
-    const harness = await open(display);
+  it.each(PAGES)(
+    'renders the $name at /$display, headed $heading',
+    async ({ display, heading }) => {
+      const harness = await open(display);
 
-    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe(heading);
-  });
+      expect(words(harness.routeNativeElement?.querySelector('h1'))).toBe(heading);
+    },
+  );
 
-  it.each(PAGES)('connects the $heading to the Session as its display', async ({ display }) => {
+  it.each(PAGES)('connects the $name to the Session as its display', async ({ display }) => {
     await open(display);
 
     expect(sockets.opened.map(({ auth }) => auth)).toEqual([{ display }]);
   });
 
-  it.each(PAGES)(
-    'shows the $heading is connecting until a snapshot arrives',
-    async ({ display }) => {
-      const harness = await open(display);
+  it.each(PAGES)('shows the $name is connecting until a snapshot arrives', async ({ display }) => {
+    const harness = await open(display);
 
-      expect(harness.routeNativeElement?.textContent).toContain('Connecting…');
-    },
-  );
+    expect(harness.routeNativeElement?.textContent).toContain('Connecting…');
+  });
 
-  it.each(PAGES)('shows the phase from the $heading snapshot', async ({ display }) => {
+  it.each(PAGES)('shows the phase from the $name snapshot', async ({ display }) => {
     const harness = await open(display);
 
     sockets.opened[0].emit(SNAPSHOT_EVENT, JOINING[display]);
@@ -111,7 +116,7 @@ describe('display routes', () => {
     expect(harness.routeNativeElement?.querySelector('[data-phase]')?.textContent).toBe('Joining');
   });
 
-  it.each(PAGES)('closes the $heading socket when the page goes away', async ({ display }) => {
+  it.each(PAGES)('closes the $name socket when the page goes away', async ({ display }) => {
     const harness = await open(display);
 
     harness.fixture.destroy();

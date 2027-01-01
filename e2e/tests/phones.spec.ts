@@ -1,4 +1,4 @@
-import { expectPhaseShown } from '../support/displays.js';
+import { expectJoinScreenShown } from '../support/displays.js';
 import { expect, test } from '../support/phones.js';
 
 test('The Player Controller opens on an emulated iPhone in WebKit and Pixel in Chromium', async ({
@@ -12,6 +12,6 @@ test('The Player Controller opens on an emulated iPhone in WebKit and Pixel in C
   expect(pixel.context().browser()?.browserType().name()).toBe('chromium');
   expect(await pixel.evaluate(() => navigator.userAgent)).toContain('Pixel 7');
   for (const phone of [iphone, pixel]) {
-    await expectPhaseShown(phone);
+    await expectJoinScreenShown(phone);
   }
 });

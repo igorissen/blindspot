@@ -20,8 +20,8 @@ export async function startSession(host: Page): Promise<void> {
 
 /** Joins the Session as `nickname` from a phone, and waits until it is in. */
 export async function join(phone: Page, nickname: string): Promise<void> {
-  await phone.getByLabel('Nickname').fill(nickname);
-  await phone.getByRole('button', { name: 'Join' }).click();
+  await phone.getByLabel('Your nickname').fill(nickname);
+  await phone.getByRole('button', { name: 'Join the Session' }).click();
   await expect(phone.getByText(`Joined as ${nickname}`)).toBeVisible();
 }
 
