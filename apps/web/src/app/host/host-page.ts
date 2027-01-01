@@ -45,8 +45,8 @@ import { ConfirmDialog } from './confirm-dialog';
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
  * a Playlist link, and starts the Session. A volume slider is always there, and the settings
- * drawer opens in any phase, its changes applying from the next Round. Each phase has one main
- * button, kept in view and run by Space; Esc cancels a confirm.
+ * drawer opens in any phase once the Host is signed in, its changes applying from the next Round.
+ * Each phase has one main button, kept in view and run by Space; Esc cancels a confirm.
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
  * always shows the current track and each Player's Guess text as it arrives, then every
@@ -94,8 +94,9 @@ import { ConfirmDialog } from './confirm-dialog';
               (input)="setVolume(+volumeSlider.value)"
             />
           </label>
-          @if (snapshot()) {
-            <!-- The settings drawer opens in any phase; the server applies changes from the next Round. -->
+          @if (snapshot() && !signedOut()) {
+            <!-- The settings drawer opens in any phase once the Host is signed in; the server applies
+                 changes from the next Round. -->
             <button
               type="button"
               class="pill settings-button"
@@ -199,13 +200,19 @@ import { ConfirmDialog } from './confirm-dialog';
               @switch (snapshot.phase) {
                 @case ('setup') {
                   @if (snapshot.signIn.status === 'signedOut') {
-                    <section aria-labelledby="sign-in">
+                    <section aria-labelledby="sign-in" class="sign-in">
+                      <div data-equaliser aria-hidden="true" class="equaliser">
+                        @for (bar of equaliserBars; track $index) {
+                          <i [style.background]="bar.color" [style.animation-delay]="bar.delay"></i>
+                        }
+                      </div>
                       <h2 id="sign-in">Sign in</h2>
                       @if (snapshot.signIn.error; as error) {
-                        <p role="alert">{{ error }}</p>
+                        <p role="alert" class="sign-in-error">{{ error }}</p>
                       }
-                      <p>Blindspot plays the music from your own Spotify Playlists.</p>
-                      <a href="/login">Sign in to Spotify</a>
+                      <p class="lead">Blindspot plays the music from your own Spotify Playlists.</p>
+                      <a href="/login" class="sign-in-link">Sign in to Spotify</a>
+                      <p class="premium">Playing in the browser needs Spotify Premium.</p>
                     </section>
                   } @else {
                     <section aria-labelledby="pick-playlist">
@@ -463,11 +470,11 @@ import { ConfirmDialog } from './confirm-dialog';
             }
           </main>
           @if (snapshot(); as snapshot) {
-            @if (settingsOpen() || snapshot.players.length > 0) {
+            @if (drawerShown() || snapshot.players.length > 0) {
               <!-- The right-hand column: the settings drawer and the Players, below the main one
                    in a narrow window. -->
               <div class="side">
-                @if (settingsOpen()) {
+                @if (drawerShown()) {
                   <aside
                     id="settings-drawer"
                     data-settings-drawer
@@ -895,21 +902,25 @@ import { ConfirmDialog } from './confirm-dialog';
     }
 
     /* The phase's main action: a large yellow pill, with the Space key cap inside it. */
-    .main-button {
+    .main-button,
+    .sign-in-link {
       display: inline-flex;
       align-items: center;
-      gap: 16px;
       min-height: 60px;
-      padding: 0 14px 0 32px;
-      border: 0;
       border-radius: 999px;
       background: var(--yellow);
       color: var(--stage);
       font-family: var(--display);
       font-weight: 800;
       font-size: 20px;
-      cursor: pointer;
       box-shadow: 0 0 32px rgb(255 210 63 / 35%);
+    }
+
+    .main-button {
+      gap: 16px;
+      padding: 0 14px 0 32px;
+      border: 0;
+      cursor: pointer;
     }
 
     .main-button kbd {
@@ -934,6 +945,90 @@ import { ConfirmDialog } from './confirm-dialog';
       .action-bar {
         padding-inline: 16px;
       }
+    }
+
+    /* Setup, signed out (#130): a centred block under bouncing equaliser bars. */
+    .main:has(> .sign-in) {
+      align-self: stretch;
+      justify-content: center;
+    }
+
+    .sign-in {
+      align-self: center;
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      padding: 28px 0;
+      text-align: center;
+    }
+
+    .sign-in p {
+      margin: 0;
+    }
+
+    .equaliser {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 72px;
+    }
+
+    .equaliser i {
+      display: block;
+      width: 12px;
+      height: 100%;
+      border-radius: 6px;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .equaliser i {
+        animation: equalise 0.5s ease-in-out infinite;
+      }
+    }
+
+    @keyframes equalise {
+      0%,
+      100% {
+        transform: scaleY(0.3);
+      }
+      50% {
+        transform: scaleY(1);
+      }
+    }
+
+    .sign-in h2 {
+      margin: 0;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: 56px;
+      line-height: 1.05;
+      transform: skewX(-9deg);
+    }
+
+    .sign-in .lead {
+      font-size: 20px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .sign-in-error {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--coral-text);
+    }
+
+    /* The main action while signed out: a link drawn as the main button's yellow pill. */
+    .sign-in-link {
+      padding: 0 36px;
+      text-decoration: none;
+    }
+
+    .sign-in .premium {
+      font-size: 15px;
+      color: #9c8bcb;
     }
 
     [data-guesses] [data-field] {
@@ -988,14 +1083,21 @@ export default class HostPage {
   });
   protected readonly countdown = injectCountdown(this.snapshot);
   protected readonly startRoundError = signal<string | undefined>(undefined);
+  /** Whether the Host is signed out of Spotify: the settings drawer waits until they sign in. */
+  protected readonly signedOut = computed(() => this.snapshot()?.signIn.status === 'signedOut');
   /**
-   * Whether the settings drawer is open: it opens on arriving in Setup, beside the Playlist picker,
-   * and closes on leaving it; otherwise it stays as the Host leaves it, and closes on Esc.
+   * Whether the Host has the settings drawer open, which `drawerShown` then gates on signing in:
+   * it opens on arriving in Setup signed in, beside the Playlist picker, and closes on leaving it;
+   * otherwise it stays as the Host leaves it, and closes on Esc.
    */
   protected readonly settingsOpen = linkedSignal({
-    source: computed(() => this.snapshot()?.phase === 'setup'),
-    computation: (inSetup) => inSetup,
+    source: computed(() => this.snapshot()?.phase === 'setup' && !this.signedOut()),
+    computation: (inSetupSignedIn) => inSetupSignedIn,
   });
+  /** Whether the settings drawer shows: never while the Host is signed out. */
+  protected readonly drawerShown = computed(() => this.settingsOpen() && !this.signedOut());
+  /** The sign-in's decorative equaliser: each bar's colour and where in its bounce it starts. */
+  protected readonly equaliserBars = EQUALISER_BARS;
   /**
    * The Round whose music this page has to resume: the one already playing when the page opened,
    * since a refresh leaves the page silent while the Round runs on. It goes once the Host resumes
@@ -1514,6 +1616,24 @@ const PHASE_DOTS: Record<Phase, string> = {
   voided: 'var(--yellow)',
   results: 'var(--yellow)',
 };
+
+/** The sign-in's equaliser bars, from the "Host: sign in" artboard. */
+const EQUALISER_BARS = (
+  [
+    ['var(--pink)', -0.05],
+    ['var(--cyan)', -0.3],
+    ['var(--yellow)', -0.15],
+    ['var(--lime)', -0.4],
+    ['var(--pink)', -0.1],
+    ['var(--cyan)', -0.35],
+    ['var(--yellow)', -0.2],
+    ['var(--lime)', -0.45],
+    ['var(--pink)', 0],
+    ['var(--cyan)', -0.25],
+    ['var(--yellow)', -0.12],
+    ['var(--lime)', -0.38],
+  ] as const
+).map(([color, delay]) => ({ color, delay: `${delay}s` }));
 
 /** How long the toast for a skipped track shows. */
 const TOAST_MS = 6_000;
