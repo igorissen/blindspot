@@ -1224,29 +1224,29 @@ describe('decide', () => {
         });
 
         it('tells every Player Controller the same done counts as the Board, and nothing of the others’ Guesses', () => {
-        const almost = play(aliceFinished(), [5_200, passGuess('tok-2', 'title')]);
-        const board = snapshotFor(almost, 'board', { ...CONTEXT, now: 5_900 }).counts;
+          const almost = play(aliceFinished(), [5_200, passGuess('tok-2', 'title')]);
+          const board = snapshotFor(almost, 'board', { ...CONTEXT, now: 5_900 }).counts;
 
-        for (const token of ['tok-1', 'tok-2']) {
-          const phone = snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, token);
-          expect(phone.counts).toEqual(board);
-          expect(phone.counts).toMatchObject({ waitedFor: 2, done: 1 });
-        }
-        expect(snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, 'tok-2').yourGuesses).toEqual(
-          { title: { status: 'passed' }, artist: null },
-        );
-      });
+          for (const token of ['tok-1', 'tok-2']) {
+            const phone = snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, token);
+            expect(phone.counts).toEqual(board);
+            expect(phone.counts).toMatchObject({ waitedFor: 2, done: 1 });
+          }
+          expect(
+            snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, 'tok-2').yourGuesses,
+          ).toEqual({ title: { status: 'passed' }, artist: null });
+        });
 
-      it('tells a Player Controller the Round stops waiting for an offline Player after 10 s', () => {
-        const offline = play(aliceFinished(), [6_000, disconnect('tok-2')]);
-        const phoneCounts = (now: number) =>
-          snapshotFor(offline, 'play', { ...CONTEXT, now }, 'tok-1').counts;
+        it('tells a Player Controller the Round stops waiting for an offline Player after 10 s', () => {
+          const offline = play(aliceFinished(), [6_000, disconnect('tok-2')]);
+          const phoneCounts = (now: number) =>
+            snapshotFor(offline, 'play', { ...CONTEXT, now }, 'tok-1').counts;
 
-        expect(phoneCounts(15_999)).toMatchObject({ waitedFor: 2, done: 1 });
-        expect(phoneCounts(16_000)).toMatchObject({ waitedFor: 1, done: 1 });
-      });
+          expect(phoneCounts(15_999)).toMatchObject({ waitedFor: 2, done: 1 });
+          expect(phoneCounts(16_000)).toMatchObject({ waitedFor: 1, done: 1 });
+        });
 
-      it('tells the Board when an offline Player’s grace period ends and the Round stops waiting for them', () => {
+        it('tells the Board when an offline Player’s grace period ends and the Round stops waiting for them', () => {
           const offline = play(playing(), [6_000, disconnect('tok-2')]);
 
           const { state, effects } = decide(offline, graceEnded('tok-2'), 16_000);

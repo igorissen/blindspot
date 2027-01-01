@@ -1,14 +1,11 @@
 import { Component, computed, input } from '@angular/core';
 import type { BoardSnapshot } from '@blindspot/shared';
-import { injectCountdown } from '../session/countdown';
+import { URGENT_SECONDS, injectCountdown } from '../session/countdown';
 import { GUESS_FIELD_NAMES } from '../session/guess-fields';
-import { initialOf } from './initial';
+import { initialOf } from '../session/initial';
 import { OnBeat } from '../session/on-beat';
 import { raceCards } from './race-view';
 import { ROOMY_PLAYER_COUNT } from './roomy';
-
-/** The seconds left at which the Round's countdown turns pink. */
-const URGENT_SECONDS = 5;
 
 /** How many equaliser bars stand on each side of the Round's countdown ring. */
 const BAR_COUNT = 7;

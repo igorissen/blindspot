@@ -35,7 +35,7 @@ test('A Player reloads mid-Round on an iPhone, goes offline, and comes back afte
 
   // A reload mid-Round comes back as Alice, with her Title locked and her Draft restored.
   await alice.reload();
-  await expect(alice.getByText('Joined as Alice')).toBeVisible();
+  await expect(alice.locator('[data-you]')).toContainText('Alice');
   await expect(field(alice, 'title')).toContainText('A Title Guess');
   await expect(field(alice, 'title').locator('form')).toHaveCount(0);
   await expect(field(alice, 'artist').getByRole('textbox')).toHaveValue('Someone Else');

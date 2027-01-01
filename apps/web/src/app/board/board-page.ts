@@ -9,7 +9,7 @@ import { phaseLabel } from '../session/phase-label';
 import { pointsWon } from '../session/score-labels';
 import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
-import { initialOf } from './initial';
+import { initialOf } from '../session/initial';
 import { ROOMY_PLAYER_COUNT } from './roomy';
 import { JoinCode } from './join-code';
 import { OnBeat } from '../session/on-beat';

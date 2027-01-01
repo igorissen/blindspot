@@ -1,6 +1,9 @@
 import type { Phase, RoundTimer } from '@blindspot/shared';
 import { DestroyRef, type Signal, computed, inject, signal } from '@angular/core';
 
+/** The seconds left at which a Round's countdown turns pink, on the Board and on each phone. */
+export const URGENT_SECONDS = 5;
+
 /** How often the countdown checks the clock: often enough that each second turns over on time. */
 const TICK_MS = 250;
 

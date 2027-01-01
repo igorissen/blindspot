@@ -4,16 +4,15 @@ import {
   GUESS_FIELDS,
   type GuessCommand,
   type GuessField,
-  MAX_GUESS_LENGTH,
   NICKNAME_LIMITS,
   type PlayerDrafts,
-  type PlayerGuesses,
 } from '@blindspot/shared';
-import { clockOffsetOf, injectCountdown } from '../session/countdown';
+import { clockOffsetOf } from '../session/countdown';
 import { HostCallTag } from '../session/host-call-tag';
 import { JudgementMark } from '../session/judgement-mark';
 import { OnBeat } from '../session/on-beat';
 import { GUESS_FIELD_NAMES, guessLabel, perField } from '../session/guess-fields';
+import { PlayRound } from './play-round';
 import { phaseLabel } from '../session/phase-label';
 import { GRADE_NAMES, pointsLabel, pointsWon, pointsWonLabel } from '../session/score-labels';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
@@ -23,10 +22,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * Until a Player has joined, it shows the join screen of the "Phone: join" design (#110), and none
  * of the Round or the Reveal. Before *Start Session* it says the Session is not open yet; once joining opens,
  * it offers a Nickname field and keeps the server-issued playerToken in
- * localStorage so a reload reconnects the Player (ADR 0004). During a Round it
- * counts down and, once the track plays, offers the "Stacked" layout of the
- * dance-party canvas (#13): a Title field above an Artist field, each with its
- * own Send and Pass, locked once either is used. What the Player types goes to the server as a
+ * localStorage so a reload reconnects the Player (ADR 0004). During a Round it shows the "Phone
+ * during a Round" design (#111, PlayRound): the Player's header and the countdown ring and, once the
+ * track plays, a Title field above an Artist field, each with its own Pass and Send, locked once
+ * either is used. What the Player types goes to the server as a
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
  * track, the Player's own points, grade and rank, and every Player's Guesses and points. A Player
  * who joined during a Round is told they play from the next one. At the Results it shows the
@@ -40,14 +39,14 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
-  imports: [HostCallTag, JudgementMark, NgTemplateOutlet, OnBeat],
+  imports: [HostCallTag, JudgementMark, NgTemplateOutlet, OnBeat, PlayRound],
   template: `
     <ng-template #title>
       <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
     </ng-template>
 
     @if (joinScreen()) {
-      <div class="join-screen">
+      <div class="screen join-screen">
         <div aria-hidden="true" class="blobs">
           <i class="blob blob-pink"></i>
           <i class="blob blob-cyan"></i>
@@ -119,118 +118,94 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
         </div>
       </div>
     } @else if (snapshot(); as snapshot) {
-      <h1>Player Controller</h1>
-      <p data-phase>{{ phase() }}</p>
+      <div class="screen">
+        <div class="controller">
+          <h1 class="visually-hidden">Player Controller</h1>
+          <p data-phase class="visually-hidden">{{ phase() }}</p>
 
-      @if (snapshot.you; as you) {
-        <p>
-          Joined as <strong>{{ you.nickname }}</strong>
-        </p>
-        @if (countdown() !== null) {
-          <p>
-            <span data-countdown>{{ countdown() }}</span> s left
-          </p>
-        }
-        <!-- Only a Player who took part in the voided Round has Guesses of their own in it. -->
-        @if (snapshot.phase === 'voided' && snapshot.yourGuesses) {
-          <p data-voided>Skipped, no points</p>
-        }
-        @if (joinedMidRound()) {
-          <p data-joined-mid-round>You joined during this Round: you play from the next one.</p>
-        }
-        @if (guessing(); as guesses) {
-          @for (field of guessFields; track field) {
-            <section [attr.data-guess-field]="field" [attr.data-field]="field">
-              @if (guesses[field]; as made) {
-                <p>
-                  {{ fieldNames[field] }}: <strong>{{ label(made) }}</strong>
-                </p>
-              } @else {
-                <form (submit)="sendGuess($event, field)">
-                  <label>
-                    {{ fieldNames[field] }}
-                    <input
-                      type="text"
-                      autocomplete="off"
-                      autocapitalize="off"
-                      [maxLength]="maxGuessLength"
-                      [value]="drafts()[field]"
-                      (input)="setDraft(field, $any($event.target).value)"
-                    />
-                  </label>
-                  <button type="submit" [disabled]="!drafts()[field].trim() || pending()[field]">
-                    Send
-                  </button>
-                  <button type="button" [disabled]="pending()[field]" (click)="passGuess(field)">
-                    Pass
-                  </button>
-                </form>
-              }
-            </section>
-          }
-          @if (guessError(); as error) {
-            <p role="alert">{{ error }}</p>
-          }
-        }
-        @if (snapshot.reveal; as track) {
-          <figure data-reveal>
-            @if (track.coverUrl) {
-              <img [src]="track.coverUrl" alt="" width="240" height="240" />
+          @if (snapshot.you; as you) {
+            @if (snapshot.phase === 'round') {
+              <bs-play-round
+                [snapshot]="snapshot"
+                [clockOffset]="clockOffset()"
+                [drafts]="drafts()"
+                [pending]="pending()"
+                [guessError]="guessError()"
+                (draft)="setDraft($event.field, $event.text)"
+                (sendGuess)="sendGuess($event)"
+                (passGuess)="passGuess($event)"
+              />
+            } @else {
+              <p>
+                Joined as <strong>{{ you.nickname }}</strong>
+              </p>
             }
-            <figcaption>
-              <strong>{{ track.title }}</strong>
-              <span>{{ track.artists.join(', ') }}</span>
-            </figcaption>
-          </figure>
-        }
-        @if (snapshot.phase === 'results' && snapshot.yourStanding; as standing) {
-          <p data-final-rank>
-            @if (standing.rank === 1) {
-              <strong>You won!</strong>
+            <!-- Only a Player who took part in the voided Round has Guesses of their own in it. -->
+            @if (snapshot.phase === 'voided' && snapshot.yourGuesses) {
+              <p data-voided>Skipped, no points</p>
             }
-            Final rank {{ standing.rank }} · {{ pointsLabel(standing.points) }}
-          </p>
-        } @else if (snapshot.yourStanding; as standing) {
-          <p data-your-score>
-            @if (yourRoundScore(); as score) {
-              <strong>{{ gradeNames[score.grade] }}</strong> · {{ pointsWonLabel(score.points) }} ·
-            }
-            Rank {{ standing.rank }} · {{ pointsLabel(standing.points) }} in all
-          </p>
-        }
-        @if (snapshot.revealedGuesses; as everyone) {
-          <ul data-revealed-guesses aria-label="Guesses">
-            @for (player of everyone; track player.nickname) {
-              <li>
-                <strong>{{ player.nickname }}</strong>
-                @for (field of guessFields; track field) {
-                  <span [attr.data-field]="field">
-                    {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
-                    @if (player.judgements; as judged) {
-                      <bs-judgement-mark [judgement]="judged[field]" />
-                    }
-                    @if (player.hostCalls[field]) {
-                      <bs-host-call-tag />
-                    }
-                  </span>
+            @if (snapshot.reveal; as track) {
+              <figure data-reveal>
+                @if (track.coverUrl) {
+                  <img [src]="track.coverUrl" alt="" width="240" height="240" />
                 }
-                @if (player.score; as score) {
-                  <span data-points>{{ pointsWon(score.points) }}</span>
-                }
-              </li>
+                <figcaption>
+                  <strong>{{ track.title }}</strong>
+                  <span>{{ track.artists.join(', ') }}</span>
+                </figcaption>
+              </figure>
             }
-          </ul>
-        }
-        <p class="tip">Keep your screen on so you stay in the Session.</p>
-      }
+            @if (snapshot.phase === 'results' && snapshot.yourStanding; as standing) {
+              <p data-final-rank>
+                @if (standing.rank === 1) {
+                  <strong>You won!</strong>
+                }
+                Final rank {{ standing.rank }} · {{ pointsLabel(standing.points) }}
+              </p>
+            } @else if (snapshot.yourStanding; as standing) {
+              <p data-your-score>
+                @if (yourRoundScore(); as score) {
+                  <strong>{{ gradeNames[score.grade] }}</strong> ·
+                  {{ pointsWonLabel(score.points) }} ·
+                }
+                Rank {{ standing.rank }} · {{ pointsLabel(standing.points) }} in all
+              </p>
+            }
+            @if (snapshot.revealedGuesses; as everyone) {
+              <ul data-revealed-guesses aria-label="Guesses">
+                @for (player of everyone; track player.nickname) {
+                  <li>
+                    <strong>{{ player.nickname }}</strong>
+                    @for (field of guessFields; track field) {
+                      <span [attr.data-field]="field">
+                        {{ fieldNames[field] }} {{ label(player.guesses[field]) }}
+                        @if (player.judgements; as judged) {
+                          <bs-judgement-mark [judgement]="judged[field]" />
+                        }
+                        @if (player.hostCalls[field]) {
+                          <bs-host-call-tag />
+                        }
+                      </span>
+                    }
+                    @if (player.score; as score) {
+                      <span data-points>{{ pointsWon(score.points) }}</span>
+                    }
+                  </li>
+                }
+              </ul>
+            }
+            <p class="tip">Keep your screen on so you stay in the Session.</p>
+          }
+        </div>
+      </div>
     }
   `,
   styles: `
     /*
-     * The join screen, from the "Phone: join" artboard: the dance-party canvas on a phone, filling
-     * its screen, with the form at the bottom.
+     * The Player Controller's base look, on every screen: the dance-party canvas on a phone, filling
+     * its screen at any width and scrolling when the on-screen keyboard leaves it too little room.
      */
-    .join-screen {
+    .screen {
       --stage: #14052e;
       --muted: #c9bbf2;
       --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
@@ -241,6 +216,35 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       color: #fff;
       font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
     }
+
+    /* Read by screen readers, not shown: the Player Controller's heading and phase. */
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    .tip {
+      margin: 0;
+      font-size: 14px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    /* Every screen but the join screen: a column down the phone, its last lines at the bottom. */
+    .controller {
+      box-sizing: border-box;
+      min-height: 100%;
+      padding: 54px 20px 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    /* The join screen, from the "Phone: join" artboard, with the form at the bottom. */
 
     .blobs {
       position: fixed;
@@ -389,13 +393,6 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       font-weight: 700;
     }
 
-    .join-screen .tip {
-      margin: 0;
-      font-size: 14px;
-      text-align: center;
-      color: var(--muted);
-    }
-
     /*
      * The title pulses and the button glows on the 120 BPM beat (one beat is 0.5 s), lined up with
      * the server's clock by bsOnBeat; the blobs drift slowly, off the beat. None runs unless the OS
@@ -449,11 +446,6 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
       }
     }
 
-    [data-guess-field] {
-      border-left: 4px solid var(--field-color);
-      padding-left: 8px;
-    }
-
     [data-revealed-guesses] [data-field] {
       border-bottom: 2px solid var(--field-color);
     }
@@ -468,8 +460,7 @@ export default class PlayPage {
   protected readonly session = injectSession('play');
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
-  protected readonly countdown = injectCountdown(this.snapshot);
-  /** The server's clock minus this browser's, so the join screen's animations follow the server's beat. */
+  /** The server's clock minus this browser's, so the phone's animations follow the server's beat. */
   protected readonly clockOffset = clockOffsetOf(this.snapshot);
   protected readonly nickname = signal('');
   protected readonly joinError = signal<string | undefined>(undefined);
@@ -490,7 +481,6 @@ export default class PlayPage {
   protected readonly nicknameLimits = NICKNAME_LIMITS;
   protected readonly guessFields = GUESS_FIELDS;
   protected readonly fieldNames = GUESS_FIELD_NAMES;
-  protected readonly maxGuessLength = MAX_GUESS_LENGTH;
   protected readonly label = guessLabel;
   protected readonly gradeNames = GRADE_NAMES;
   protected readonly pointsWon = pointsWon;
@@ -524,21 +514,6 @@ export default class PlayPage {
   protected readonly guessError = linkedSignal<number | undefined, string | undefined>({
     source: () => this.snapshot()?.round?.number,
     computation: () => undefined,
-  });
-
-  /**
-   * Whether the Player joined during the Round playing, so takes no part in it: the server sends
-   * them no Guesses of their own until their first Round.
-   */
-  protected readonly joinedMidRound = computed(() => {
-    const snapshot = this.snapshot();
-    return !!snapshot?.you && snapshot.phase === 'round' && !snapshot.yourGuesses;
-  });
-  /** The Player's Guesses while they can guess: in a Round, once its track plays (PRD #29). */
-  protected readonly guessing = computed((): PlayerGuesses | undefined => {
-    const snapshot = this.snapshot();
-    if (snapshot?.phase !== 'round' || snapshot.round?.roundEndsAt == null) return undefined;
-    return snapshot.yourGuesses ?? undefined;
   });
 
   /**
@@ -597,8 +572,7 @@ export default class PlayPage {
   }
 
   /** Sends the typed Guess for `field`, which locks it. The server trims it. */
-  protected sendGuess(event: Event, field: GuessField): void {
-    event.preventDefault();
+  protected sendGuess(field: GuessField): void {
     const text = this.drafts()[field];
     if (!text.trim()) return;
     void this.guess(field, { type: 'sendGuess', field, text });
