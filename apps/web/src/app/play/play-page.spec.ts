@@ -2,6 +2,7 @@ import {
   PLAYER_REJOINED_EVENT,
   PLAYER_REMOVED_EVENT,
   PLAYER_TOKEN_REJECTED_EVENT,
+  type OwnPlayer,
   type PlayerSnapshot,
   SNAPSHOT_EVENT,
 } from '@blindspot/shared';
@@ -18,6 +19,7 @@ const JOINING: PlayerSnapshot = {
   you: null,
   round: null,
   reveal: null,
+  counts: null,
   yourGuesses: null,
   yourDrafts: null,
   revealedGuesses: null,
@@ -95,7 +97,7 @@ describe('the Player Controller', () => {
   });
 
   it('keeps the screen-on tip once joined', () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 } });
 
     expect(page().querySelectorAll('.tip')).toHaveLength(1);
   });
@@ -130,21 +132,21 @@ describe('the Player Controller', () => {
     receive(JOINING);
 
     join('Alice');
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 } });
     await fixture.whenStable();
 
     expect(localStorage.getItem(PLAYER_TOKEN_KEY)).toBe('tok-123');
   });
 
   it('greets the Player by nickname once joined', () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 } });
 
     expect(text()).toContain('Alice');
     expect(page().querySelector('input[name="nickname"]')).toBeNull();
   });
 
   it('reconnects with the playerToken issued since the page opened: a phone lock costs no reload', async () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 } });
     await fixture.whenStable();
 
     expect(socket.auth.playerToken).toBe('tok-123');
@@ -166,7 +168,7 @@ describe('the Player Controller', () => {
   });
 
   it('shows the phase it receives once joined', () => {
-    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123' } });
+    receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 } });
 
     expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
   });
@@ -266,7 +268,7 @@ describe('the Player Controller', () => {
   });
 
   describe('a Round', () => {
-    const ALICE = { nickname: 'Alice', token: 'tok-123' };
+    const ALICE: OwnPlayer = { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 };
     /** Alice's Controller in the first Round, 30 s left on the server's clock. */
     const ROUND: PlayerSnapshot = {
       ...JOINING,
@@ -617,7 +619,7 @@ describe('the Player Controller', () => {
     const RESULTS: PlayerSnapshot = {
       ...JOINING,
       phase: 'results',
-      you: { nickname: 'Alice', token: 'tok-1' },
+      you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 },
       yourStanding: { points: 7, rank: 2 },
     };
     const finalRank = () => words(page().querySelector('[data-final-rank]'));
@@ -733,14 +735,14 @@ describe('the Player Controller', () => {
     });
 
     it('stops saying so once the Player joins again', () => {
-      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
+      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new', color: '#FF2E93', points: 0 } });
 
       expect(alert()).toBeUndefined();
     });
   });
 
   describe('when the Host removes the Player', () => {
-    const JOINED: PlayerSnapshot = { ...JOINING, you: { nickname: 'Alice', token: 'tok-1' } };
+    const JOINED: PlayerSnapshot = { ...JOINING, you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 } };
 
     function removed() {
       receive(JOINED);
@@ -795,7 +797,7 @@ describe('the Player Controller', () => {
 
     it('stops saying so once the Player joins the new Session', () => {
       receive(JOINING);
-      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new' } });
+      receive({ ...JOINING, you: { nickname: 'Alice', token: 'tok-new', color: '#FF2E93', points: 0 } });
 
       expect(alert()).toBeUndefined();
       expect(text()).toContain('Joined as Alice');

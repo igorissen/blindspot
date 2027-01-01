@@ -648,10 +648,17 @@ describe('decide', () => {
         expect(snapshot.you).toBeNull();
       });
 
-      it('tells a Player Controller its own nickname and token, and no other Player’s', () => {
-        const snapshot = snapshotFor(withPlayers(), 'play', CONTEXT, 'tok-1');
-
-        expect(snapshot.you).toEqual({ nickname: 'Alice', token: 'tok-1' });
+      it('tells a Player Controller its own nickname, token, neon color and points, and no other Player’s', () => {
+        expect(snapshotFor(withPlayers(), 'play', CONTEXT, 'tok-1').you).toEqual({
+          nickname: 'Alice',
+          token: 'tok-1',
+          color: '#FF2E93',
+          points: 0,
+        });
+        expect(snapshotFor(withPlayers(), 'play', CONTEXT, 'tok-2').you).toMatchObject({
+          nickname: 'Bob',
+          color: '#1FE5FF',
+        });
       });
 
       it('tells a Player Controller with an unknown token that it has no Player', () => {
@@ -1216,7 +1223,30 @@ describe('decide', () => {
           expect(decide(offline, passGuess('tok-1', 'artist'), 15_100).state.phase).toBe('reveal');
         });
 
-        it('tells the Board when an offline Player’s grace period ends and the Round stops waiting for them', () => {
+        it('tells every Player Controller the same done counts as the Board, and nothing of the others’ Guesses', () => {
+        const almost = play(aliceFinished(), [5_200, passGuess('tok-2', 'title')]);
+        const board = snapshotFor(almost, 'board', { ...CONTEXT, now: 5_900 }).counts;
+
+        for (const token of ['tok-1', 'tok-2']) {
+          const phone = snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, token);
+          expect(phone.counts).toEqual(board);
+          expect(phone.counts).toMatchObject({ waitedFor: 2, done: 1 });
+        }
+        expect(snapshotFor(almost, 'play', { ...CONTEXT, now: 5_900 }, 'tok-2').yourGuesses).toEqual(
+          { title: { status: 'passed' }, artist: null },
+        );
+      });
+
+      it('tells a Player Controller the Round stops waiting for an offline Player after 10 s', () => {
+        const offline = play(aliceFinished(), [6_000, disconnect('tok-2')]);
+        const phoneCounts = (now: number) =>
+          snapshotFor(offline, 'play', { ...CONTEXT, now }, 'tok-1').counts;
+
+        expect(phoneCounts(15_999)).toMatchObject({ waitedFor: 2, done: 1 });
+        expect(phoneCounts(16_000)).toMatchObject({ waitedFor: 1, done: 1 });
+      });
+
+      it('tells the Board when an offline Player’s grace period ends and the Round stops waiting for them', () => {
           const offline = play(playing(), [6_000, disconnect('tok-2')]);
 
           const { state, effects } = decide(offline, graceEnded('tok-2'), 16_000);
@@ -2072,6 +2102,10 @@ describe('decide', () => {
       expect(snapshotFor(playingHeyJude(), 'play', CONTEXT, 'tok-1').yourStanding).toBeNull();
     });
 
+    it('shows a Player Controller no done counts outside a Round', () => {
+      expect(snapshotFor(revealedAfter(ranked()), 'play', CONTEXT, 'tok-1').counts).toBeNull();
+    });
+
     it('shows the Host Console every Player’s points in the Session', () => {
       expect(
         snapshotFor(revealedAfter(ranked()), 'host', CONTEXT).players.map(
@@ -2113,6 +2147,18 @@ describe('decide', () => {
         firstRoundPlaying(playlist),
       );
     }
+
+    it('shows each Player their Session points during the next Round, where they have no standing', () => {
+      const revealed = firstRevealed();
+      const won = snapshotFor(revealed, 'play', CONTEXT, 'tok-1').yourStanding?.points;
+      expect(won).toBeGreaterThan(0);
+
+      const next = decide(revealed, { type: 'startRound' }, 30_000).state;
+
+      expect(snapshotFor(next, 'play', CONTEXT, 'tok-1').you?.points).toBe(won);
+      expect(snapshotFor(next, 'play', CONTEXT, 'tok-1').yourStanding).toBeNull();
+      expect(snapshotFor(next, 'play', CONTEXT, 'tok-2').you?.points).toBe(0);
+    });
 
     it('plays the next shuffled track with fresh, unlocked fields when the Host starts a Round from the Reveal', () => {
       const before = firstRevealed();
@@ -2496,9 +2542,16 @@ describe('decide', () => {
       const { counts: countsBefore, ...boardBefore } = snapshotFor(before, 'board', CONTEXT);
       expect(board).toEqual(boardBefore);
       expect(counts).toEqual({ ...countsBefore, roundCount: countsBefore!.roundCount - 1 });
-      expect(snapshotFor(state, 'play', CONTEXT, 'tok-1')).toEqual(
-        snapshotFor(before, 'play', CONTEXT, 'tok-1'),
+      const { counts: phoneCounts, ...phone } = snapshotFor(state, 'play', CONTEXT, 'tok-1');
+      const { counts: phoneCountsBefore, ...phoneBefore } = snapshotFor(
+        before,
+        'play',
+        CONTEXT,
+        'tok-1',
       );
+      expect(phone).toEqual(phoneBefore);
+      expect(phoneCounts).toEqual(counts);
+      expect(phoneCountsBefore).toEqual(countsBefore);
     });
 
     it('ignores a timeout once the track plays, and a report for a track already skipped', () => {
@@ -3951,7 +4004,7 @@ describe('decide', () => {
         snapshotFor(before, 'host', CONTEXT).round,
       );
       const own = snapshotFor(state, 'play', CONTEXT, 'tok-new');
-      expect(own.you).toEqual({ nickname: 'Alice', token: 'tok-new' });
+      expect(own.you).toEqual({ nickname: 'Alice', token: 'tok-new', color: '#FF2E93', points: 6 });
       expect(own.yourStanding).toEqual({ points: 6, rank: 1 });
     });
 
@@ -4036,9 +4089,10 @@ describe('decide', () => {
       const { state, refusal } = decide(before, rejoin('Alice', 'tok-new'), 5_000);
 
       expect(refusal).toBeUndefined();
-      expect(snapshotFor(state, 'play', CONTEXT, 'tok-new').you).toEqual({
+      expect(snapshotFor(state, 'play', CONTEXT, 'tok-new').you).toMatchObject({
         nickname: 'Alice',
         token: 'tok-new',
+        points: 0,
       });
       expect(snapshotFor(state, 'host', CONTEXT).players).toEqual([
         { nickname: 'Bob', online: true, points: 0 },

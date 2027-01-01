@@ -55,9 +55,10 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
   play: {
     phase: 'joining',
     serverNow: 0,
-    you: { nickname: 'Alice', token: 'tok-1' },
+    you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 },
     round: null,
     reveal: null,
+    counts: null,
     yourGuesses: null,
     yourDrafts: null,
     revealedGuesses: null,
