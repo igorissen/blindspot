@@ -1559,6 +1559,16 @@ describe('the Host Console', () => {
         },
       );
 
+      it('drops an End Session confirm left open once no Round is left to end', () => {
+        receive(PLAYING);
+        click('More');
+        click('End Session');
+
+        receive(LAST_REVEAL);
+
+        expect(page().querySelector('[role="alertdialog"]')).toBeNull();
+      });
+
       it('keeps Tab inside the End Session confirm while it is open', async () => {
         receive(PLAYING);
         click('More');

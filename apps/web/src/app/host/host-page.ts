@@ -323,7 +323,6 @@ import { ConfirmDialog } from './confirm-dialog';
                   @if (snapshot.round; as round) {
                     <section aria-labelledby="reveal">
                       <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
-                      @if (!onlyResultsLeft()) {}
                       <ng-container
                         [ngTemplateOutlet]="trackDetails"
                         [ngTemplateOutletContext]="{ $implicit: round.track }"
@@ -337,7 +336,6 @@ import { ConfirmDialog } from './confirm-dialog';
                   @if (snapshot.round; as round) {
                     <section aria-labelledby="voided">
                       <h2 id="voided">Round {{ round.number }} voided</h2>
-                      @if (!onlyResultsLeft()) {}
                       <ng-container
                         [ngTemplateOutlet]="trackDetails"
                         [ngTemplateOutletContext]="{ $implicit: round.track }"
@@ -598,7 +596,8 @@ import { ConfirmDialog } from './confirm-dialog';
           </footer>
         }
 
-        @if (confirmingEnd()) {
+        <!-- Only while End Session applies: the confirm goes if the phase moves on. -->
+        @if (confirmingEnd() && moreMenu() === 'endSession') {
           <bs-confirm-dialog
             heading="End the Session?"
             confirmLabel="Yes, end it"
@@ -628,7 +627,13 @@ import { ConfirmDialog } from './confirm-dialog';
       --yellow: #ffd23f;
       --coral: #ff6b5b;
       --coral-text: #ff8f83;
+      --raised: #24104a;
+      --tint: rgb(255 255 255 / 8%);
+      --pink: #ff2e93;
+      --cyan: #1fe5ff;
+      --lime: #b6ff3b;
       --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
+      --body: 'Figtree Variable', Figtree, system-ui, sans-serif;
       position: fixed;
       inset: 0;
       overflow-y: auto;
@@ -636,7 +641,7 @@ import { ConfirmDialog } from './confirm-dialog';
       flex-direction: column;
       background: var(--stage);
       color: #fff;
-      font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
+      font-family: var(--body);
     }
 
     a {
@@ -675,7 +680,7 @@ import { ConfirmDialog } from './confirm-dialog';
       font-family: var(--display);
       font-weight: 900;
       font-size: 24px;
-      color: var(--title-color);
+      color: var(--pink);
       transform: skewX(-9deg);
     }
 
@@ -693,7 +698,7 @@ import { ConfirmDialog } from './confirm-dialog';
       gap: 8px;
       padding: 8px 16px;
       border-radius: 999px;
-      background: rgb(255 255 255 / 8%);
+      background: var(--tint);
       font-weight: 800;
       font-size: 15px;
     }
@@ -749,7 +754,7 @@ import { ConfirmDialog } from './confirm-dialog';
       min-width: 210px;
       padding: 8px;
       border-radius: 16px;
-      background: #24104a;
+      background: var(--raised);
       box-shadow: 0 18px 44px rgb(0 0 0 / 55%);
     }
 
@@ -769,7 +774,7 @@ import { ConfirmDialog } from './confirm-dialog';
     }
 
     .menu button:hover {
-      background: rgb(255 255 255 / 8%);
+      background: var(--tint);
     }
 
     .columns {
@@ -833,23 +838,22 @@ import { ConfirmDialog } from './confirm-dialog';
       font-weight: 800;
     }
 
-    /* The skipped-track toast, at the top of the window over the page. */
+    /* The skipped-track toast, over the top of the main column, staying there as it scrolls. */
     .toast {
-      position: fixed;
-      top: 92px;
-      left: 50%;
-      z-index: 3;
-      max-width: calc(100% - 32px);
+      position: sticky;
+      top: 16px;
+      z-index: 1;
+      align-self: center;
+      max-width: 100%;
       box-sizing: border-box;
       margin: 0;
       padding: 12px 22px;
       border-radius: 999px;
-      background: #24104a;
+      background: var(--raised);
       border: 2px solid var(--edge);
       box-shadow: 0 18px 44px rgb(0 0 0 / 55%);
       font-weight: 700;
       font-size: 16px;
-      transform: translateX(-50%);
     }
 
     .action-bar {
@@ -909,7 +913,7 @@ import { ConfirmDialog } from './confirm-dialog';
     }
 
     .main-button kbd {
-      font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
+      font-family: var(--body);
       font-weight: 800;
       font-size: 13px;
       padding: 6px 10px;
@@ -919,7 +923,7 @@ import { ConfirmDialog } from './confirm-dialog';
 
     .main-button:disabled {
       background: #3a2468;
-      color: #9c8bcb;
+      color: #b3a3e0;
       box-shadow: none;
       cursor: not-allowed;
     }
@@ -1503,9 +1507,9 @@ function storedVolume(): number {
 
 /** The dot beside each phase in the header: cyan, lime, pink, then yellow from the Reveal on. */
 const PHASE_DOTS: Record<Phase, string> = {
-  setup: 'var(--artist-color)',
-  joining: '#b6ff3b',
-  round: 'var(--title-color)',
+  setup: 'var(--cyan)',
+  joining: 'var(--lime)',
+  round: 'var(--pink)',
   reveal: 'var(--yellow)',
   voided: 'var(--yellow)',
   results: 'var(--yellow)',

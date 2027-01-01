@@ -2,6 +2,7 @@ import {
   afterNextRender,
   Component,
   DestroyRef,
+  DOCUMENT,
   ElementRef,
   inject,
   input,
@@ -16,7 +17,8 @@ let nextId = 0;
  * centred over the dimmed page, its question as `heading`, what the action does as its content, then
  * Cancel and the coral confirm button named `confirmLabel`. Focus moves to Cancel when it opens and
  * Tab stays inside it; once it closes, focus goes back to `returnFocus`, or else to what had it
- * before. Esc is the page's to handle: it closes the confirm as Cancel does.
+ * before. Esc is the page's to handle: it closes the confirm as Cancel does. It takes its colours and
+ * fonts from the Host Console's frame, so it opens only inside it.
  */
 @Component({
   selector: 'bs-confirm-dialog',
@@ -65,7 +67,7 @@ let nextId = 0;
       gap: 14px;
       padding: 28px;
       border-radius: 24px;
-      background: #24104a;
+      background: var(--raised);
       border: 2px solid var(--coral);
       box-shadow: 0 24px 60px rgb(0 0 0 / 60%);
     }
@@ -114,10 +116,11 @@ export class ConfirmDialog {
   readonly cancelled = output();
 
   protected readonly id = `confirm-${nextId++}`;
+  private readonly document = inject(DOCUMENT);
   private readonly dialog = viewChild.required<ElementRef<HTMLElement>>('dialog');
 
   constructor() {
-    const focusedBefore = document.activeElement;
+    const focusedBefore = this.document.activeElement;
     afterNextRender(() => this.buttons()[0].focus());
     inject(DestroyRef).onDestroy(() => {
       const target = this.returnFocus() ?? focusedBefore;
@@ -132,8 +135,8 @@ export class ConfirmDialog {
     const backwards = event instanceof KeyboardEvent && event.shiftKey;
     const edge = backwards ? first : last;
     if (
-      document.activeElement !== edge &&
-      this.dialog().nativeElement.contains(document.activeElement)
+      this.document.activeElement !== edge &&
+      this.dialog().nativeElement.contains(this.document.activeElement)
     )
       return;
     event.preventDefault();
