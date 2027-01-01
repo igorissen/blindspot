@@ -8,6 +8,7 @@ import {
   type NamedGuesses,
   type PlayerDrafts,
   type PlayerGuesses,
+  type RoundProgress,
   type RoundTimer,
   type TrackDetails,
   type UpNext,
@@ -32,6 +33,7 @@ import {
   isHostCall,
   nextTrack,
   tracksLeft,
+  whoRoundWaitsFor,
 } from './session.js';
 import type { Track } from '../../music/music-source.js';
 
@@ -70,6 +72,7 @@ const PROJECTIONS: {
     players: boardPlayerCards(state.players),
     round: state.round && roundTimer(state.round),
     race: race(state),
+    progress: roundProgress(state, now),
     reveal: revealed(state),
     revealedGuesses: revealedGuesses(state, (round, player) => ({
       ...judgedGuesses(state, round, player),
@@ -235,6 +238,20 @@ function race({ phase, round, players }: SessionState): RacingPlayer[] | null {
     online: isOnline(player),
     marks: byField((field) => raceMark(round, player.token, field)),
   }));
+}
+
+/**
+ * Where the Round stands, as the Board shows it above the countdown: "Round 3 of 6" and "4 of 6
+ * are done", counted by the rule that ends the Round early; `null` outside a Round.
+ */
+function roundProgress(state: SessionState, now: number): RoundProgress | null {
+  const waiting = whoRoundWaitsFor(state, now);
+  if (!waiting || !state.round) return null;
+  return {
+    roundCount: state.round.number + tracksLeft(state),
+    waitedFor: waiting.waitedFor.length,
+    done: waiting.done.length,
+  };
 }
 
 /**

@@ -47,7 +47,7 @@ The tracks the **Host** picks for a **Session**, each played in one **Round**.
 _Avoid_: Music source, tracklist, library
 
 **Round**:
-One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. It ends when its time runs out or its track ends, when the **Host** ends it, or as soon as every connected Player taking part in it has submitted or passed both fields of their **Guess**: a Player who joined during it, or has been offline for 10 seconds or more, is not waited for. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, but never the last one before the first Round, or void a Round, which then scores nothing and has no **Reveal**: the **Board** shows only that it was skipped, and the next Round takes its number.
+One track from the **Playlist** played to the **Players**, who guess it while it plays and see the answer at its **Reveal**. It ends when its time runs out or its track ends, when the **Host** ends it, or as soon as every connected Player taking part in it has submitted or passed both fields of their **Guess**: a Player who joined during it, or has been offline for 10 seconds or more, is not waited for. A Player who has submitted or passed both fields is _done_. A **Session** has at most one Round per track in its **Playlist**: the **Host** may skip a track before it plays, but never the last one before the first Round, or void a Round, which then scores nothing and has no **Reveal**: the **Board** shows only that it was skipped, and the next Round takes its number.
 _Avoid_: Turn, question, song
 
 **Guess**:
