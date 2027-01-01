@@ -51,24 +51,36 @@ async function expectStillUnderReducedMotion(board: Page, avatars: Locator): Pro
   await board.emulateMedia({ reducedMotion: null });
 }
 
-/**
- * Each avatar bobs: it runs one animation whose keyframes move it, and the second is one beat,
- * half of the 1 s bob, behind the first, as the design's alternate avatars are.
- */
-async function expectBobbing(avatars: Locator): Promise<void> {
+/** How each avatar moves on the beat: what its keyframes change, and how far apart the two run. */
+interface OnBeatMove {
+  /** Matches a transform in the animation's keyframes. */
+  transform: RegExp;
+  /** How far the second avatar's phase is behind the first's, as a share of the cycle. */
+  apart: number;
+}
+
+/** In Joining, alternate avatars bob up and back one beat, half of the 1 s bob, apart. */
+const BOB: OnBeatMove = { transform: /translateY/, apart: 0.5 };
+
+/** On the podium, the avatars pulse together on the beat. */
+const PULSE: OnBeatMove = { transform: /scale/, apart: 0 };
+
+/** Each avatar runs one animation whose keyframes move it, on the beat `move` describes. */
+async function expectOnBeat(avatars: Locator, move: OnBeatMove): Promise<void> {
   await expect(avatars).toHaveCount(PLAYERS.length);
   const [first, second] = await avatarAnimations(avatars);
   for (const animations of [first, second]) {
     expect(animations).toHaveLength(1);
-    expect(animations[0].transforms.some((transform) => /translateY/.test(transform))).toBe(true);
+    expect(animations[0].transforms.some((transform) => move.transform.test(transform))).toBe(true);
   }
   // Each avatar takes its phase from the snapshot it is created in: in Joining the second Player
   // joins on a later snapshot, whose clock offset may differ by a few milliseconds.
-  const apart = (((first[0].phase - second[0].phase) % 1) + 1) % 1;
-  expect(Math.abs(apart - 0.5)).toBeLessThan(0.05);
+  // How far the gap is from the one expected, as a share of the cycle, between -0.5 and 0.5.
+  const offBeat = ((((first[0].phase - second[0].phase - move.apart) % 1) + 1.5) % 1) - 0.5;
+  expect(Math.abs(offBeat)).toBeLessThan(0.05);
 }
 
-test('The Board’s avatars bob on the beat in Joining and on the podium, unless motion is reduced', async ({
+test('The Board’s avatars bob in Joining and pulse on the podium, on the beat, unless motion is reduced', async ({
   page: host,
   context,
   openPhone,
@@ -81,7 +93,7 @@ test('The Board’s avatars bob on the beat in Joining and on the podium, unless
   for (const nickname of PLAYERS) await join(await openPhone('pixel', '/play'), nickname);
 
   const joining = '.players [data-player-avatar]';
-  await expectBobbing(board.locator(joining));
+  await expectOnBeat(board.locator(joining), BOB);
   await expectStillUnderReducedMotion(board, board.locator(joining));
 
   // End Session mid-Round reveals it, then shows the Final results: both Players tie on 0 points.
@@ -91,7 +103,7 @@ test('The Board’s avatars bob on the beat in Joining and on the podium, unless
   await expect(board.locator('[data-phase]')).toHaveText('Results');
 
   const podium = '[data-podium] [data-player-avatar]';
-  await expectBobbing(board.locator(podium));
+  await expectOnBeat(board.locator(podium), PULSE);
   await expectStillUnderReducedMotion(board, board.locator(podium));
 
   // Leave the server's one Session in Setup for the next scenario.
