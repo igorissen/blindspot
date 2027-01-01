@@ -1053,12 +1053,11 @@ function endIfEveryoneFinished(state: SessionState, now: number): Decision {
  */
 function graceEnded(state: SessionState, token: PlayerToken, now: number): Decision {
   if (everyoneFinished(state, now)) return endRound(state, now);
-  const player = state.players.find((candidate) => candidate.token === token);
+  const waitedFor = whoRoundWaitsFor(state, now)?.waitedFor;
   const droppedFromRound =
-    state.phase === 'round' &&
+    !!waitedFor &&
     !!state.round?.playerTokens.includes(token) &&
-    !!player &&
-    isRejoinable(player, now);
+    !waitedFor.some((player) => player.token === token);
   return { state, effects: droppedFromRound ? [BROADCAST] : [] };
 }
 

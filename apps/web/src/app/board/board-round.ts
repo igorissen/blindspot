@@ -36,13 +36,13 @@ const CYAN_BAR_OFFSETS = [...PINK_BAR_OFFSETS].reverse();
   imports: [OnBeat],
   template: `
     <div class="round" [class.crowded]="raceCards().length > roomyPlayerCount">
-      @if (progress(); as progress) {
+      @if (counts(); as counts) {
         <div class="round-head">
           <p data-round-number class="round-number">
-            Round {{ progress.number }} of {{ progress.roundCount }}
+            Round {{ counts.number }} of {{ counts.roundCount }}
           </p>
           <p data-done-count class="done-count">
-            {{ progress.done }} of {{ progress.waitedFor }} are done
+            {{ counts.done }} of {{ counts.waitedFor }} are done
           </p>
         </div>
       }
@@ -302,7 +302,7 @@ const CYAN_BAR_OFFSETS = [...PINK_BAR_OFFSETS].reverse();
       gap: calc(10 * var(--px));
     }
 
-    /* Submission marks: outlined while open, filled once sent, dashed once passed. */
+    /* Race marks: outlined while open, filled once sent, dashed once passed. */
     .mark {
       display: flex;
       flex-direction: column;
@@ -434,10 +434,10 @@ export class BoardRound {
     return seconds === null ? null : { seconds, urgent: seconds <= URGENT_SECONDS };
   });
   /** The Round's header: "Round 3 of 6" and "4 of 6 are done". */
-  protected readonly progress = computed(() => {
-    const { round, progress } = this.snapshot();
-    return round && progress ? { number: round.number, ...progress } : null;
+  protected readonly counts = computed(() => {
+    const { round, counts } = this.snapshot();
+    return round && counts ? { number: round.number, ...counts } : null;
   });
-  /** Each Player's card in the submission race. */
+  /** Each Player's card in the Race. */
   protected readonly raceCards = computed(() => raceCards(this.snapshot()));
 }

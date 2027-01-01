@@ -320,11 +320,11 @@ export interface RoundTimer {
 }
 
 /**
- * A Round's progress as the Board shows it above the countdown: "Round 3 of 6" and "4 of 6 are
+ * What the Board shows above a Round's countdown: "Round 3 of 6" and "4 of 6 are
  * done". The counts come from the rule that ends a Round early, so they reach "6 of 6" exactly
  * when it ends.
  */
-export interface RoundProgress {
+export interface RoundCounts {
   /**
    * How many Rounds the Session has if every track left plays: this Round's number plus the tracks
    * with no Round yet. It shrinks when the Host skips a track or voids a Round.
@@ -432,7 +432,7 @@ export interface BoardSnapshot extends SnapshotBase {
    * While a Round is on, where it stands in the Session and how many of the Players it waits for
    * are done; `null` in every other phase.
    */
-  progress: RoundProgress | null;
+  counts: RoundCounts | null;
   /** The track, once the Round is revealed; `null` until then. */
   reveal: TrackDetails | null;
   /** Every Player's Guesses, in join order, once the Round is revealed; `null` until then. */

@@ -11,7 +11,7 @@ const RACING: BoardSnapshot = {
     { nickname: 'bob', color: '#1FE5FF', online: false },
   ],
   round: { number: 1, roundEndsAt: 31_000 },
-  progress: { roundCount: 6, waitedFor: 2, done: 1 },
+  counts: { roundCount: 6, waitedFor: 2, done: 1 },
   race: [
     {
       nickname: 'Alice',

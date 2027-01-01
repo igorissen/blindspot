@@ -26,7 +26,7 @@ const SETUP: BoardSnapshot = {
   players: [],
   round: null,
   race: null,
-  progress: null,
+  counts: null,
   reveal: null,
   revealedGuesses: null,
   standings: null,
@@ -215,7 +215,7 @@ describe('the Board', () => {
       phase: 'round',
       serverNow: 1_000,
       round: { number: 1, roundEndsAt: 31_000 },
-      progress: { roundCount: 6, waitedFor: 2, done: 0 },
+      counts: { roundCount: 6, waitedFor: 2, done: 0 },
     };
     /** The first Round's Reveal. */
     const REVEALED: BoardSnapshot = {
@@ -318,7 +318,7 @@ describe('the Board', () => {
       emit(SNAPSHOT_EVENT, {
         ...ROUND,
         round: { number: 3, roundEndsAt: 31_000 },
-        progress: { roundCount: 6, waitedFor: 6, done: 4 },
+        counts: { roundCount: 6, waitedFor: 6, done: 4 },
       });
 
       expect(text('[data-round-number]')).toBe('Round 3 of 6');

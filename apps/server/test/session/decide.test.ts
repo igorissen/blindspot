@@ -676,7 +676,7 @@ describe('decide', () => {
           ],
           round: null,
           race: null,
-          progress: null,
+          counts: null,
           reveal: null,
           revealedGuesses: null,
           standings: null,
@@ -1181,25 +1181,25 @@ describe('decide', () => {
       });
 
       describe('what the Board counts as done', () => {
-        const progressAt = (state: SessionState, now: number) =>
-          snapshotFor(state, 'board', { ...CONTEXT, now }).progress;
+        const countsAt = (state: SessionState, now: number) =>
+          snapshotFor(state, 'board', { ...CONTEXT, now }).counts;
 
         it('still counts a Player offline for less than 10 s among those the Round waits for, and no longer after', () => {
           const offline = play(aliceFinished(), [6_000, disconnect('tok-2')]);
 
-          expect(progressAt(offline, 15_999)).toMatchObject({ waitedFor: 2, done: 1 });
-          expect(progressAt(offline, 16_000)).toMatchObject({ waitedFor: 1, done: 1 });
+          expect(countsAt(offline, 15_999)).toMatchObject({ waitedFor: 2, done: 1 });
+          expect(countsAt(offline, 16_000)).toMatchObject({ waitedFor: 1, done: 1 });
         });
 
         it('does not count a Player who joined during the Round', () => {
           const withCarol = play(aliceFinished(), [5_200, join('Carol', 'tok-3')]);
 
-          expect(progressAt(withCarol, 6_000)).toMatchObject({ waitedFor: 2, done: 1 });
+          expect(countsAt(withCarol, 6_000)).toMatchObject({ waitedFor: 2, done: 1 });
         });
 
         it('ends the Round early with the Guess that makes every Player it waits for done', () => {
           const almost = play(aliceFinished(), [5_200, passGuess('tok-2', 'title')]);
-          expect(progressAt(almost, 5_900)).toEqual({ roundCount: 10, waitedFor: 2, done: 1 });
+          expect(countsAt(almost, 5_900)).toEqual({ roundCount: 10, waitedFor: 2, done: 1 });
 
           expect(decide(almost, passGuess('tok-2', 'artist'), 6_000).state.phase).toBe('reveal');
         });
@@ -1211,7 +1211,7 @@ describe('decide', () => {
             [5_100, passGuess('tok-1', 'title')],
             [15_000, graceEnded('tok-2')],
           );
-          expect(progressAt(offline, 15_000)).toEqual({ roundCount: 10, waitedFor: 1, done: 0 });
+          expect(countsAt(offline, 15_000)).toEqual({ roundCount: 10, waitedFor: 1, done: 0 });
 
           expect(decide(offline, passGuess('tok-1', 'artist'), 15_100).state.phase).toBe('reveal');
         });
@@ -1223,7 +1223,7 @@ describe('decide', () => {
 
           expect(state.phase).toBe('round');
           expect(effects).toEqual([{ type: 'broadcast' }]);
-          expect(progressAt(state, 16_000)).toMatchObject({ waitedFor: 1, done: 0 });
+          expect(countsAt(state, 16_000)).toMatchObject({ waitedFor: 1, done: 0 });
         });
       });
 
@@ -1544,26 +1544,26 @@ describe('decide', () => {
       });
 
       it('tells the Board the Round is 1 of 10 in a Session of ten tracks, even before the track plays', () => {
-        expect(snapshotFor(starting(), 'board', CONTEXT).progress).toMatchObject({
+        expect(snapshotFor(starting(), 'board', CONTEXT).counts).toMatchObject({
           roundCount: 10,
         });
-        expect(snapshotFor(playing(), 'board', CONTEXT).progress).toMatchObject({
+        expect(snapshotFor(playing(), 'board', CONTEXT).counts).toMatchObject({
           roundCount: 10,
         });
       });
 
       it('tells the Board how many Players the Round waits for and how many of them are done', () => {
         const board = (state: SessionState) =>
-          snapshotFor(state, 'board', { ...CONTEXT, now: 6_000 }).progress;
+          snapshotFor(state, 'board', { ...CONTEXT, now: 6_000 }).counts;
         expect(board(playing())).toMatchObject({ waitedFor: 2, done: 0 });
         // Bob has sent his artist but not his title: not done yet.
         expect(board(guessed())).toMatchObject({ waitedFor: 2, done: 1 });
       });
 
-      it('shows the Board no Round progress outside a Round', () => {
-        expect(snapshotFor(ready(), 'board', CONTEXT).progress).toBeNull();
+      it('shows the Board no Round counts outside a Round', () => {
+        expect(snapshotFor(ready(), 'board', CONTEXT).counts).toBeNull();
         const revealed = decide(guessed(), { type: 'endRound' }, 10_000).state;
-        expect(snapshotFor(revealed, 'board', CONTEXT).progress).toBeNull();
+        expect(snapshotFor(revealed, 'board', CONTEXT).counts).toBeNull();
       });
 
       it('shows a Player who has not joined no Guesses', () => {
@@ -2220,7 +2220,7 @@ describe('decide', () => {
       });
 
       it('tells the Board the Session has one Round fewer after the Host skips a track', () => {
-        expect(snapshotFor(firstRoundPlaying(), 'board', CONTEXT).progress?.roundCount).toBe(10);
+        expect(snapshotFor(firstRoundPlaying(), 'board', CONTEXT).counts?.roundCount).toBe(10);
         const revealed = firstRevealed();
         const skipped = decide(
           revealed,
@@ -2232,7 +2232,7 @@ describe('decide', () => {
 
         expect(snapshotFor(next, 'board', CONTEXT)).toMatchObject({
           round: { number: 2 },
-          progress: { roundCount: 9 },
+          counts: { roundCount: 9 },
         });
       });
 
@@ -2492,10 +2492,10 @@ describe('decide', () => {
       const state = after(before, [3_200, failed(before)]);
 
       // The failed track was skipped, so the Session has one Round fewer.
-      const { progress, ...board } = snapshotFor(state, 'board', CONTEXT);
-      const { progress: progressBefore, ...boardBefore } = snapshotFor(before, 'board', CONTEXT);
+      const { counts, ...board } = snapshotFor(state, 'board', CONTEXT);
+      const { counts: countsBefore, ...boardBefore } = snapshotFor(before, 'board', CONTEXT);
       expect(board).toEqual(boardBefore);
-      expect(progress).toEqual({ ...progressBefore, roundCount: progressBefore!.roundCount - 1 });
+      expect(counts).toEqual({ ...countsBefore, roundCount: countsBefore!.roundCount - 1 });
       expect(snapshotFor(state, 'play', CONTEXT, 'tok-1')).toEqual(
         snapshotFor(before, 'play', CONTEXT, 'tok-1'),
       );
@@ -3618,13 +3618,13 @@ describe('decide', () => {
     });
 
     it('tells the Board the next Round reuses the voided Round’s number, out of one Round fewer', () => {
-      expect(snapshotFor(firstRoundPlaying(), 'board', CONTEXT).progress?.roundCount).toBe(10);
+      expect(snapshotFor(firstRoundPlaying(), 'board', CONTEXT).counts?.roundCount).toBe(10);
 
       const next = decide(voided(), { type: 'startRound' }, 10_000).state;
 
       expect(snapshotFor(next, 'board', CONTEXT)).toMatchObject({
         round: { number: 1 },
-        progress: { roundCount: 9 },
+        counts: { roundCount: 9 },
       });
     });
 
