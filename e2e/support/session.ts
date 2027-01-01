@@ -26,7 +26,10 @@ export async function join(phone: Page, nickname: string): Promise<void> {
   await expect(phone.getByText(nickname, { exact: true })).toBeVisible();
 }
 
-/** Ends the Session from a Reveal on the Host Console, confirming it, and shows the Final results. */
+/**
+ * Ends the Session from a Round or a Reveal on the Host Console, confirming it, and shows the Final
+ * results: ending it mid-Round reveals that Round first.
+ */
 export async function showFinalResults(host: Page): Promise<void> {
   await host.getByRole('button', { name: 'More' }).click();
   await host.getByRole('menuitem', { name: 'End Session' }).click();
