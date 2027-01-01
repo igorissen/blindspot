@@ -799,6 +799,7 @@ import { PlayerAvatar } from './player-avatar';
     './host-joining.css',
     './host-players.css',
     './host-reveal.css',
+    './host-results.css',
   ],
   styles: `
     /*
@@ -1214,129 +1215,6 @@ import { PlayerAvatar } from './player-avatar';
     .sign-in .premium {
       font-size: 15px;
       color: #9c8bcb;
-    }
-
-    /* Final results: the Standings in a centred column, from the "Host: final results" artboard. */
-    .results {
-      width: 100%;
-      max-width: 760px;
-      margin: 16px auto 0;
-      display: flex;
-      flex-direction: column;
-      gap: 28px;
-    }
-
-    .results-heading {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .results-heading h2 {
-      margin: 0;
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: 52px;
-      line-height: 1.05;
-      transform: skewX(-9deg);
-      transform-origin: 0 50%;
-    }
-
-    .results-heading p {
-      margin: 0;
-      font-size: 18px;
-      color: var(--muted);
-    }
-
-    .standings {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-
-    .standings li {
-      --avatar: 44px;
-      display: grid;
-      grid-template-columns: 56px var(--avatar) minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 18px;
-      padding: 6px 28px 6px 10px;
-      border-radius: 999px;
-      background: rgb(255 255 255 / 4%);
-      border: 2px solid transparent;
-    }
-
-    .standings .rank {
-      text-align: center;
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: 22px;
-      color: var(--muted);
-    }
-
-    .standings .avatar {
-      width: var(--avatar);
-      height: var(--avatar);
-      border-radius: 50%;
-      background: var(--player-color);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: var(--display);
-      font-weight: 900;
-      font-size: 20px;
-      color: var(--stage);
-    }
-
-    .standings .nickname {
-      min-width: 0;
-      font-weight: 800;
-      font-size: 18px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .standings .points {
-      font-family: var(--display);
-      font-weight: 800;
-      font-size: 20px;
-      color: var(--yellow);
-      white-space: nowrap;
-    }
-
-    /* Ranks 1–3: larger, in a row tinted and outlined in the Player's colour. The rank takes a
-       tenth of white so that every neon colour, the blue included, reads at 4.5:1 on the tint. */
-    .standings [data-podium] {
-      --avatar: 56px;
-      padding: 10px 28px 10px 10px;
-      background: color-mix(in srgb, var(--player-color) 12%, var(--stage));
-      border-color: var(--player-color);
-    }
-
-    .standings [data-podium] .rank {
-      font-size: 30px;
-      color: color-mix(in srgb, var(--player-color), #fff 10%);
-    }
-
-    .standings [data-podium] .nickname {
-      font-size: 22px;
-    }
-
-    @media (max-width: 600px) {
-      .results-heading h2 {
-        font-size: 40px;
-      }
-
-      .standings li,
-      .standings [data-podium] {
-        grid-template-columns: 36px var(--avatar) minmax(0, 1fr) auto;
-        gap: 12px;
-        padding-right: 18px;
-      }
     }
   `,
 })
