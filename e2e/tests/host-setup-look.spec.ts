@@ -83,18 +83,16 @@ test('The settings column sits beside the picker: Round length, Start position r
   // Start position as large radio rows; Offset dimmed unless Fixed offset is chosen.
   const fixed = drawer.getByRole('radio', { name: 'Fixed offset' });
   const chosen = (await drawer.getByRole('radio', { checked: true }).getAttribute('value'))!;
-  const row = (await drawer.locator('label', { has: fixed }).boundingBox())!;
+  const fixedRow = drawer.locator('label', { hasText: 'Fixed offset' });
+  const row = (await fixedRow.boundingBox())!;
   expect(row.height).toBeGreaterThanOrEqual(46);
   await drawer.getByRole('radio', { name: 'From the start' }).check();
   await expect(drawer.locator('[data-offset]')).toHaveCSS('opacity', '0.5');
-  await expect(drawer.getByLabel('Offset')).toBeDisabled();
+  await expect(drawer.getByLabel('Offset', { exact: true })).toBeDisabled();
   await fixed.check();
   await expect(drawer.locator('[data-offset]')).toHaveCSS('opacity', '1');
-  await expect(drawer.getByLabel('Offset')).toBeEnabled();
-  await expect(drawer.locator('label', { has: fixed })).toHaveCSS(
-    'background-color',
-    'rgba(255, 210, 63, 0.12)',
-  );
+  await expect(drawer.getByLabel('Offset', { exact: true })).toBeEnabled();
+  await expect(fixedRow).toHaveCSS('background-color', 'rgba(255, 210, 63, 0.12)');
 
   // Scenarios share one server: leave the start position as it was.
   await drawer.locator(`input[type="radio"][value="${chosen}"]`).check();
