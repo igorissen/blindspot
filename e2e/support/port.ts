@@ -22,10 +22,10 @@ async function savedPort(file: string): Promise<number | undefined> {
  * and it can listen on every interface, as the server does.
  */
 async function isFree(port: number): Promise<boolean> {
-  return !(await answers(port)) && (await canListen(port));
+  return !(await somethingAnswersOn(port)) && (await canListen(port));
 }
 
-function answers(port: number): Promise<boolean> {
+function somethingAnswersOn(port: number): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = connect(port, '127.0.0.1');
     socket.once('connect', () => {

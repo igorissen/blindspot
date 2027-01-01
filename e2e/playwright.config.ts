@@ -11,9 +11,11 @@ const SMOKE = 'displays.spec.ts';
  * Playwright loads this config again in every worker: they inherit the port through the environment
  * instead of picking one while the server already holds it.
  */
-process.env['BLINDSPOT_PORT'] ||= String(
-  await e2ePort(fileURLToPath(new URL('.port', import.meta.url))),
-);
+if (!process.env['BLINDSPOT_PORT']?.trim()) {
+  process.env['BLINDSPOT_PORT'] = String(
+    await e2ePort(fileURLToPath(new URL('.port', import.meta.url))),
+  );
+}
 const ORIGIN = `http://127.0.0.1:${process.env['BLINDSPOT_PORT']}`;
 
 /**
