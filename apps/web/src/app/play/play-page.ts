@@ -149,11 +149,11 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 [track]="snapshot.reveal"
                 [clockOffset]="clockOffset()"
               />
-            } @else if (snapshot.phase === 'results' && snapshot.yourStanding) {
+            } @else if (snapshot.phase === 'results' && snapshot.yourStanding && snapshot.winners) {
               <bs-phone-results
                 [you]="you"
                 [standing]="snapshot.yourStanding"
-                [winners]="snapshot.winners ?? []"
+                [winners]="snapshot.winners"
                 [clockOffset]="clockOffset()"
               />
             } @else {

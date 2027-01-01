@@ -110,7 +110,7 @@ const NAME_LIST = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjuncti
     }
 
     .rank-heading {
-      margin-top: 56px;
+      margin-top: 70px;
       font-size: 20px;
       color: var(--muted);
     }
@@ -271,8 +271,16 @@ export class PhoneResults {
       ? this.winners().filter(({ nickname }) => nickname !== this.you().nickname)
       : this.winners();
     if (shown.length === 0) return null;
-    const label = won ? 'Tied with' : shown.length === 1 ? 'Winner' : 'Winners';
     const names = NAME_LIST.format(shown.map(({ nickname }) => nickname));
-    return { label, names: `${names}, ${pointsLabel(shown[0].points)}` };
+    return {
+      label: cardLabel(won, shown.length),
+      names: `${names}, ${pointsLabel(shown[0].points)}`,
+    };
   });
+}
+
+/** The Winner card's label: who it lists, to a Player who won or to one who didn't. */
+function cardLabel(won: boolean, shown: number): string {
+  if (won) return 'Tied with';
+  return shown === 1 ? 'Winner' : 'Winners';
 }

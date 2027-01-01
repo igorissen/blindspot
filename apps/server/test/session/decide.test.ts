@@ -3350,6 +3350,7 @@ describe('decide', () => {
       });
 
       it('shows a Player no winners outside the Results', () => {
+        expect(snapshotFor(loaded(TEN), 'play', CONTEXT, 'tok-1').winners).toBeNull();
         expect(snapshotFor(firstRevealed(), 'play', CONTEXT, 'tok-1').winners).toBeNull();
         expect(snapshotFor(firstRoundPlaying(), 'play', CONTEXT, 'tok-1').winners).toBeNull();
       });

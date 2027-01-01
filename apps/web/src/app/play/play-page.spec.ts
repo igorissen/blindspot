@@ -957,6 +957,7 @@ describe('the Player Controller', () => {
       phase: 'results',
       you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 },
       yourStanding: { points: 7, rank: 2, playerCount: 3 },
+      winners: [{ nickname: 'Léa', points: 15 }],
     };
     const part = (name: string) => words(page().querySelector(`[data-${name}]`));
     const winnerCard = () => page().querySelector('[data-winner-card]');
