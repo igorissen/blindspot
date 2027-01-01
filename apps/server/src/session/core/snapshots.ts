@@ -23,6 +23,7 @@ import {
   type SnapshotFor,
   type OwnRoundScore,
   type OwnStanding,
+  type Winner,
 } from '@blindspot/shared';
 import { finalStandings, type PlayerStanding, sessionPoints, standings } from './score.js';
 import {
@@ -99,6 +100,7 @@ const PROJECTIONS: {
     yourStanding: playerToken ? ownStanding(state, playerToken) : null,
     yourRoundScore: playerToken ? ownRoundScore(state, playerToken) : null,
     tracksLeft: tracksLeft(state),
+    winners: winners(state),
   }),
 };
 
@@ -166,6 +168,18 @@ function ownStanding(state: SessionState, token: PlayerToken): OwnStanding | nul
   const ranked = revealedStandings(state);
   const own = ranked?.find(({ player }) => player.token === token);
   return ranked && own ? { points: own.points, rank: own.rank, playerCount: ranked.length } : null;
+}
+
+/**
+ * The Players at rank 1 in the final Standings, with their points, at the Results: the Nicknames
+ * and points the Board shows too, never tokens. `null` before the Results.
+ */
+function winners(state: SessionState): Winner[] | null {
+  return (
+    resultsStandings(state)
+      ?.filter(({ rank }) => rank === 1)
+      .map(({ player, points }) => ({ nickname: player.nickname, points })) ?? null
+  );
 }
 
 /**

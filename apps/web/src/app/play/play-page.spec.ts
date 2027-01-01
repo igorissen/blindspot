@@ -26,6 +26,7 @@ const JOINING: PlayerSnapshot = {
   yourStanding: null,
   yourRoundScore: null,
   tracksLeft: 0,
+  winners: null,
 };
 const SETUP: PlayerSnapshot = { ...JOINING, phase: 'setup' };
 
@@ -957,19 +958,119 @@ describe('the Player Controller', () => {
       you: { nickname: 'Alice', token: 'tok-1', color: '#FF2E93', points: 0 },
       yourStanding: { points: 7, rank: 2, playerCount: 3 },
     };
-    const finalRank = () => words(page().querySelector('[data-final-rank]'));
+    const part = (name: string) => words(page().querySelector(`[data-${name}]`));
+    const winnerCard = () => page().querySelector('[data-winner-card]');
 
-    it('shows the Player their final rank and points', () => {
-      receive(RESULTS);
+    it('shows the Player where they finished, out of how many, with their points', () => {
+      receive({ ...RESULTS, winners: [{ nickname: 'Léa', points: 15 }] });
 
-      expect(finalRank()).toBe('Final rank 2 · 7 points');
+      expect(part('rank-heading')).toBe('You finished');
+      expect(part('final-rank')).toBe('2');
+      expect(part('final-points')).toBe('out of 3, with 7 points');
       expect(page().querySelector('[data-your-grade]')).toBeNull();
     });
 
-    it('cheers a Player who finished first', () => {
-      receive({ ...RESULTS, yourStanding: { points: 9, rank: 1, playerCount: 3 } });
+    it('says "1 point" for a single point', () => {
+      receive({ ...RESULTS, yourStanding: { points: 1, rank: 2, playerCount: 3 } });
 
-      expect(finalRank()).toBe('You won! Final rank 1 · 9 points');
+      expect(part('final-points')).toBe('out of 3, with 1 point');
+    });
+
+    it('draws the rank in the Player’s own neon colour', () => {
+      receive(RESULTS);
+
+      const circle = page().querySelector('[data-rank-circle]') as HTMLElement;
+      expect(circle.style.getPropertyValue('--player-color')).toBe('#FF2E93');
+    });
+
+    it('shows the shared rank of Players level with others', () => {
+      receive({ ...RESULTS, yourStanding: { points: 3, rank: 3, playerCount: 4 } });
+
+      expect(part('final-rank')).toBe('3');
+    });
+
+    it('shows the winner and their points', () => {
+      receive({ ...RESULTS, winners: [{ nickname: 'Léa', points: 15 }] });
+
+      expect(part('winner-label')).toBe('Winner');
+      expect(part('winners')).toBe('Léa, 15 points');
+    });
+
+    it.each([
+      [['Léa', 'Sam'], 'Léa and Sam, 15 points'],
+      [['Léa', 'Sam', 'Noor'], 'Léa, Sam and Noor, 15 points'],
+    ])('lists every Player sharing rank 1 as the Winners: %j', (nicknames, expected) => {
+      receive({
+        ...RESULTS,
+        winners: nicknames.map((nickname) => ({ nickname, points: 15 })),
+      });
+
+      expect(part('winner-label')).toBe('Winners');
+      expect(part('winners')).toBe(expected);
+    });
+
+    it('cheers a Player who won, with no Winner card', () => {
+      receive({
+        ...RESULTS,
+        yourStanding: { points: 9, rank: 1, playerCount: 3 },
+        winners: [{ nickname: 'Alice', points: 9 }],
+      });
+
+      expect(part('rank-heading')).toBe('You won!');
+      expect(part('final-rank')).toBe('1');
+      expect(winnerCard()).toBeNull();
+    });
+
+    it('shows a Player tied at rank 1 the others they are tied with', () => {
+      receive({
+        ...RESULTS,
+        yourStanding: { points: 9, rank: 1, playerCount: 3 },
+        winners: [
+          { nickname: 'Sam', points: 9 },
+          { nickname: 'Alice', points: 9 },
+        ],
+      });
+
+      expect(part('rank-heading')).toBe('You won!');
+      expect(part('winner-label')).toBe('Tied with');
+      expect(part('winners')).toBe('Sam, 9 points');
+    });
+
+    it('thanks the Player, and keeps the keep-screen-on tip', () => {
+      receive(RESULTS);
+
+      expect(text()).toContain('Thanks for playing. The Host can start a new Session.');
+      expect(text()).toContain('Keep your screen on so you stay in the Session.');
+    });
+
+    it('shows their avatar and Nickname, with no points, heading, phase or "Joined as" in sight', () => {
+      receive(RESULTS);
+
+      expect(words(page().querySelector('bs-phone-header [data-you]'))).toBe('Alice');
+      expect(page().querySelector('[data-player-avatar]')?.textContent).toBe('A');
+      expect(page().querySelector('h1')?.classList).toContain('visually-hidden');
+      expect(page().querySelector('[data-phase]')?.classList).toContain('visually-hidden');
+      expect(text()).not.toContain('Joined as');
+    });
+
+    it('lets confetti fall behind the screen, hidden from assistive technology', () => {
+      receive(RESULTS);
+
+      const confetti = page().querySelector('[data-confetti]') as HTMLElement;
+      expect(confetti.getAttribute('aria-hidden')).toBe('true');
+      expect(confetti.children.length).toBe(18);
+    });
+
+    it('lands a Player who finds their rank on the same screen', async () => {
+      receive({ ...RESULTS, you: null, yourStanding: null });
+      socket.nextAck({ ok: true });
+
+      join('Alice');
+      await settle();
+      receive({ ...RESULTS, winners: [{ nickname: 'Léa', points: 15 }] });
+
+      expect(part('rank-heading')).toBe('You finished');
+      expect(part('final-points')).toBe('out of 3, with 7 points');
     });
 
     it('tells a Controller with no Player that the Session has ended, and offers to find their rank', () => {

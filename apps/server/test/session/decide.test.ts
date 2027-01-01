@@ -3328,6 +3328,32 @@ describe('decide', () => {
         });
       });
 
+      it('shows each Player the winner at the Results, with their points', () => {
+        expect(snapshotFor(tieBroken(), 'play', CONTEXT, 'tok-3').winners).toEqual([
+          { nickname: 'Bob', points: 3 },
+        ]);
+      });
+
+      it('shows each Player every winner when Players share rank 1, in Standings order', () => {
+        const state = resultsAfter({
+          steps: [
+            ['tok-1', 'title', 'right', 5],
+            ['tok-2', 'artist', 'right', 5],
+            ['tok-3', 'title', 'right', 6],
+          ],
+        });
+
+        expect(snapshotFor(state, 'play', CONTEXT, 'tok-4').winners).toEqual([
+          { nickname: 'Alice', points: 3 },
+          { nickname: 'Bob', points: 3 },
+        ]);
+      });
+
+      it('shows a Player no winners outside the Results', () => {
+        expect(snapshotFor(firstRevealed(), 'play', CONTEXT, 'tok-1').winners).toBeNull();
+        expect(snapshotFor(firstRoundPlaying(), 'play', CONTEXT, 'tok-1').winners).toBeNull();
+      });
+
       it('shows the Host Console the final Standings at the Results, and none before', () => {
         expect(snapshotFor(tieBroken(), 'host', CONTEXT).standings).toEqual([
           { nickname: 'Bob', points: 3, rank: 1 },

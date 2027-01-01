@@ -73,7 +73,8 @@ test('A Player whose phone lost their token rejoins under their Nickname, and ag
   const atResults = await openPhone('iphone', '/play');
   await waitForRejoinOffer(atResults, 'Alice', 'Find my rank');
   await atResults.getByRole('button', { name: 'Rejoin' }).click();
-  await expect(atResults.locator('[data-final-rank]')).toContainText('Final rank');
+  await expect(atResults.locator('[data-rank-heading]')).toBeVisible();
+  await expect(atResults.locator('[data-final-points]')).toContainText('out of 2');
 
   // A New Session leaves the shared server in Setup for the next scenario.
   await host.getByRole('button', { name: 'New Session' }).click();

@@ -65,6 +65,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     yourStanding: null,
     yourRoundScore: null,
     tracksLeft: 0,
+    winners: null,
   },
 };
 

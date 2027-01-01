@@ -468,6 +468,12 @@ export interface OwnStanding extends Standing {
   playerCount: number;
 }
 
+/** A Player at rank 1 in the final Standings, as the Player Controllers show them at the Results. */
+export interface Winner {
+  nickname: string;
+  points: number;
+}
+
 export interface PlayerSnapshot extends SnapshotBase {
   /** The Player this Controller belongs to, `null` until they join. */
   you: OwnPlayer | null;
@@ -504,6 +510,11 @@ export interface PlayerSnapshot extends SnapshotBase {
    * come next, not a Round.
    */
   tracksLeft: number;
+  /**
+   * Every Player at rank 1 in the final Standings, in Standings order, at the Results: the Board
+   * shows them too. `null` in every other phase.
+   */
+  winners: Winner[] | null;
 }
 
 /** The snapshot each display receives on the `snapshot` event, filtered for its role. */

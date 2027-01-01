@@ -59,9 +59,17 @@ test('A full Session: two Rounds, End Session, Final results on a podium, then a
   await expect(board.locator('[data-rank="1"] .nickname')).toHaveText(['Alice']);
   await expect(board.locator('[data-rank="2"] .nickname')).toHaveText(['Carol']);
   await expect(board.locator('[data-rank="3"] .nickname')).toHaveText(['Bob']);
-  await expect(alice.locator('[data-final-rank]')).toHaveText('You won! Final rank 1 · 6 points');
-  await expect(carol.locator('[data-final-rank]')).toHaveText('Final rank 2 · 3 points');
-  await expect(bob.locator('[data-final-rank]')).toHaveText('Final rank 3 · 2 points');
+  await expect(alice.locator('[data-rank-heading]')).toHaveText('You won!');
+  await expect(alice.locator('[data-final-rank]')).toHaveText('1');
+  await expect(alice.locator('[data-final-points]')).toHaveText('out of 3, with 6 points');
+  await expect(alice.locator('[data-winner-card]')).toHaveCount(0);
+  await expect(carol.locator('[data-rank-heading]')).toHaveText('You finished');
+  await expect(carol.locator('[data-final-rank]')).toHaveText('2');
+  await expect(carol.locator('[data-final-points]')).toHaveText('out of 3, with 3 points');
+  await expect(carol.locator('[data-winner-label]')).toHaveText('Winner');
+  await expect(carol.locator('[data-winners]')).toHaveText('Alice, 6 points');
+  await expect(bob.locator('[data-final-rank]')).toHaveText('3');
+  await expect(bob.locator('[data-final-points]')).toHaveText('out of 3, with 2 points');
 
   // A New Session keeps the Playlist and sends every phone back to wait for it.
   await host.getByRole('button', { name: 'New Session' }).click();

@@ -10,10 +10,10 @@ import { clockOffsetOf } from '../session/countdown';
 import { OnBeat } from '../session/on-beat';
 import { perField } from '../session/guess-fields';
 import { PhoneJoined } from './phone-joined';
+import { PhoneResults } from './phone-results';
 import { PhoneReveal } from './phone-reveal';
 import { PlayRound } from './play-round';
 import { phaseLabel } from '../session/phase-label';
-import { pointsLabel } from '../session/score-labels';
 import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
 
 /**
@@ -29,8 +29,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * either is used. What the Player types goes to the server as a
  * draft, auto-submitted if the Round ends before they send it. At the Reveal it shows the
  * "Phone: Reveal" design (#112, PhoneReveal): the track, the Player's own Grade, points and
- * Guesses, and their rank. A Player who joined during a Round is told they play from the next one. At the Results it shows the
- * Player's final rank. A voided Round shows it was skipped and scored nothing. A Player the Host
+ * Guesses, and their rank. A Player who joined during a Round is told they play from the next one.
+ * At the Results it shows the "Phone: final results" design (#113, PhoneResults): the Player's
+ * final rank, and who won. A voided Round shows it was skipped and scored nothing. A Player the Host
  * removes is told so, then offered the join screen again. A Player whose stored token the server no
  * longer knows, after a restart or a New Session, is told their Session ended and offered the join screen.
  * A Player whose phone lost their token, and who types their Nickname while they are offline, is
@@ -40,7 +41,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
-  imports: [NgTemplateOutlet, OnBeat, PhoneJoined, PhoneReveal, PlayRound],
+  imports: [NgTemplateOutlet, OnBeat, PhoneJoined, PhoneResults, PhoneReveal, PlayRound],
   template: `
     <ng-template #title>
       <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
@@ -148,6 +149,13 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
                 [track]="snapshot.reveal"
                 [clockOffset]="clockOffset()"
               />
+            } @else if (snapshot.phase === 'results' && snapshot.yourStanding) {
+              <bs-phone-results
+                [you]="you"
+                [standing]="snapshot.yourStanding"
+                [winners]="snapshot.winners ?? []"
+                [clockOffset]="clockOffset()"
+              />
             } @else {
               <p>
                 Joined as <strong>{{ you.nickname }}</strong>
@@ -156,14 +164,6 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             <!-- Only a Player who took part in the voided Round has Guesses of their own in it. -->
             @if (snapshot.phase === 'voided' && snapshot.yourGuesses) {
               <p data-voided>Skipped, no points</p>
-            }
-            @if (snapshot.phase === 'results' && snapshot.yourStanding; as standing) {
-              <p data-final-rank>
-                @if (standing.rank === 1) {
-                  <strong>You won!</strong>
-                }
-                Final rank {{ standing.rank }} · {{ pointsLabel(standing.points) }}
-              </p>
             }
             <p class="tip">Keep your screen on so you stay in the Session.</p>
           }
@@ -450,7 +450,6 @@ export default class PlayPage {
     return this.joinError();
   });
   protected readonly nicknameLimits = NICKNAME_LIMITS;
-  protected readonly pointsLabel = pointsLabel;
   /**
    * What the Player has typed in each field and not sent yet. Each Round starts from the Drafts the
    * server kept, so a reload mid-Round restores them; a later snapshot never overwrites typing.
