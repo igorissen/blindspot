@@ -170,8 +170,9 @@ describe('the Host Console', () => {
   const playlistStatus = () => page().querySelector('[data-playlist-status]')?.textContent?.trim();
 
   function button(name: string): HTMLButtonElement {
-    const found = [...page().querySelectorAll('button')].find((candidate) =>
-      candidate.textContent?.includes(name),
+    const found = [...page().querySelectorAll('button')].find(
+      (candidate) =>
+        candidate.getAttribute('aria-label') === name || candidate.textContent?.includes(name),
     );
     if (!found) throw new Error(`No button named ${name}`);
     return found;
@@ -463,7 +464,7 @@ describe('the Host Console', () => {
     it('goes back to Setup from the ⋯ menu', () => {
       expect(text()).not.toContain('Back to Setup');
 
-      click('⋯');
+      click('More');
       click('Back to Setup');
 
       expect(socket.sent).toContainEqual({ type: 'backToSetup' });
@@ -578,7 +579,9 @@ describe('the Host Console', () => {
       ])('is the one main button in %s: %s', (_, label, snapshot) => {
         receive(snapshot);
 
-        expect(main().map((found) => found.textContent?.trim())).toEqual([label]);
+        // Its "Space" key cap is hidden from its name: aria-keyshortcuts says it instead.
+        expect(main().map((found) => nameOf(found))).toEqual([label]);
+        expect(main()[0].querySelector('kbd[aria-hidden="true"]')?.textContent).toBe('Space');
       });
 
       it('is not there while the Host is signed out of Spotify', () => {
@@ -627,7 +630,7 @@ describe('the Host Console', () => {
 
       it('does nothing on Space while the ⋯ menu is open', () => {
         receive(PLAYING);
-        click('⋯');
+        click('More');
 
         space();
 
@@ -1095,7 +1098,7 @@ describe('the Host Console', () => {
         expect(text()).toContain('No points this Round.');
         expect(page().querySelector('[data-guesses]')).toBeNull();
         expect(() => button('Void Round')).toThrow();
-        click('⋯');
+        click('More');
         expect(() => button('End Session')).not.toThrow();
         click('Start Round');
         expect(socket.sent).toContainEqual({ type: 'startRound' });
@@ -1493,7 +1496,7 @@ describe('the Host Console', () => {
       ])('ends the Session from the ⋯ menu %s, once the Host confirms', (_, snapshot) => {
         receive(snapshot);
 
-        click('⋯');
+        click('More');
         expect(() => button('Back to Setup')).toThrow();
         click('End Session');
         expect(page().querySelector('[role="alertdialog"]')?.textContent).toContain(
@@ -1518,7 +1521,7 @@ describe('the Host Console', () => {
         ],
       ])('keeps the Session going when the Host cancels with %s', (_, cancel) => {
         receive(PLAYING);
-        click('⋯');
+        click('More');
         click('End Session');
 
         cancel();
@@ -1527,9 +1530,67 @@ describe('the Host Console', () => {
         expect(socket.sent).not.toContainEqual({ type: 'endSession' });
       });
 
+      it.each<[string, () => void]>([
+        ['Cancel', () => click('Cancel')],
+        [
+          'Esc',
+          () => {
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+            fixture.detectChanges();
+          },
+        ],
+        ['Yes, end it', () => click('Yes, end it')],
+      ])(
+        'moves focus into the modal End Session confirm, and back to the ⋯ button after %s',
+        async (_, close) => {
+          receive(PLAYING);
+          click('More');
+          click('End Session');
+          await fixture.whenStable();
+
+          const dialog = page().querySelector<HTMLElement>('[role="alertdialog"]')!;
+          expect(dialog.getAttribute('aria-modal')).toBe('true');
+          expect(dialog.contains(document.activeElement)).toBe(true);
+
+          close();
+          await fixture.whenStable();
+
+          expect(document.activeElement).toBe(button('More'));
+        },
+      );
+
+      it('drops an End Session confirm left open once no Round is left to end', () => {
+        receive(PLAYING);
+        click('More');
+        click('End Session');
+
+        receive(LAST_REVEAL);
+
+        expect(page().querySelector('[role="alertdialog"]')).toBeNull();
+      });
+
+      it('keeps Tab inside the End Session confirm while it is open', async () => {
+        receive(PLAYING);
+        click('More');
+        click('End Session');
+        await fixture.whenStable();
+        const dialog = page().querySelector<HTMLElement>('[role="alertdialog"]')!;
+        const [first, last] = [button('Cancel'), button('Yes, end it')];
+
+        last.focus();
+        last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+        expect(document.activeElement).toBe(first);
+
+        first.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }),
+        );
+        expect(document.activeElement).toBe(last);
+        expect(dialog.contains(document.activeElement)).toBe(true);
+      });
+
       it('keeps the ⋯ menu open while snapshots of the same phase arrive', () => {
         receive(PLAYING);
-        click('⋯');
+        click('More');
 
         receive({ ...PLAYING, serverNow: 2_000 });
 
@@ -1538,11 +1599,11 @@ describe('the Host Console', () => {
 
       it('closes the ⋯ menu when the phase changes, and on Esc', () => {
         receive(JOINED);
-        click('⋯');
+        click('More');
         receive(PLAYING);
         expect(() => button('End Session')).toThrow();
 
-        click('⋯');
+        click('More');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
         fixture.detectChanges();
 
@@ -1551,11 +1612,11 @@ describe('the Host Console', () => {
 
       it('offers no End Session before the first Round, nor once no Round is left', () => {
         receive(JOINED);
-        click('⋯');
+        click('More');
         expect(() => button('End Session')).toThrow();
 
         receive(LAST_REVEAL);
-        expect(() => button('⋯')).toThrow();
+        expect(() => button('More')).toThrow();
       });
 
       describe('at the Results', () => {
@@ -1590,6 +1651,39 @@ describe('the Host Console', () => {
   function openSettings() {
     if (button('Settings').getAttribute('aria-expanded') !== 'true') click('Settings');
   }
+
+  describe('the header bar', () => {
+    const header = () => page().querySelector('header')!;
+
+    it('names the Host Console beside the wordmark, then the phase, the volume and Settings', () => {
+      receive(LOADED);
+
+      expect(header().querySelector('h1')?.textContent?.trim()).toBe('Host Console');
+      expect(words(header().querySelector('.wordmark'))).toBe('Blindspot');
+      expect(words(header().querySelector('[data-phase]'))).toBe('Setup');
+      expect(header().contains(button('Settings'))).toBe(true);
+      expect(header().contains(input('Volume'))).toBe(true);
+    });
+
+    it('holds the ⋯ menu, which drops down from its button', () => {
+      receive({ ...LOADED, phase: 'joining' });
+
+      click('More');
+
+      const menu = header().querySelector('[role="menu"]');
+      expect(menu?.parentElement?.contains(button('More'))).toBe(true);
+      expect(words(menu)).toBe('Back to Setup');
+    });
+
+    it('marks the Settings button while the drawer is open', () => {
+      receive(LOADED);
+      expect(button('Settings').getAttribute('aria-expanded')).toBe('true');
+
+      click('Settings');
+
+      expect(button('Settings').getAttribute('aria-expanded')).toBe('false');
+    });
+  });
 
   describe('the settings drawer', () => {
     const drawer = () => page().querySelector('#settings-drawer');
@@ -1902,3 +1996,10 @@ describe('the Host Console', () => {
     });
   });
 });
+
+/** The text `element` is named by, leaving out whatever is hidden from screen readers. */
+function nameOf(element: Element): string {
+  const copy = element.cloneNode(true) as Element;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((hidden) => hidden.remove());
+  return copy.textContent?.trim() ?? '';
+}
