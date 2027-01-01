@@ -4,10 +4,12 @@ import {
   computed,
   DestroyRef,
   effect,
+  type ElementRef,
   inject,
   linkedSignal,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import {
   DEFAULT_ROUND_SETTINGS,
@@ -15,6 +17,7 @@ import {
   GUESS_FIELDS,
   type GuessField,
   type HostSnapshot,
+  type Phase,
   isAfterRound,
   type Judgement,
   MAX_PLAYLIST_LINK_LENGTH,
@@ -36,6 +39,7 @@ import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
 import { WINNER_SOUND } from './winner-sound';
+import { ConfirmDialog } from './confirm-dialog';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
@@ -55,528 +59,877 @@ import { WINNER_SOUND } from './winner-sound';
  */
 @Component({
   selector: 'bs-host-page',
-  imports: [HostCallTag, JudgementMark, NgTemplateOutlet],
+  imports: [ConfirmDialog, HostCallTag, JudgementMark, NgTemplateOutlet],
   host: {
     '(document:keydown.escape)': 'closeMenus()',
     '(document:keydown.space)': 'runMainAction($event)',
   },
   template: `
-    <h1>Host Console</h1>
-    @if (session.closedMessage(); as message) {
-      <p role="alert">{{ message }}</p>
-    } @else {
-      <!-- Always there: the Host sets the room's sound without pausing the game. -->
-      <label data-volume>
-        Volume
-        <input
-          #volumeSlider
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          [value]="volume()"
-          (input)="setVolume(+volumeSlider.value)"
-        />
-      </label>
-      @if (snapshot()) {
-        <!-- The settings drawer opens in any phase; the server applies changes from the next Round. -->
-        <button
-          type="button"
-          aria-controls="settings-drawer"
-          [attr.aria-expanded]="settingsOpen()"
-          (click)="settingsOpen.update((open) => !open)"
-        >
-          Settings
-        </button>
-      }
-      <p data-phase>{{ phase() }}</p>
-      @if (skippedToast(); as toast) {
-        <p role="status" data-toast>{{ toast }}</p>
-      }
-      @if (snapshot()?.playbackStopped) {
-        <p role="alert">Playback keeps failing: check Spotify</p>
-      }
-      @switch (audio.failure()) {
-        @case ('premium') {
-          <div role="alert" data-audio-failure>
-            <p><strong>Blindspot needs Spotify Premium</strong></p>
-            <p>Spotify plays music in a browser only for Premium accounts.</p>
-            <a href="/login">Sign in with a Premium account</a>
-          </div>
-        }
-        @case ('browser') {
-          <!-- A hard stop: nothing falls back to Spotify Connect (ADR 0002). -->
-          <div role="alert" data-audio-failure>
-            <p><strong>Spotify can’t play in this browser</strong></p>
-            <p>
-              Open {{ hostConsoleAddress }} in an up-to-date Chrome, Edge, Firefox or Safari on the
-              laptop running Blindspot.
-            </p>
-          </div>
-        }
-      }
-      @if (snapshot()?.musicStop; as stop) {
-        <!-- The Round on runs to its timer: the Host decides what happens to it. -->
-        <div role="alert" data-music-stopped>
-          <p><strong>Music stopped</strong></p>
-          <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
-          @if (roundWaitsForMusic()) {
-            <p>The Round waits for the music.</p>
-          }
-          <a href="/login">Sign in again</a>
-          @let reconnecting = stop.reconnecting || readyingAudio();
-          <button type="button" [disabled]="reconnecting" (click)="reconnectMusic()">
-            {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
-          </button>
+    <div class="console">
+      <header class="bar">
+        <div class="brand">
+          <span class="wordmark">Blindspot</span>
+          <h1>Host Console</h1>
         </div>
-      }
-
-      @if (snapshot(); as snapshot) {
-        @if (snapshot.players.length > 0) {
-          <section aria-labelledby="players">
-            <h2 id="players">Players</h2>
-            <ul data-players>
-              @for (player of snapshot.players; track player.nickname) {
-                <li>
-                  <span
-                    data-online-dot
-                    [attr.data-online]="player.online"
-                    [attr.aria-label]="player.online ? 'online' : 'offline'"
-                    >●</span
-                  >
-                  {{ player.nickname }}
-                  <span data-points>{{ pointsLabel(player.points) }}</span>
-                  <button type="button" (click)="askToRemove(player.nickname)">
-                    Remove {{ player.nickname }}
-                  </button>
-                </li>
-              }
-            </ul>
-            @if (confirmingRemoval(); as nickname) {
-              <div
-                role="alertdialog"
-                aria-labelledby="remove-player"
-                aria-describedby="remove-player-what"
+        @if (!session.closedMessage()) {
+          <p class="phase" [style.--dot]="phaseDot()">
+            <i aria-hidden="true" class="dot"></i>
+            <span data-phase>{{ phase() }}</span>
+          </p>
+          <!-- Always there: the Host sets the room's sound without pausing the game. -->
+          <label data-volume class="volume">
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" class="icon">
+              <path d="M11 5 6 9H2v6h4l5 4V5z" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+              <path d="M19 5a10 10 0 0 1 0 14" />
+            </svg>
+            Volume
+            <input
+              #volumeSlider
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              [value]="volume()"
+              (input)="setVolume(+volumeSlider.value)"
+            />
+          </label>
+          @if (snapshot()) {
+            <!-- The settings drawer opens in any phase; the server applies changes from the next Round. -->
+            <button
+              type="button"
+              class="pill settings-button"
+              aria-controls="settings-drawer"
+              [attr.aria-expanded]="settingsOpen()"
+              (click)="settingsOpen.update((open) => !open)"
+            >
+              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" class="icon">
+                <path d="M4 6h9M19 6h1M4 12h3M13 12h7M4 18h11M21 18h-1" />
+                <circle cx="16" cy="6" r="2.5" />
+                <circle cx="10" cy="12" r="2.5" />
+                <circle cx="18" cy="18" r="2.5" />
+              </svg>
+              Settings
+            </button>
+          }
+          @if (moreMenu(); as menu) {
+            <!-- The ⋯ menu: Back to Setup before the first Round, End Session after it. -->
+            <div class="more">
+              <button
+                #moreButton
+                type="button"
+                class="pill more-button"
+                aria-label="More"
+                aria-haspopup="menu"
+                [attr.aria-expanded]="menuOpen()"
+                (click)="menuOpen.update((open) => !open)"
               >
-                <p id="remove-player">
-                  <strong>Remove {{ nickname }}?</strong>
-                </p>
-                <p id="remove-player-what">
-                  Their phone goes back to the join screen. Joining again makes them a new Player
-                  with no points.
-                </p>
-                <button type="button" (click)="removePlayer(nickname)">Yes, remove</button>
-                <button type="button" (click)="confirmingRemoval.set(undefined)">Cancel</button>
+                <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24">
+                  <circle cx="5" cy="12" r="2.2" />
+                  <circle cx="12" cy="12" r="2.2" />
+                  <circle cx="19" cy="12" r="2.2" />
+                </svg>
+              </button>
+              @if (menuOpen()) {
+                <div role="menu" class="menu">
+                  @if (menu === 'backToSetup') {
+                    <button type="button" role="menuitem" (click)="backToSetup()">
+                      Back to Setup
+                    </button>
+                  } @else {
+                    <button type="button" role="menuitem" (click)="askToEndSession()">
+                      End Session
+                    </button>
+                  }
+                </div>
+              }
+            </div>
+          }
+        }
+      </header>
+      @if (session.closedMessage(); as message) {
+        <main class="columns">
+          <p role="alert" class="banner">{{ message }}</p>
+        </main>
+      } @else {
+        <div class="columns">
+          <main class="main">
+            @if (skippedToast(); as toast) {
+              <p role="status" data-toast class="toast">{{ toast }}</p>
+            }
+            @if (snapshot()?.playbackStopped) {
+              <p role="alert" class="banner">Playback keeps failing: check Spotify</p>
+            }
+            @switch (audio.failure()) {
+              @case ('premium') {
+                <div role="alert" data-audio-failure class="banner">
+                  <p><strong>Blindspot needs Spotify Premium</strong></p>
+                  <p>Spotify plays music in a browser only for Premium accounts.</p>
+                  <a href="/login">Sign in with a Premium account</a>
+                </div>
+              }
+              @case ('browser') {
+                <!-- A hard stop: nothing falls back to Spotify Connect (ADR 0002). -->
+                <div role="alert" data-audio-failure class="banner">
+                  <p><strong>Spotify can’t play in this browser</strong></p>
+                  <p>
+                    Open {{ hostConsoleAddress }} in an up-to-date Chrome, Edge, Firefox or Safari
+                    on the laptop running Blindspot.
+                  </p>
+                </div>
+              }
+            }
+            @if (snapshot()?.musicStop; as stop) {
+              <!-- The Round on runs to its timer: the Host decides what happens to it. -->
+              <div role="alert" data-music-stopped>
+                <p><strong>Music stopped</strong></p>
+                <p>{{ stop.reconnectFailed ? 'Still stopped: ' + stop.reason : stop.reason }}</p>
+                @if (roundWaitsForMusic()) {
+                  <p>The Round waits for the music.</p>
+                }
+                <a href="/login">Sign in again</a>
+                @let reconnecting = stop.reconnecting || readyingAudio();
+                <button type="button" [disabled]="reconnecting" (click)="reconnectMusic()">
+                  {{ reconnecting ? 'Reconnecting…' : 'Reconnect' }}
+                </button>
               </div>
             }
-          </section>
-        }
-        @switch (snapshot.phase) {
-          @case ('setup') {
-            @if (snapshot.signIn.status === 'signedOut') {
-              <section aria-labelledby="sign-in">
-                <h2 id="sign-in">Sign in</h2>
-                @if (snapshot.signIn.error; as error) {
-                  <p role="alert">{{ error }}</p>
-                }
-                <p>Blindspot plays the music from your own Spotify Playlists.</p>
-                <a href="/login">Sign in to Spotify</a>
-              </section>
-            } @else {
-              <section aria-labelledby="pick-playlist">
-                <h2 id="pick-playlist">Pick a Playlist</h2>
-                @switch (snapshot.playlists?.status) {
-                  @case ('loading') {
-                    <p>Loading your Playlists…</p>
-                  }
-                  @case ('failed') {
-                    <p role="alert">{{ playlistsError() }}</p>
-                  }
-                  @case ('listed') {
-                    <ul>
-                      @for (playlist of listedPlaylists(); track playlist.id) {
-                        <li>
-                          <button
-                            type="button"
-                            [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
-                            [disabled]="playlist.unavailableReason !== null"
-                            [attr.aria-describedby]="
-                              playlist.unavailableReason === null
-                                ? null
-                                : 'unavailable-' + playlist.id
-                            "
-                            (click)="pickPlaylist(playlist.id)"
-                          >
-                            {{ playlist.name }}
-                            @if (playlist.itemCount !== null) {
-                              · {{ playlist.itemCount }} items
+
+            @if (snapshot(); as snapshot) {
+              @switch (snapshot.phase) {
+                @case ('setup') {
+                  @if (snapshot.signIn.status === 'signedOut') {
+                    <section aria-labelledby="sign-in">
+                      <h2 id="sign-in">Sign in</h2>
+                      @if (snapshot.signIn.error; as error) {
+                        <p role="alert">{{ error }}</p>
+                      }
+                      <p>Blindspot plays the music from your own Spotify Playlists.</p>
+                      <a href="/login">Sign in to Spotify</a>
+                    </section>
+                  } @else {
+                    <section aria-labelledby="pick-playlist">
+                      <h2 id="pick-playlist">Pick a Playlist</h2>
+                      @switch (snapshot.playlists?.status) {
+                        @case ('loading') {
+                          <p>Loading your Playlists…</p>
+                        }
+                        @case ('failed') {
+                          <p role="alert">{{ playlistsError() }}</p>
+                        }
+                        @case ('listed') {
+                          <ul>
+                            @for (playlist of listedPlaylists(); track playlist.id) {
+                              <li>
+                                <button
+                                  type="button"
+                                  [attr.aria-pressed]="snapshot.playlist?.id === playlist.id"
+                                  [disabled]="playlist.unavailableReason !== null"
+                                  [attr.aria-describedby]="
+                                    playlist.unavailableReason === null
+                                      ? null
+                                      : 'unavailable-' + playlist.id
+                                  "
+                                  (click)="pickPlaylist(playlist.id)"
+                                >
+                                  {{ playlist.name }}
+                                  @if (playlist.itemCount !== null) {
+                                    · {{ playlist.itemCount }} items
+                                  }
+                                </button>
+                                @if (playlist.unavailableReason; as reason) {
+                                  <p [id]="'unavailable-' + playlist.id">{{ reason }}</p>
+                                }
+                              </li>
                             }
+                          </ul>
+                        }
+                      }
+                      <form (submit)="pastePlaylistLink($event, playlistLink)">
+                        <label>
+                          Playlist link
+                          <input
+                            #playlistLink
+                            type="text"
+                            inputmode="url"
+                            autocomplete="off"
+                            [maxLength]="maxPlaylistLinkLength"
+                            placeholder="https://open.spotify.com/playlist/…"
+                          />
+                        </label>
+                        <button type="submit">Load</button>
+                      </form>
+                      @if (snapshot.playlist; as picked) {
+                        <p
+                          data-playlist-status
+                          [attr.role]="picked.status === 'failed' ? 'alert' : null"
+                        >
+                          {{ pickStatus(picked) }}
+                        </p>
+                      }
+                    </section>
+                  }
+                }
+                @case ('joining') {
+                  <section aria-labelledby="joining">
+                    <h2 id="joining">Joining</h2>
+                    @if (snapshot.playlist; as picked) {
+                      @if (picked.status === 'loaded') {
+                        <p>{{ picked.name }} · {{ picked.loadedCount }} tracks, locked</p>
+                      }
+                    }
+                    <ng-container [ngTemplateOutlet]="upNext" />
+                  </section>
+                }
+                @case ('round') {
+                  @if (snapshot.round; as round) {
+                    <section aria-labelledby="round">
+                      <h2 id="round">Round {{ round.number }}</h2>
+                      @if (roundToResume() === round.number) {
+                        <!-- A refresh mid-Round left this page silent: the click unlocks audio again. -->
+                        <button type="button" data-resume-music (click)="resumeMusic(round.number)">
+                          Click to resume music
+                        </button>
+                      }
+                      @if (countdown() !== null) {
+                        <p>
+                          <span data-countdown>{{ countdown() }}</span> s left
+                        </p>
+                      } @else {
+                        <p>Starting the track…</p>
+                      }
+                      <ng-container
+                        [ngTemplateOutlet]="trackDetails"
+                        [ngTemplateOutletContext]="{ $implicit: round.track }"
+                      />
+                      <button type="button" (click)="confirmingVoid.set(true)">Void Round</button>
+                      @if (confirmingVoid()) {
+                        <div
+                          role="alertdialog"
+                          aria-labelledby="void-round"
+                          aria-describedby="void-round-what"
+                        >
+                          <p id="void-round"><strong>Void this Round?</strong></p>
+                          <p id="void-round-what">The music stops and the Round scores nothing.</p>
+                          <button type="button" (click)="voidRound()">Yes, void it</button>
+                          <button type="button" (click)="confirmingVoid.set(false)">Cancel</button>
+                        </div>
+                      }
+                      <ng-container [ngTemplateOutlet]="guessesTable" />
+                    </section>
+                  }
+                }
+                @case ('reveal') {
+                  @if (snapshot.round; as round) {
+                    <section aria-labelledby="reveal">
+                      <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
+                      @if (!onlyResultsLeft()) {}
+                      <ng-container
+                        [ngTemplateOutlet]="trackDetails"
+                        [ngTemplateOutletContext]="{ $implicit: round.track }"
+                      />
+                      <ng-container [ngTemplateOutlet]="guessesTable" />
+                      <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
+                    </section>
+                  }
+                }
+                @case ('voided') {
+                  @if (snapshot.round; as round) {
+                    <section aria-labelledby="voided">
+                      <h2 id="voided">Round {{ round.number }} voided</h2>
+                      @if (!onlyResultsLeft()) {}
+                      <ng-container
+                        [ngTemplateOutlet]="trackDetails"
+                        [ngTemplateOutletContext]="{ $implicit: round.track }"
+                      />
+                      <p>No points this Round.</p>
+                      <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
+                    </section>
+                  }
+                }
+                @case ('results') {
+                  <section aria-labelledby="results">
+                    <h2 id="results">Final results</h2>
+                    <ol data-standings>
+                      @for (standing of snapshot.standings; track standing.nickname) {
+                        <li>
+                          <span data-rank>{{ standing.rank }}</span>
+                          {{ standing.nickname }}
+                          <span data-points>{{ pointsLabel(standing.points) }}</span>
+                        </li>
+                      }
+                    </ol>
+                  </section>
+                }
+              }
+
+              <!-- Between Rounds once Round 1 has started: the track up next, unless no Round is left
+             and the main button offers only Final results. -->
+              <ng-template #nextRoundOrResults>
+                @if (!onlyResultsLeft()) {
+                  <ng-container [ngTemplateOutlet]="upNext" />
+                }
+              </ng-template>
+
+              <ng-template #guessesTable>
+                <table data-guesses>
+                  <caption>
+                    Guesses
+                  </caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Player</th>
+                      @for (field of guessFields; track field) {
+                        <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
+                      }
+                      @if (snapshot.phase === 'reveal') {
+                        <th scope="col">Points</th>
+                      }
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (player of guesses(); track player.nickname) {
+                      <tr>
+                        <th scope="row">{{ player.nickname }}</th>
+                        @for (field of guessFields; track field) {
+                          <td [attr.data-field]="field">
+                            @let judgement = player.judgements?.[field];
+                            @if (
+                              snapshot.phase === 'reveal' && judgement && judgement !== 'passed'
+                            ) {
+                              <!-- Tapping a right or wrong Guess flips it: the server rescores the Round. -->
+                              <button
+                                type="button"
+                                data-overrule
+                                [attr.aria-label]="overruleLabel(player.nickname, field, judgement)"
+                                (click)="overrule(player.nickname, field)"
+                              >
+                                {{ label(player.guesses[field]) }}
+                                <bs-judgement-mark [judgement]="judgement" />
+                              </button>
+                            } @else {
+                              {{ label(player.guesses[field]) }}
+                              @if (judgement) {
+                                <bs-judgement-mark [judgement]="judgement" />
+                              }
+                            }
+                            @if (player.hostCalls[field]) {
+                              <bs-host-call-tag />
+                            }
+                          </td>
+                        }
+                        @if (snapshot.phase === 'reveal') {
+                          <td data-points>
+                            {{ player.score ? pointsWon(player.score.points) : '' }}
+                          </td>
+                        }
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </ng-template>
+
+              <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed:
+             never the last track in Joining, so Round 1 can always start. -->
+              <ng-template #upNext>
+                @if (snapshot.upNext; as next) {
+                  <section data-up-next aria-labelledby="up-next">
+                    <h3 id="up-next">Up next</h3>
+                    <ng-container
+                      [ngTemplateOutlet]="trackDetails"
+                      [ngTemplateOutletContext]="{ $implicit: next }"
+                    />
+                    @if (snapshot.phase !== 'joining' || snapshot.tracksLeft > 1) {
+                      <button
+                        type="button"
+                        (click)="session.send({ type: 'skipTrack', trackId: next.id })"
+                      >
+                        Skip
+                      </button>
+                    }
+                  </section>
+                }
+              </ng-template>
+
+              <ng-template #trackDetails let-track>
+                <figure data-track>
+                  @if (track.coverUrl) {
+                    <img [src]="track.coverUrl" alt="" width="160" height="160" />
+                  }
+                  <figcaption>
+                    <strong>{{ track.title }}</strong>
+                    <span>{{ track.artists.join(', ') }}</span>
+                  </figcaption>
+                </figure>
+              </ng-template>
+            }
+          </main>
+          @if (snapshot(); as snapshot) {
+            @if (settingsOpen() || snapshot.players.length > 0) {
+              <!-- The right-hand column: the settings drawer and the Players, below the main one
+                   in a narrow window. -->
+              <div class="side">
+                @if (settingsOpen()) {
+                  <aside
+                    id="settings-drawer"
+                    data-settings-drawer
+                    class="panel"
+                    aria-labelledby="settings-title"
+                  >
+                    <h2 id="settings-title">Settings</h2>
+                    <p>Changes apply from the next Round.</p>
+                    <fieldset>
+                      <legend>Round settings</legend>
+                      <label>
+                        Round length
+                        <input
+                          #roundLength
+                          type="range"
+                          [min]="roundLengthLimits.min"
+                          [max]="roundLengthLimits.max"
+                          [step]="roundLengthLimits.step"
+                          [value]="settings().roundLengthSeconds"
+                          (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
+                        />
+                      </label>
+                      <output>{{ settings().roundLengthSeconds }} s</output>
+                      <fieldset>
+                        <legend>Start position</legend>
+                        @for (position of startPositions; track position) {
+                          <label>
+                            <input
+                              type="radio"
+                              name="start-position"
+                              [checked]="settings().startPosition === position"
+                              (change)="setSettings({ startPosition: position })"
+                            />
+                            {{ startPositionLabels[position] }}
+                          </label>
+                        }
+                        <label>
+                          Offset
+                          <input
+                            #fixedOffset
+                            type="range"
+                            [min]="fixedOffsetLimits.min"
+                            [max]="fixedOffsetLimits.max"
+                            [step]="fixedOffsetLimits.step"
+                            [disabled]="settings().startPosition !== 'fixed'"
+                            [value]="settings().fixedOffsetSeconds"
+                            (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
+                          />
+                        </label>
+                        <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
+                      </fieldset>
+                    </fieldset>
+                  </aside>
+                }
+                @if (snapshot.players.length > 0) {
+                  <section aria-labelledby="players" class="panel">
+                    <h2 id="players">Players</h2>
+                    <ul data-players>
+                      @for (player of snapshot.players; track player.nickname) {
+                        <li>
+                          <span
+                            data-online-dot
+                            [attr.data-online]="player.online"
+                            [attr.aria-label]="player.online ? 'online' : 'offline'"
+                            >●</span
+                          >
+                          {{ player.nickname }}
+                          <span data-points>{{ pointsLabel(player.points) }}</span>
+                          <button type="button" (click)="askToRemove(player.nickname)">
+                            Remove {{ player.nickname }}
                           </button>
-                          @if (playlist.unavailableReason; as reason) {
-                            <p [id]="'unavailable-' + playlist.id">{{ reason }}</p>
-                          }
                         </li>
                       }
                     </ul>
-                  }
-                }
-                <form (submit)="pastePlaylistLink($event, playlistLink)">
-                  <label>
-                    Playlist link
-                    <input
-                      #playlistLink
-                      type="text"
-                      inputmode="url"
-                      autocomplete="off"
-                      [maxLength]="maxPlaylistLinkLength"
-                      placeholder="https://open.spotify.com/playlist/…"
-                    />
-                  </label>
-                  <button type="submit">Load</button>
-                </form>
-                @if (snapshot.playlist; as picked) {
-                  <p data-playlist-status [attr.role]="picked.status === 'failed' ? 'alert' : null">
-                    {{ pickStatus(picked) }}
-                  </p>
-                }
-              </section>
-            }
-          }
-          @case ('joining') {
-            <section aria-labelledby="joining">
-              <h2 id="joining">Joining</h2>
-              @if (snapshot.playlist; as picked) {
-                @if (picked.status === 'loaded') {
-                  <p>{{ picked.name }} · {{ picked.loadedCount }} tracks, locked</p>
-                }
-              }
-              <ng-container [ngTemplateOutlet]="moreMenu" />
-              <ng-container [ngTemplateOutlet]="upNext" />
-            </section>
-          }
-          @case ('round') {
-            @if (snapshot.round; as round) {
-              <section aria-labelledby="round">
-                <h2 id="round">Round {{ round.number }}</h2>
-                <ng-container [ngTemplateOutlet]="moreMenu" />
-                @if (roundToResume() === round.number) {
-                  <!-- A refresh mid-Round left this page silent: the click unlocks audio again. -->
-                  <button type="button" data-resume-music (click)="resumeMusic(round.number)">
-                    Click to resume music
-                  </button>
-                }
-                @if (countdown() !== null) {
-                  <p>
-                    <span data-countdown>{{ countdown() }}</span> s left
-                  </p>
-                } @else {
-                  <p>Starting the track…</p>
-                }
-                <ng-container
-                  [ngTemplateOutlet]="trackDetails"
-                  [ngTemplateOutletContext]="{ $implicit: round.track }"
-                />
-                <button type="button" (click)="confirmingVoid.set(true)">Void Round</button>
-                @if (confirmingVoid()) {
-                  <div
-                    role="alertdialog"
-                    aria-labelledby="void-round"
-                    aria-describedby="void-round-what"
-                  >
-                    <p id="void-round"><strong>Void this Round?</strong></p>
-                    <p id="void-round-what">The music stops and the Round scores nothing.</p>
-                    <button type="button" (click)="voidRound()">Yes, void it</button>
-                    <button type="button" (click)="confirmingVoid.set(false)">Cancel</button>
-                  </div>
-                }
-                <ng-container [ngTemplateOutlet]="guessesTable" />
-              </section>
-            }
-          }
-          @case ('reveal') {
-            @if (snapshot.round; as round) {
-              <section aria-labelledby="reveal">
-                <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
-                @if (!onlyResultsLeft()) {
-                  <ng-container [ngTemplateOutlet]="moreMenu" />
-                }
-                <ng-container
-                  [ngTemplateOutlet]="trackDetails"
-                  [ngTemplateOutletContext]="{ $implicit: round.track }"
-                />
-                <ng-container [ngTemplateOutlet]="guessesTable" />
-                <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
-              </section>
-            }
-          }
-          @case ('voided') {
-            @if (snapshot.round; as round) {
-              <section aria-labelledby="voided">
-                <h2 id="voided">Round {{ round.number }} voided</h2>
-                @if (!onlyResultsLeft()) {
-                  <ng-container [ngTemplateOutlet]="moreMenu" />
-                }
-                <ng-container
-                  [ngTemplateOutlet]="trackDetails"
-                  [ngTemplateOutletContext]="{ $implicit: round.track }"
-                />
-                <p>No points this Round.</p>
-                <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
-              </section>
-            }
-          }
-          @case ('results') {
-            <section aria-labelledby="results">
-              <h2 id="results">Final results</h2>
-              <ol data-standings>
-                @for (standing of snapshot.standings; track standing.nickname) {
-                  <li>
-                    <span data-rank>{{ standing.rank }}</span>
-                    {{ standing.nickname }}
-                    <span data-points>{{ pointsLabel(standing.points) }}</span>
-                  </li>
-                }
-              </ol>
-            </section>
-          }
-        }
-
-        <!-- Between Rounds once Round 1 has started: the track up next, unless no Round is left
-             and the main button offers only Final results. -->
-        <ng-template #nextRoundOrResults>
-          @if (!onlyResultsLeft()) {
-            <ng-container [ngTemplateOutlet]="upNext" />
-          }
-        </ng-template>
-
-        <!-- The ⋯ menu: Back to Setup before the first Round, End Session after it. -->
-        <ng-template #moreMenu>
-          <div>
-            <button
-              type="button"
-              aria-label="More"
-              aria-haspopup="menu"
-              [attr.aria-expanded]="menuOpen()"
-              (click)="menuOpen.update((open) => !open)"
-            >
-              ⋯
-            </button>
-            @if (menuOpen()) {
-              <div role="menu">
-                @if (snapshot.phase === 'joining') {
-                  <button type="button" role="menuitem" (click)="backToSetup()">
-                    Back to Setup
-                  </button>
-                } @else {
-                  <button type="button" role="menuitem" (click)="askToEndSession()">
-                    End Session
-                  </button>
+                    @if (confirmingRemoval(); as nickname) {
+                      <div
+                        role="alertdialog"
+                        aria-labelledby="remove-player"
+                        aria-describedby="remove-player-what"
+                      >
+                        <p id="remove-player">
+                          <strong>Remove {{ nickname }}?</strong>
+                        </p>
+                        <p id="remove-player-what">
+                          Their phone goes back to the join screen. Joining again makes them a new
+                          Player with no points.
+                        </p>
+                        <button type="button" (click)="removePlayer(nickname)">Yes, remove</button>
+                        <button type="button" (click)="confirmingRemoval.set(undefined)">
+                          Cancel
+                        </button>
+                      </div>
+                    }
+                  </section>
                 }
               </div>
             }
-          </div>
-          @if (confirmingEnd()) {
-            <div
-              role="alertdialog"
-              aria-labelledby="end-session"
-              aria-describedby="end-session-what"
-            >
-              <p id="end-session"><strong>End the Session?</strong></p>
-              <p id="end-session-what">
-                It reveals the current Round first, then only Final results are left.
-              </p>
-              <button type="button" (click)="endSession()">Yes, end it</button>
-              <button type="button" (click)="confirmingEnd.set(false)">Cancel</button>
-            </div>
           }
-        </ng-template>
+        </div>
 
-        <ng-template #guessesTable>
-          <table data-guesses>
-            <caption>
-              Guesses
-            </caption>
-            <thead>
-              <tr>
-                <th scope="col">Player</th>
-                @for (field of guessFields; track field) {
-                  <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
-                }
-                @if (snapshot.phase === 'reveal') {
-                  <th scope="col">Points</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (player of guesses(); track player.nickname) {
-                <tr>
-                  <th scope="row">{{ player.nickname }}</th>
-                  @for (field of guessFields; track field) {
-                    <td [attr.data-field]="field">
-                      @let judgement = player.judgements?.[field];
-                      @if (snapshot.phase === 'reveal' && judgement && judgement !== 'passed') {
-                        <!-- Tapping a right or wrong Guess flips it: the server rescores the Round. -->
-                        <button
-                          type="button"
-                          data-overrule
-                          [attr.aria-label]="overruleLabel(player.nickname, field, judgement)"
-                          (click)="overrule(player.nickname, field)"
-                        >
-                          {{ label(player.guesses[field]) }}
-                          <bs-judgement-mark [judgement]="judgement" />
-                        </button>
-                      } @else {
-                        {{ label(player.guesses[field]) }}
-                        @if (judgement) {
-                          <bs-judgement-mark [judgement]="judgement" />
-                        }
-                      }
-                      @if (player.hostCalls[field]) {
-                        <bs-host-call-tag />
-                      }
-                    </td>
-                  }
-                  @if (snapshot.phase === 'reveal') {
-                    <td data-points>{{ player.score ? pointsWon(player.score.points) : '' }}</td>
-                  }
-                </tr>
-              }
-            </tbody>
-          </table>
-        </ng-template>
-
-        <!-- The next Round's track, which only the Host sees, and Skip to drop it unplayed:
-             never the last track in Joining, so Round 1 can always start. -->
-        <ng-template #upNext>
-          @if (snapshot.upNext; as next) {
-            <section data-up-next aria-labelledby="up-next">
-              <h3 id="up-next">Up next</h3>
-              <ng-container
-                [ngTemplateOutlet]="trackDetails"
-                [ngTemplateOutletContext]="{ $implicit: next }"
-              />
-              @if (snapshot.phase !== 'joining' || snapshot.tracksLeft > 1) {
-                <button
-                  type="button"
-                  (click)="session.send({ type: 'skipTrack', trackId: next.id })"
-                >
-                  Skip
-                </button>
-              }
-            </section>
-          }
-        </ng-template>
-
-        <ng-template #trackDetails let-track>
-          <figure data-track>
-            @if (track.coverUrl) {
-              <img [src]="track.coverUrl" alt="" width="160" height="160" />
-            }
-            <figcaption>
-              <strong>{{ track.title }}</strong>
-              <span>{{ track.artists.join(', ') }}</span>
-            </figcaption>
-          </figure>
-        </ng-template>
-
-        @if (settingsOpen()) {
-          <aside id="settings-drawer" data-settings-drawer aria-labelledby="settings-title">
-            <h2 id="settings-title">Settings</h2>
-            <p>Changes apply from the next Round.</p>
-            <fieldset>
-              <legend>Round settings</legend>
-              <label>
-                Round length
-                <input
-                  #roundLength
-                  type="range"
-                  [min]="roundLengthLimits.min"
-                  [max]="roundLengthLimits.max"
-                  [step]="roundLengthLimits.step"
-                  [value]="settings().roundLengthSeconds"
-                  (change)="setSettings({ roundLengthSeconds: +roundLength.value })"
-                />
-              </label>
-              <output>{{ settings().roundLengthSeconds }} s</output>
-              <fieldset>
-                <legend>Start position</legend>
-                @for (position of startPositions; track position) {
-                  <label>
-                    <input
-                      type="radio"
-                      name="start-position"
-                      [checked]="settings().startPosition === position"
-                      (change)="setSettings({ startPosition: position })"
-                    />
-                    {{ startPositionLabels[position] }}
-                  </label>
-                }
-                <label>
-                  Offset
-                  <input
-                    #fixedOffset
-                    type="range"
-                    [min]="fixedOffsetLimits.min"
-                    [max]="fixedOffsetLimits.max"
-                    [step]="fixedOffsetLimits.step"
-                    [disabled]="settings().startPosition !== 'fixed'"
-                    [value]="settings().fixedOffsetSeconds"
-                    (change)="setSettings({ fixedOffsetSeconds: +fixedOffset.value })"
-                  />
-                </label>
-                <output>{{ minutesAndSeconds(settings().fixedOffsetSeconds) }}</output>
-              </fieldset>
-            </fieldset>
-          </aside>
-        }
-
-        <!-- One main button per phase, kept in view and run by Space. -->
+        <!-- One main button per phase, kept in view at the bottom of the window and run by Space. -->
         @if (mainAction(); as action) {
-          <footer data-main-action>
-            @if (action.hint) {
-              <p id="main-action-hint">{{ action.hint }}</p>
-            }
-            @if (action.warning) {
-              <p data-offline-warning role="status">{{ action.warning }}</p>
-            }
+          <footer data-main-action class="action-bar">
+            <div class="action-notes">
+              @if (action.hint) {
+                <p id="main-action-hint">{{ action.hint }}</p>
+              }
+              @if (action.warning) {
+                <p data-offline-warning role="status">{{ action.warning }}</p>
+              }
+              @if (action.error) {
+                <p role="alert" class="action-error">{{ action.error }}</p>
+              }
+            </div>
             <button
               type="button"
+              class="main-button"
               aria-keyshortcuts="Space"
               [disabled]="action.disabled"
               [attr.aria-describedby]="action.hint ? 'main-action-hint' : null"
               (click)="action.run()"
             >
               {{ action.label }}
+              <kbd aria-hidden="true">Space</kbd>
             </button>
-            @if (action.error) {
-              <p role="alert">{{ action.error }}</p>
-            }
           </footer>
         }
+
+        @if (confirmingEnd()) {
+          <bs-confirm-dialog
+            heading="End the Session?"
+            confirmLabel="Yes, end it"
+            [returnFocus]="moreButton()?.nativeElement"
+            (confirmed)="endSession()"
+            (cancelled)="confirmingEnd.set(false)"
+          >
+            It reveals the current Round first, then only Final results are left.
+          </bs-confirm-dialog>
+        }
       }
-    }
+    </div>
   `,
+  styleUrl: './host-shared.css',
   styles: `
-    :host {
-      display: block;
+    /*
+     * The Host Console's frame (#127), from the "Host: …" artboards: a header bar, a main column
+     * with a right-hand one that stacks below it in a narrow window, and the main button's bar at
+     * the bottom of the window. It fills the window and scrolls inside it.
+     */
+    .console {
+      --stage: #14052e;
+      --bar: #1a0838;
+      --line: #2e1a5c;
+      --edge: #4a2f86;
+      --muted: #c9bbf2;
+      --yellow: #ffd23f;
+      --coral: #ff6b5b;
+      --coral-text: #ff8f83;
+      --display: 'Unbounded Variable', Unbounded, system-ui, sans-serif;
+      position: fixed;
+      inset: 0;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      background: var(--stage);
+      color: #fff;
+      font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
     }
 
-    [data-main-action] {
+    a {
+      color: #fff;
+    }
+
+    .icon {
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 20px;
+      padding: 16px 32px;
+      background: var(--bar);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 14px;
+      margin-right: auto;
+    }
+
+    .wordmark {
+      display: inline-block;
+      font-family: var(--display);
+      font-weight: 900;
+      font-size: 24px;
+      color: var(--title-color);
+      transform: skewX(-9deg);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--muted);
+    }
+
+    .phase {
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgb(255 255 255 / 8%);
+      font-weight: 800;
+      font-size: 15px;
+    }
+
+    .dot {
+      display: block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--dot);
+    }
+
+    .volume {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .volume input {
+      width: 140px;
+      accent-color: var(--yellow);
+    }
+
+    /* The Settings button is lit while the drawer is open. */
+    .settings-button[aria-expanded='true'] {
+      border-color: var(--yellow);
+      background: rgb(255 210 63 / 12%);
+    }
+
+    .more {
+      position: relative;
+    }
+
+    .more-button {
+      width: 44px;
+      padding: 0;
+    }
+
+    .more-button svg {
+      fill: currentColor;
+    }
+
+    /* The ⋯ menu drops down from its button, right-aligned with it. */
+    .menu {
+      position: absolute;
+      right: 0;
+      top: 52px;
+      z-index: 3;
+      min-width: 210px;
+      padding: 8px;
+      border-radius: 16px;
+      background: #24104a;
+      box-shadow: 0 18px 44px rgb(0 0 0 / 55%);
+    }
+
+    .menu button {
+      width: 100%;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: #fff;
+      font: inherit;
+      font-weight: 700;
+      font-size: 16px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .menu button:hover {
+      background: rgb(255 255 255 / 8%);
+    }
+
+    .columns {
+      flex: 1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      gap: 24px;
+      padding: 28px 32px;
+    }
+
+    .main {
+      flex: 999 1 560px;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .side {
+      flex: 1 1 320px;
+      min-width: 0;
+      max-width: 420px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      padding: 24px;
+      border-radius: 24px;
+      background: rgb(255 255 255 / 5%);
+    }
+
+    .banner {
+      margin: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 18px 22px;
+      border-radius: 20px;
+      background: #3a1030;
+      border: 2px solid var(--coral);
+      font-size: 16px;
+      line-height: 1.5;
+    }
+
+    .banner p {
+      margin: 0;
+    }
+
+    .banner strong {
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .banner a {
+      font-weight: 800;
+    }
+
+    /* The skipped-track toast, at the top of the window over the page. */
+    .toast {
+      position: fixed;
+      top: 92px;
+      left: 50%;
+      z-index: 3;
+      max-width: calc(100% - 32px);
+      box-sizing: border-box;
+      margin: 0;
+      padding: 12px 22px;
+      border-radius: 999px;
+      background: #24104a;
+      border: 2px solid var(--edge);
+      box-shadow: 0 18px 44px rgb(0 0 0 / 55%);
+      font-weight: 700;
+      font-size: 16px;
+      transform: translateX(-50%);
+    }
+
+    .action-bar {
       position: sticky;
       bottom: 0;
-      padding: 0.75rem 0;
-      background: Canvas;
+      z-index: 2;
+      margin-top: auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 12px 24px;
+      padding: 18px 32px;
+      background: var(--bar);
+      border-top: 1px solid var(--line);
     }
 
-    [data-settings-drawer] {
-      position: fixed;
-      inset: 0 0 0 auto;
-      width: min(24rem, 100%);
-      overflow-y: auto;
-      padding: 1rem;
-      background: Canvas;
-      border-left: 1px solid currentColor;
-      z-index: 1;
+    .action-notes {
+      flex: 1 1 240px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 16px;
+      color: var(--muted);
+    }
+
+    .action-notes p {
+      margin: 0;
+    }
+
+    [data-offline-warning] {
+      color: #fff;
+      font-weight: 700;
+    }
+
+    .action-error {
+      color: var(--coral-text);
+      font-weight: 700;
+    }
+
+    /* The phase's main action: a large yellow pill, with the Space key cap inside it. */
+    .main-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      min-height: 60px;
+      padding: 0 14px 0 32px;
+      border: 0;
+      border-radius: 999px;
+      background: var(--yellow);
+      color: var(--stage);
+      font-family: var(--display);
+      font-weight: 800;
+      font-size: 20px;
+      cursor: pointer;
+      box-shadow: 0 0 32px rgb(255 210 63 / 35%);
+    }
+
+    .main-button kbd {
+      font-family: 'Figtree Variable', Figtree, system-ui, sans-serif;
+      font-weight: 800;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: rgb(20 5 46 / 16%);
+    }
+
+    .main-button:disabled {
+      background: #3a2468;
+      color: #9c8bcb;
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 600px) {
+      .bar,
+      .columns,
+      .action-bar {
+        padding-inline: 16px;
+      }
     }
 
     [data-guesses] [data-field] {
@@ -599,6 +952,30 @@ export default class HostPage {
   protected readonly session = injectSession('host');
   protected readonly snapshot = this.session.snapshot;
   protected readonly phase = computed(() => phaseLabel(this.snapshot()));
+  /** The colour of the dot beside the phase in the header, as the artboards show it. */
+  protected readonly phaseDot = computed(() => {
+    const phase = this.snapshot()?.phase;
+    return phase ? PHASE_DOTS[phase] : 'var(--muted)';
+  });
+  /**
+   * What the ⋯ menu offers, if the phase has it: Back to Setup in Joining, End Session from the
+   * first Round until no Round is left to play.
+   */
+  protected readonly moreMenu = computed((): 'backToSetup' | 'endSession' | null => {
+    switch (this.snapshot()?.phase) {
+      case 'joining':
+        return 'backToSetup';
+      case 'round':
+        return 'endSession';
+      case 'reveal':
+      case 'voided':
+        return this.onlyResultsLeft() ? null : 'endSession';
+      default:
+        return null;
+    }
+  });
+  /** The ⋯ button, where focus goes back once the End Session confirm closes. */
+  protected readonly moreButton = viewChild<ElementRef<HTMLButtonElement>>('moreButton');
   /** Whether the ⋯ menu is open: it closes whenever the phase changes, and on Esc. */
   protected readonly menuOpen = linkedSignal({
     // A computed source, so a snapshot of the same phase leaves the menu as it is.
@@ -1123,6 +1500,16 @@ function storedVolume(): number {
   const { volume } = loadHostPreferences();
   return typeof volume === 'number' && volume >= 0 && volume <= 100 ? volume : 100;
 }
+
+/** The dot beside each phase in the header: cyan, lime, pink, then yellow from the Reveal on. */
+const PHASE_DOTS: Record<Phase, string> = {
+  setup: 'var(--artist-color)',
+  joining: '#b6ff3b',
+  round: 'var(--title-color)',
+  reveal: 'var(--yellow)',
+  voided: 'var(--yellow)',
+  results: 'var(--yellow)',
+};
 
 /** How long the toast for a skipped track shows. */
 const TOAST_MS = 6_000;
