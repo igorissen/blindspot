@@ -61,8 +61,10 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
     </div>
   `,
   styles: `
+    /* A column as tall as the phone's screen at least, so the welcome sits in its middle. */
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
       min-height: 100%;
     }
 
@@ -98,9 +100,9 @@ const BARS = Array.from({ length: BAR_COUNT }, (_, index) => ({
     }
 
     .joined {
+      flex: 1;
       position: relative;
       box-sizing: border-box;
-      min-height: 100%;
       padding: 54px 20px 28px;
       display: flex;
       flex-direction: column;

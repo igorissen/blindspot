@@ -1,8 +1,17 @@
 import { type Page, expect, test } from '@playwright/test';
 import { join, startSession } from '../support/session.js';
 
-/** Leaves the Session in Setup for the next scenario, as every scenario does. */
+/**
+ * Leaves the Session in Setup with no Player for the next scenario, as every scenario does: Back to
+ * Setup keeps the Players, so the Host removes Alice first.
+ */
 test.afterEach(async ({ page: host }) => {
+  const remove = host.getByRole('button', { name: 'Remove Alice' });
+  if (await remove.count()) {
+    await remove.click();
+    await host.getByRole('button', { name: 'Yes, remove' }).click();
+    await expect(remove).toHaveCount(0);
+  }
   await host.getByRole('button', { name: 'More' }).click();
   await host.getByRole('menuitem', { name: 'Back to Setup' }).click();
   await expect(host.locator('[data-phase]')).toHaveText('Setup');
