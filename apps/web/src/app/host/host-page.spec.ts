@@ -1623,6 +1623,30 @@ describe('the Host Console', () => {
 
           expect(overrules()).toEqual([]);
         });
+
+        /** The text of the element `table` names in `attribute`, as a screen reader reads it. */
+        const referenced = (attribute: string) => {
+          const table = page().querySelector('[data-guesses]')!;
+          const id = table.getAttribute(attribute);
+          return id ? words(page().querySelector(`#${id}`)!) : null;
+        };
+
+        it('names the Guesses table “Guesses”, described by the hint on overruling', () => {
+          receive(REVEALED);
+
+          expect(referenced('aria-labelledby')).toBe('Guesses');
+          expect(referenced('aria-describedby')).toBe(
+            'Tap a right or wrong Guess to overrule it. Points update on every display.',
+          );
+        });
+
+        it('gives no hint on overruling while the Round plays', () => {
+          receive(GUESSED);
+
+          expect(referenced('aria-labelledby')).toBe('Guesses');
+          expect(referenced('aria-describedby')).toBeNull();
+          expect(text()).not.toContain('Tap a right or wrong Guess');
+        });
       });
     });
 

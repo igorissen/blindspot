@@ -135,7 +135,7 @@
   gap: 12px;
 }
 
-.round h2 {
+:is(.round, .reveal) h2 {
   margin: 0;
   font-family: var(--display);
   font-weight: 900;
@@ -159,7 +159,7 @@
 }
 
 /* A track: its cover, then its title in pink and its artists in cyan, as on every display. */
-.round [data-track] {
+:is(.playing, .reveal) > [data-track] {
   margin: 0;
   display: flex;
   align-items: center;
@@ -167,7 +167,7 @@
   min-width: 0;
 }
 
-.round [data-track] img {
+:is(.playing, .reveal) > [data-track] img {
   flex: none;
   width: 72px;
   height: 72px;
@@ -176,14 +176,14 @@
   box-shadow: 0 14px 34px rgb(0 0 0 / 45%);
 }
 
-.round [data-track] figcaption {
+:is(.playing, .reveal) > [data-track] figcaption {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.round [data-track] strong {
+:is(.playing, .reveal) > [data-track] strong {
   font-family: var(--display);
   font-weight: 800;
   font-size: 22px;
@@ -192,7 +192,7 @@
   overflow-wrap: anywhere;
 }
 
-.round [data-track] span {
+:is(.playing, .reveal) > [data-track] span {
   font-weight: 800;
   font-size: 16px;
   color: var(--artist-color);
@@ -201,9 +201,10 @@
 
 /*
  * The Guesses: a table drawn as rows of pills, each Player's avatar and Nickname, then their
- * Title under a pink header and their Artist under a cyan one.
+ * Title under a pink header and their Artist under a cyan one. The Reveal and a voided Round
+ * (host-reveal.css) share the heading, the track and this table.
  */
-.round .guesses {
+.guesses {
   width: 100%;
   table-layout: fixed;
   border-collapse: separate;
@@ -211,7 +212,7 @@
   margin-top: -8px;
 }
 
-.round .guesses caption {
+.guesses caption {
   caption-side: top;
   text-align: left;
   padding-bottom: 4px;
@@ -220,7 +221,7 @@
   font-size: 20px;
 }
 
-.round .guesses thead th {
+.guesses thead th {
   padding: 0 8px 6px;
   text-align: left;
   vertical-align: bottom;
@@ -229,16 +230,16 @@
   color: var(--muted);
 }
 
-.round .guesses .player-column {
+.guesses .player-column {
   width: max(150px, 26%);
 }
 
-.round .guesses thead [data-field] {
+.guesses thead [data-field] {
   color: var(--field-color);
   border-bottom: 3px solid var(--field-color);
 }
 
-.round .guesses tbody :is(th, td) {
+.guesses tbody :is(th, td) {
   height: 56px;
   padding: 8px;
   background: rgb(255 255 255 / 5%);
@@ -247,28 +248,28 @@
   font-weight: 700;
 }
 
-.round .guesses tbody :is(th, td):first-child {
+.guesses tbody :is(th, td):first-child {
   border-radius: 999px 0 0 999px;
 }
 
-.round .guesses tbody :is(th, td):last-child {
+.guesses tbody :is(th, td):last-child {
   padding-right: 20px;
   border-radius: 0 999px 999px 0;
 }
 
 /* A long Guess ends in an ellipsis rather than growing its row. */
-.round .guesses td {
+.guesses td {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.round .guesses td[data-guess='passed'] {
+.guesses td[data-guess='passed'] {
   font-style: italic;
   color: var(--muted);
 }
 
-.round .guesses td[data-guess='open'] {
+.guesses td[data-guess='open'] {
   color: #9c8bcb;
 }
 
@@ -284,8 +285,4 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.round [data-guesses] [data-field] {
-  border-bottom: 0;
 }
