@@ -66,7 +66,8 @@ export const DEFAULT_ROUND_SETTINGS: RoundSettings = {
 /**
  * The 12 neon colors a Player's avatar can take on the Board, one per Player slot.
  * The first six are the dance-party canvas's (#13); the other six extend it with
- * hues far enough from those to tell apart on a TV across the room.
+ * hues far enough from those to tell apart on a TV across the room. Each reads at 4.5:1 against the
+ * Player Controller's dark stage, as text on it and under a dark initial on an avatar (#114).
  */
 export const PLAYER_COLORS = [
   '#FF2E93',
@@ -77,7 +78,7 @@ export const PLAYER_COLORS = [
   '#A98BFF',
   '#FF4040',
   '#2BFFB0',
-  '#3D6BFF',
+  '#4873FF',
   '#E650FF',
   '#FFFFFF',
   '#FFB0A0',

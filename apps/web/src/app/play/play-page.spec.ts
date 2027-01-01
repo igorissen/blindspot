@@ -181,13 +181,14 @@ describe('the Player Controller', () => {
     expect(socket.auth.playerToken).toBe('tok-123');
   });
 
-  it('shows the phase it receives once joined', () => {
+  it('shows the phase it receives once joined, after the first Round', () => {
     receive({
       ...JOINING,
+      phase: 'results',
       you: { nickname: 'Alice', token: 'tok-123', color: '#FF2E93', points: 0 },
     });
 
-    expect(page().querySelector('[data-phase]')?.textContent).toBe('Joining');
+    expect(page().querySelector('[data-phase]')?.textContent).toBe('Results');
   });
 
   describe('the join screen', () => {
@@ -281,6 +282,54 @@ describe('the Player Controller', () => {
       expect(page().querySelector('[data-reveal]')).toBeNull();
       expect(page().querySelector('[data-revealed-guesses]')).toBeNull();
       expect(nicknameField()).not.toBeNull();
+    });
+  });
+
+  describe('the joined screen', () => {
+    const ALICE: OwnPlayer = { nickname: 'Alice', token: 'tok-123', color: '#FF8A3D', points: 0 };
+    const JOINED: PlayerSnapshot = { ...JOINING, you: ALICE };
+    const headings = () => [...page().querySelectorAll('h1')].map((h1) => words(h1));
+
+    it('names the Player in its only heading, says they are in, and tells them to watch the TV', () => {
+      receive(JOINED);
+
+      expect(headings()).toEqual(['Alice']);
+      expect(words(page().querySelector('[data-youre-in]'))).toBe("You're in");
+      expect(words(page().querySelector('[data-waiting]'))).toBe(
+        'Watch the TV. The first Round starts when the Host is ready.',
+      );
+      expect(words(page().querySelector('.tip'))).toBe(
+        'Keep your screen on so you stay in the Session.',
+      );
+    });
+
+    it('shows neither “Player Controller”, the phase nor “Joined as”', () => {
+      receive(JOINED);
+
+      expect(text()).not.toContain('Player Controller');
+      expect(page().querySelector('[data-phase]')).toBeNull();
+      expect(text()).not.toContain('Joined as');
+    });
+
+    it('shows the Player’s initial on an avatar in their own neon colour', () => {
+      receive({ ...JOINED, you: { ...ALICE, nickname: 'émile' } });
+
+      const avatar = page().querySelector('[data-player-avatar]') as HTMLElement;
+      expect(words(avatar)).toBe('É');
+      expect(avatar.getAttribute('aria-hidden')).toBe('true');
+      const screen = page().querySelector('bs-phone-joined') as HTMLElement;
+      expect(screen.style.getPropertyValue('--you-color')).toBe('#FF8A3D');
+    });
+
+    it('puts the avatar’s pulse on the server’s beat', () => {
+      vi.useFakeTimers({ now: 10_000 });
+      open();
+      // The server's clock is 250 ms past a two-beat bar when the snapshot arrives.
+      receive({ ...JOINED, serverNow: 20_250 });
+      vi.useRealTimers();
+
+      const avatar = page().querySelector('[data-player-avatar]') as HTMLElement;
+      expect(avatar.style.animationDelay).toBe('-250ms');
     });
   });
 
@@ -1095,7 +1144,7 @@ describe('the Player Controller', () => {
       });
 
       expect(alert()).toBeUndefined();
-      expect(text()).toContain('Joined as Alice');
+      expect(words(page().querySelector('h1'))).toBe('Alice');
     });
   });
 });

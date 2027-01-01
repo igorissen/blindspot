@@ -9,6 +9,7 @@ import {
 import { clockOffsetOf } from '../session/countdown';
 import { OnBeat } from '../session/on-beat';
 import { perField } from '../session/guess-fields';
+import { PhoneJoined } from './phone-joined';
 import { PhoneReveal } from './phone-reveal';
 import { PlayRound } from './play-round';
 import { phaseLabel } from '../session/phase-label';
@@ -20,7 +21,9 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  * Until a Player has joined, it shows the join screen of the "Phone: join" design (#110), and none
  * of the Round or the Reveal. Before *Start Session* it says the Session is not open yet; once joining opens,
  * it offers a Nickname field and keeps the server-issued playerToken in
- * localStorage so a reload reconnects the Player (ADR 0004). During a Round it shows the "Phone
+ * localStorage so a reload reconnects the Player (ADR 0004). Once joined, until the first Round, it
+ * shows the "Phone: joined" design (#114, PhoneJoined): the Player's avatar and Nickname, and that
+ * they wait for the Host. During a Round it shows the "Phone
  * during a Round" design (#111, PlayRound): the Player's header and the countdown ring and, once the
  * track plays, a Title field above an Artist field, each with its own Pass and Send, locked once
  * either is used. What the Player types goes to the server as a
@@ -37,7 +40,7 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
  */
 @Component({
   selector: 'bs-play-page',
-  imports: [NgTemplateOutlet, OnBeat, PhoneReveal, PlayRound],
+  imports: [NgTemplateOutlet, OnBeat, PhoneJoined, PhoneReveal, PlayRound],
   template: `
     <ng-template #title>
       <h1 class="title" [bsOnBeat]="clockOffset()"><span>BLIND </span><span>SPOT</span></h1>
@@ -114,6 +117,10 @@ import { injectSession, PLAYER_TOKEN_KEY } from '../session/session-socket';
             }
           </div>
         </div>
+      </div>
+    } @else if (waitingPlayer(); as you) {
+      <div class="screen">
+        <bs-phone-joined [you]="you" [clockOffset]="clockOffset()" />
       </div>
     } @else if (snapshot(); as snapshot) {
       <div class="screen">
@@ -479,6 +486,11 @@ export default class PlayPage {
    * removed them.
    */
   protected readonly joinScreen = computed(() => this.removed() || !this.snapshot()?.you);
+  /** The Player, while they have joined and wait for the first Round to start. */
+  protected readonly waitingPlayer = computed(() => {
+    const snapshot = this.snapshot();
+    return snapshot?.phase === 'joining' ? snapshot.you : null;
+  });
   /**
    * Whether the server said this phone's token was given up when its Player rejoined on another
    * phone: it says so until the Player joins again.
