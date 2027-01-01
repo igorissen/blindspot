@@ -1,6 +1,6 @@
 # Spotify Web API fixtures
 
-Responses from Spotify's token endpoint and Web API as Spotify sends them, with each token, id and name replaced by a placeholder of the same shape, and each page cut down to a few items. Tests replay them through `FakeSpotifyFetch` so CI never calls real Spotify.
+Responses from Spotify's token endpoint and Web API as Spotify sends them, with each token, id and name replaced by a placeholder of the same shape, and each page cut down to a few items. Tests replay them through `FakeSpotifyFetch` so the tests never call real Spotify.
 
 - `token-authorization-code.json`: `200` to `grant_type=authorization_code` with a PKCE `code_verifier`.
 - `token-refresh.json`: `200` to `grant_type=refresh_token`. Spotify may rotate the refresh token, as here.
