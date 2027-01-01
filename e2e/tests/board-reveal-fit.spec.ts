@@ -1,14 +1,7 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { expect, test } from '../support/phones.js';
 import { type RoundPlayer, playRoundToReveal } from '../support/reveal.js';
-import { showFinalResults } from '../support/session.js';
-
-/** The TV sizes the Board must fit at the Reveal: 16:9, 16:10 and 4K, which scales the same canvas. */
-const TV_SIZES = [
-  { width: 1920, height: 1080 },
-  { width: 1920, height: 1200 },
-  { width: 3840, height: 2160 },
-];
+import { TV_SIZES, animationSettled, attachScreenshot, backToSetup } from '../support/board-fit.js';
 
 /** A Nickname as wide as one can be: 16 W's, the longest a Nickname may be. */
 const WIDEST = 'W'.repeat(16);
@@ -132,7 +125,7 @@ async function expectRevealFits(
     await board.setViewportSize(size);
     // The QR code and the cover settle in once they load, and the Grade badges once they pop in.
     await expect(board.locator('[data-join-qr] img')).toBeVisible();
-    await gradeBadgesSettled(board);
+    await animationSettled(board, 'grade-pop');
     const measures = await measure(board);
     const at = `${size.width}×${size.height}`;
 
@@ -146,24 +139,8 @@ async function expectRevealFits(
       `${at}: “${measures.smallestText.text}”`,
     ).toBeGreaterThanOrEqual(26);
 
-    const name = `reveal-${layout}-${size.width}x${size.height}.png`;
-    const path = testInfo.outputPath(name);
-    await board.screenshot({ path });
-    await testInfo.attach(name, { path, contentType: 'image/png' });
+    await attachScreenshot(board, testInfo, `reveal-${layout}-${size.width}x${size.height}.png`);
   }
-}
-
-/** Waits until every Grade badge has finished popping in, so it is measured at its full size. */
-async function gradeBadgesSettled(board: Page): Promise<void> {
-  await board.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          !(animation as CSSAnimation).animationName.endsWith('grade-pop') ||
-          animation.playState === 'finished',
-      ),
-  );
 }
 
 /** The CSS animation each Grade badge on the Board runs, in row order. */
@@ -171,13 +148,6 @@ function gradeAnimations(board: Page): Promise<string[]> {
   return board
     .locator('[data-revealed-guesses] [data-grade]')
     .evaluateAll((badges) => badges.map((badge) => getComputedStyle(badge).animationName));
-}
-
-/** Ends the Session from the Reveal, leaving it in Setup for the next scenario. */
-async function backToSetup(host: Page): Promise<void> {
-  await showFinalResults(host);
-  await host.getByRole('button', { name: 'New Session' }).click();
-  await expect(host.locator('[data-phase]')).toHaveText('Setup');
 }
 
 test('The Board fits a Reveal of 12 Players on a 16:9, a 16:10 and a 4K TV, in the Standings order', async ({

@@ -1,14 +1,8 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { pass, send } from '../support/guesses.js';
 import { type OpenPhone, expect, test } from '../support/phones.js';
-import { join, showFinalResults, startSession } from '../support/session.js';
-
-/** The TV sizes the Board must fit during a Round: 16:9, 16:10 and 4K, which scales the same canvas. */
-const TV_SIZES = [
-  { width: 1920, height: 1080 },
-  { width: 1920, height: 1200 },
-  { width: 3840, height: 2160 },
-];
+import { join, startSession } from '../support/session.js';
+import { TV_SIZES, animationSettled, attachScreenshot, backToSetup } from '../support/board-fit.js';
 
 /** `count` Nicknames as wide as one can be: 16 characters, every one starting with W. */
 function nicknames(count: number): string[] {
@@ -41,28 +35,13 @@ async function startRoundWith(
   await send(phones[0], 'title', 'Some title');
   await pass(phones[0], 'artist');
   await expect(board.locator('[data-race] li[data-done]')).toHaveCount(1);
-  await stampsSettled(board);
-}
-
-/** Waits until every sent field has finished stamping in, so it is measured at its full size. */
-async function stampsSettled(board: Page): Promise<void> {
-  await board.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every(
-        (animation) =>
-          !(animation as CSSAnimation).animationName.endsWith('stamp') ||
-          animation.playState === 'finished',
-      ),
-  );
+  await animationSettled(board, 'stamp');
 }
 
 /** Ends the Round early, then the Session, leaving it in Setup for the next scenario. */
-async function backToSetup(host: Page): Promise<void> {
+async function endRoundAndSession(host: Page): Promise<void> {
   await host.getByRole('button', { name: 'End Round early' }).click();
-  await showFinalResults(host);
-  await host.getByRole('button', { name: 'New Session' }).click();
-  await expect(host.locator('[data-phase]')).toHaveText('Setup');
+  await backToSetup(host);
 }
 
 /** What the Board's Round measures at one size, in canvas px where it says so. */
@@ -152,10 +131,11 @@ async function expectRoundFits(board: Page, players: number, testInfo: TestInfo)
     expect(measures.clearOfFloor, at).toBeGreaterThanOrEqual(0);
     expect(Math.abs(measures.raceOffCentre), at).toBeLessThan(1);
 
-    const name = `round-${players}-players-${size.width}x${size.height}.png`;
-    const path = testInfo.outputPath(name);
-    await board.screenshot({ path });
-    await testInfo.attach(name, { path, contentType: 'image/png' });
+    await attachScreenshot(
+      board,
+      testInfo,
+      `round-${players}-players-${size.width}x${size.height}.png`,
+    );
   }
 }
 
@@ -188,7 +168,7 @@ test('The Board centres the race cards of 2 Players during a Round, under its he
   await expect(board.locator('[data-bars="cyan"] .bar')).toHaveCount(7);
   await expectRoundFits(board, 2, testInfo);
 
-  await backToSetup(host);
+  await endRoundAndSession(host);
 });
 
 test('The Board fits a Round of 12 Players, with its header, ring and prompt, on a 16:9, a 16:10 and a 4K TV', async ({
@@ -216,5 +196,5 @@ test('The Board fits a Round of 12 Players, with its header, ring and prompt, on
   expect(await roundAnimations(board)).toEqual([]);
   await board.emulateMedia({ reducedMotion: null });
 
-  await backToSetup(host);
+  await endRoundAndSession(host);
 });
