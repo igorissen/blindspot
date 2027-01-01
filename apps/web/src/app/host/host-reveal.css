@@ -1,0 +1,156 @@
+/*
+ * The Reveal (#133), from the "Host: Reveal" artboard, and a voided Round laid out like it. They
+ * share the Round's heading, track and Guesses table (host-round.css); this draws the track larger,
+ * the hint on overruling, each judged Guess as a pill, the Host call tag and the Points column. It
+ * reads the colour tokens `.console` sets.
+ */
+.reveal {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  /* The marks beside judged Guesses, as the artboard draws them: ✓ lime, ✗ muted. */
+  --right-color: var(--lime);
+  --wrong-color: var(--muted);
+}
+
+/* The track revealed: larger than while the Round plays. */
+.reveal > [data-track] img {
+  width: 104px;
+  height: 104px;
+}
+
+.reveal > [data-track] strong {
+  font-size: 30px;
+}
+
+.reveal > [data-track] span {
+  font-size: 22px;
+}
+
+/* "Guesses", with the hint on overruling to its right, under it in a narrow window. */
+.reveal .caption-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.reveal .hint {
+  font-family: var(--body);
+  font-weight: 400;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+/* The Points column: each Player's points this Round, in yellow. */
+.reveal .guesses thead th:last-child {
+  width: 80px;
+  color: var(--yellow);
+  text-align: right;
+}
+
+.reveal .guesses td[data-points] {
+  text-align: right;
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 24px;
+  color: var(--yellow);
+}
+
+/*
+ * A judged Guess: a right or wrong one is a pill button, a passed one plain text, either followed
+ * by the Host call tag. Its cell shows the pill's focus ring, so the pill ellipsises its own text.
+ */
+.reveal .guesses td:has(.judged) {
+  overflow: visible;
+}
+
+.judged {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.judged .guess-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.judged [data-judgement] {
+  flex: none;
+  font-weight: 900;
+  font-style: normal;
+}
+
+/* A passed Guess: its text in italics, then its – mark, lined up with the pills' text. */
+.judged[data-judged='passed'] {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 0 10px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+[data-overrule] {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 2px dashed var(--edge);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  font-size: 17px;
+  cursor: pointer;
+}
+
+/* Right: tinted lime. Wrong: struck through. */
+[data-judged='right'] [data-overrule] {
+  border-color: rgb(182 255 59 / 55%);
+  background: rgb(182 255 59 / 10%);
+  color: #fff;
+}
+
+[data-judged='wrong'] .guess-text {
+  text-decoration: line-through;
+}
+
+/* The Host's call: the pill's border and its tag turn yellow. */
+.judged:has([data-host-call]) [data-overrule] {
+  border-color: var(--yellow);
+}
+
+.judged [data-host-call] {
+  margin: 0;
+  padding: 4px 10px;
+  border: 2px solid var(--yellow);
+  border-radius: 999px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--yellow);
+}
+
+/* A voided Round: no points, where the Guesses would be. */
+.no-points {
+  margin: 0;
+  padding: 16px 20px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 5%);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--muted);
+}

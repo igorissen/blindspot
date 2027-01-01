@@ -407,7 +407,7 @@ import { PlayerAvatar } from './player-avatar';
                 }
                 @case ('reveal') {
                   @if (snapshot.round; as round) {
-                    <section aria-labelledby="reveal">
+                    <section aria-labelledby="reveal" class="reveal">
                       <h2 id="reveal">Reveal · Round {{ round.number }}</h2>
                       <ng-container
                         [ngTemplateOutlet]="trackDetails"
@@ -420,13 +420,14 @@ import { PlayerAvatar } from './player-avatar';
                 }
                 @case ('voided') {
                   @if (snapshot.round; as round) {
-                    <section aria-labelledby="voided">
+                    <!-- Laid out like the Reveal, with no points in place of the Guesses. -->
+                    <section aria-labelledby="voided" class="reveal">
                       <h2 id="voided">Round {{ round.number }} voided</h2>
                       <ng-container
                         [ngTemplateOutlet]="trackDetails"
                         [ngTemplateOutletContext]="{ $implicit: round.track }"
                       />
-                      <p>No points this Round.</p>
+                      <p class="no-points">No points this Round.</p>
                       <ng-container [ngTemplateOutlet]="nextRoundOrResults" />
                     </section>
                   }
@@ -456,9 +457,22 @@ import { PlayerAvatar } from './player-avatar';
               </ng-template>
 
               <ng-template #guessesTable>
-                <table data-guesses class="guesses">
+                <!-- Named by "Guesses" alone: at the Reveal the hint on overruling describes it. -->
+                <table
+                  data-guesses
+                  class="guesses"
+                  aria-labelledby="guesses-name"
+                  [attr.aria-describedby]="snapshot.phase === 'reveal' ? 'overrule-hint' : null"
+                >
                   <caption>
-                    Guesses
+                    <span class="caption-row">
+                      <span id="guesses-name">Guesses</span>
+                      @if (snapshot.phase === 'reveal') {
+                        <span id="overrule-hint" class="hint">
+                          Tap a right or wrong Guess to overrule it. Points update on every display.
+                        </span>
+                      }
+                    </span>
                   </caption>
                   <thead>
                     <tr>
@@ -490,27 +504,34 @@ import { PlayerAvatar } from './player-avatar';
                             [attr.data-guess]="player.guesses[field]?.status ?? 'open'"
                           >
                             @let judgement = player.judgements?.[field];
-                            @if (
-                              snapshot.phase === 'reveal' && judgement && judgement !== 'passed'
-                            ) {
-                              <!-- Tapping a right or wrong Guess flips it: the server rescores the Round. -->
-                              <button
-                                type="button"
-                                data-overrule
-                                [attr.aria-label]="overruleLabel(player.nickname, field, judgement)"
-                                (click)="overrule(player.nickname, field)"
-                              >
-                                {{ label(player.guesses[field]) }}
-                                <bs-judgement-mark [judgement]="judgement" />
-                              </button>
+                            @if (judgement) {
+                              <!-- Judged: a pill, or a passed Guess's text, then any Host call tag. -->
+                              <span class="judged" [attr.data-judged]="judgement">
+                                @if (snapshot.phase === 'reveal' && judgement !== 'passed') {
+                                  <!-- Tapping a right or wrong Guess flips it: the server rescores the Round. -->
+                                  <button
+                                    type="button"
+                                    data-overrule
+                                    [attr.aria-label]="
+                                      overruleLabel(player.nickname, field, judgement)
+                                    "
+                                    (click)="overrule(player.nickname, field)"
+                                  >
+                                    <span class="guess-text">{{
+                                      label(player.guesses[field])
+                                    }}</span>&ngsp;<bs-judgement-mark [judgement]="judgement" />
+                                  </button>
+                                } @else {
+                                  <span class="guess-text">{{
+                                    label(player.guesses[field])
+                                  }}</span>&ngsp;<bs-judgement-mark [judgement]="judgement" />
+                                }
+                                @if (player.hostCalls[field]) {
+                                  <bs-host-call-tag />
+                                }
+                              </span>
                             } @else {
                               {{ label(player.guesses[field]) }}
-                              @if (judgement) {
-                                <bs-judgement-mark [judgement]="judgement" />
-                              }
-                            }
-                            @if (player.hostCalls[field]) {
-                              <bs-host-call-tag />
                             }
                           </td>
                         }
@@ -764,6 +785,7 @@ import { PlayerAvatar } from './player-avatar';
     './host-round.css',
     './host-joining.css',
     './host-players.css',
+    './host-reveal.css',
   ],
   styles: `
     /*
@@ -1179,22 +1201,6 @@ import { PlayerAvatar } from './player-avatar';
     .sign-in .premium {
       font-size: 15px;
       color: #9c8bcb;
-    }
-
-    /* Outside the Round, until the Reveal's own design (#133). */
-    [data-guesses] [data-field] {
-      border-bottom: 3px solid var(--field-color);
-    }
-
-    /* A right or wrong Guess on the Reveal is a button: tapping it flips the Judgement. */
-    [data-overrule] {
-      font: inherit;
-      color: inherit;
-      background: none;
-      border: 1px dashed currentColor;
-      border-radius: 4px;
-      padding: 0 0.3em;
-      cursor: pointer;
     }
   `,
 })
