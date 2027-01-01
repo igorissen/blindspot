@@ -22,8 +22,10 @@ import { pointsLabel } from '../session/score-labels';
         >{{ initial() }}</span
       >
       <p data-you class="you">
-        <strong class="nickname">{{ you().nickname }}</strong>{{ ' ' }}
-        <span class="points">{{ points() }}</span>
+        <strong class="nickname">{{ you().nickname }}</strong>
+        @if (withPoints()) {
+          {{ ' ' }}<span class="points">{{ points() }}</span>
+        }
       </p>
       <ng-content />
     </header>
@@ -78,6 +80,8 @@ import { pointsLabel } from '../session/score-labels';
 })
 export class PhoneHeader {
   readonly you = input.required<OwnPlayer>();
+  /** Whether it shows the Player's points: the Results give them below it instead. */
+  readonly withPoints = input(true);
   protected readonly initial = computed(() => initialOf(this.you().nickname));
   protected readonly points = computed(() => pointsLabel(this.you().points));
 }
