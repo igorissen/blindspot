@@ -45,7 +45,17 @@
   font-weight: 800;
 }
 
-/* An avatar bobbing on the 120 BPM beat. */
+/*
+ * An avatar bobbing on the 120 BPM beat, only when the OS allows motion: bsOnBeat puts it on the
+ * server's beat. The call stays in this stylesheet, next to its keyframes, because Angular scopes
+ * a keyframes name to the stylesheet that defines it: a call from another one reaches nothing.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .bobbing {
+    animation: bob 1s ease-in-out infinite;
+  }
+}
+
 @keyframes bob {
   0%,
   100% {

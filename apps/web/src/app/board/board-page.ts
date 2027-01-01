@@ -85,7 +85,7 @@ const GRADE_BEAT_STAGGER = 1 / 4;
                   <span
                     aria-hidden="true"
                     data-player-avatar
-                    class="avatar"
+                    class="avatar bobbing"
                     [style.--avatar-color]="player.color"
                     [bsOnBeat]="clockOffset()"
                     [beatOffset]="index % 2"
@@ -612,10 +612,6 @@ const GRADE_BEAT_STAGGER = 1 / 4;
     @media (prefers-reduced-motion: no-preference) {
       .title {
         animation: beat 0.5s ease-out infinite;
-      }
-
-      .avatar {
-        animation: bob 1s ease-in-out infinite;
       }
 
       /* A Player pops in once when they join, off the beat loop. */
