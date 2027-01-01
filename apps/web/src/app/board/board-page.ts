@@ -12,7 +12,7 @@ import { injectSession } from '../session/session-socket';
 import { initialOf } from './initial';
 import { ROOMY_PLAYER_COUNT } from './roomy';
 import { JoinCode } from './join-code';
-import { OnBeat } from './on-beat';
+import { OnBeat } from '../session/on-beat';
 import { BoardResults } from './board-results';
 import { GradeBadge } from './grade-badge';
 import { BoardRound } from './board-round';

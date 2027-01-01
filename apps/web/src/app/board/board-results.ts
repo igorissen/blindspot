@@ -1,7 +1,7 @@
 import { Component, computed, input } from '@angular/core';
 import type { BoardStanding } from '@blindspot/shared';
 import { initialOf } from './initial';
-import { OnBeat } from './on-beat';
+import { OnBeat } from '../session/on-beat';
 import { podiumView } from './podium-view';
 
 /**

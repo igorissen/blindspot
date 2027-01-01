@@ -1,6 +1,6 @@
 import { Component, effect, input, signal } from '@angular/core';
 import { toDataURL } from 'qrcode';
-import { OnBeat } from './on-beat';
+import { OnBeat } from '../session/on-beat';
 
 /** The QR code's pixel resolution: twice its largest on-screen size, so it stays sharp on a 4K TV. */
 const QR_RESOLUTION_PX = 600;
