@@ -1,6 +1,6 @@
 # Coding standards
 
-The judgement calls a reviewer checks a diff against. Anything a tool can check belongs in ESLint, TypeScript or CI instead.
+The judgement calls a reviewer checks a diff against. Anything a tool can check belongs in ESLint, TypeScript or the pre-push checks in `AGENTS.md` instead.
 
 `GLOSSARY.md` and every ADR in `docs/adr/` are binding. When a change contradicts an ADR, cite it by number and treat it as a finding, even if the change looks like an improvement.
 
