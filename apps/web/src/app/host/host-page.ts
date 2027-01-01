@@ -481,7 +481,7 @@ import { PlayerAvatar } from './player-avatar';
                         <th scope="col" [attr.data-field]="field">{{ fieldNames[field] }}</th>
                       }
                       @if (snapshot.phase === 'reveal') {
-                        <th scope="col">Points</th>
+                        <th scope="col" data-points>Points</th>
                       }
                     </tr>
                   </thead>

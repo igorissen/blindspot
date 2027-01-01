@@ -44,7 +44,7 @@
 }
 
 /* The Points column: each Player's points this Round, in yellow. */
-.reveal .guesses thead th:last-child {
+.reveal .guesses th[data-points] {
   width: 80px;
   color: var(--yellow);
   text-align: right;
@@ -66,7 +66,7 @@
   overflow: visible;
 }
 
-.judged {
+.reveal .judged {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -75,29 +75,29 @@
   max-width: 100%;
 }
 
-.judged .guess-text {
+.reveal .guess-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.judged [data-judgement] {
+.reveal .judged [data-judgement] {
   flex: none;
   font-weight: 900;
   font-style: normal;
 }
 
 /* A passed Guess: its text in italics, then its – mark, lined up with the pills' text. */
-.judged[data-judged='passed'] {
+.reveal .judged[data-judged='passed'] {
   flex-wrap: nowrap;
   gap: 10px;
-  padding: 0 10px;
+  padding: 0 18px;
   font-style: italic;
   color: var(--muted);
 }
 
-[data-overrule] {
+.reveal [data-overrule] {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -116,22 +116,26 @@
 }
 
 /* Right: tinted lime. Wrong: struck through. */
-[data-judged='right'] [data-overrule] {
+.reveal [data-judged='right'] [data-overrule] {
   border-color: rgb(182 255 59 / 55%);
   background: rgb(182 255 59 / 10%);
   color: #fff;
 }
 
-[data-judged='wrong'] .guess-text {
+.reveal [data-judged='wrong'] .guess-text {
   text-decoration: line-through;
 }
 
 /* The Host's call: the pill's border and its tag turn yellow. */
-.judged:has([data-host-call]) [data-overrule] {
+.reveal .judged:has([data-host-call]) [data-overrule] {
   border-color: var(--yellow);
 }
 
-.judged [data-host-call] {
+.reveal .judged [data-host-call] {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin: 0;
   padding: 4px 10px;
   border: 2px solid var(--yellow);
@@ -144,8 +148,40 @@
   color: var(--yellow);
 }
 
+/*
+ * In a narrow window the Player and Points columns give up room, and each pill's padding shrinks,
+ * so a pill and the Host call tag still fit in their own cell.
+ */
+@media (max-width: 600px) {
+  .reveal .guesses .player-column {
+    width: 96px;
+  }
+
+  .reveal .guesses th[data-points] {
+    width: 48px;
+  }
+
+  .reveal .guesses td[data-points] {
+    font-size: 18px;
+  }
+
+  .reveal [data-overrule] {
+    gap: 6px;
+    padding: 0 10px;
+  }
+
+  .reveal .judged[data-judged='passed'] {
+    padding: 0 12px;
+  }
+
+  .reveal .judged [data-host-call] {
+    padding: 4px 6px;
+    letter-spacing: 0;
+  }
+}
+
 /* A voided Round: no points, where the Guesses would be. */
-.no-points {
+.reveal .no-points {
   margin: 0;
   padding: 16px 20px;
   border-radius: 999px;

@@ -153,6 +153,18 @@ test('In a narrow window the Reveal stacks, with nothing sideways', async ({
   const table = (await host.locator('[data-guesses]').boundingBox())!;
   expect(table.x + table.width).toBeLessThanOrEqual(NARROW.width);
 
+  // Each pill and the Host call tag stay inside their own cell, clear of the Points beside them.
+  const spills = await host.evaluate(() =>
+    [...document.querySelectorAll('[data-guesses] td')].flatMap((cell) => {
+      const bounds = cell.getBoundingClientRect();
+      return [...cell.querySelectorAll('[data-overrule], [data-host-call]')]
+        .map((part) => part.getBoundingClientRect())
+        .filter((box) => box.left < bounds.left - 0.5 || box.right > bounds.right + 0.5)
+        .map((box) => `${box.left}-${box.right} outside ${bounds.left}-${bounds.right}`);
+    }),
+  );
+  expect(spills).toEqual([]);
+
   await backToSetup(host);
 });
 
