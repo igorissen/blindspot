@@ -52,7 +52,7 @@ test('A Player whose phone lost their token rejoins under their Nickname, and ag
   await fresh.getByRole('button', { name: 'Rejoin' }).click();
 
   // She is back as the same Player: online, and still one avatar on the Board.
-  await expect(fresh.getByText('Joined as Alice')).toBeVisible();
+  await expect(fresh.getByRole('heading', { name: 'Alice', level: 1 })).toBeVisible();
   await expect(aliceDot).toHaveAttribute('aria-label', 'online');
   await expect(board.locator('[data-player-avatar]')).toHaveCount(2);
 

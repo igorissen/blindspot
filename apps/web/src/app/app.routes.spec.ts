@@ -21,7 +21,7 @@ const PAGES: { display: Display; name: string; heading: string }[] = [
 
 /**
  * A whole snapshot in Joining for each display, as the server would send it. The Player Controller's
- * Player has joined: its join screen shows no phase.
+ * Player has joined: its joined screen shows no phase.
  */
 const JOINING: { [D in Display]: SnapshotFor[D] } = {
   host: {
@@ -110,13 +110,28 @@ describe('display routes', () => {
     expect(harness.routeNativeElement?.textContent).toContain('Connecting…');
   });
 
-  it.each(PAGES)('shows the phase from the $name snapshot', async ({ display }) => {
-    const harness = await open(display);
+  it.each(PAGES.filter(({ display }) => display !== 'play'))(
+    'shows the phase from the $name snapshot',
+    async ({ display }) => {
+      const harness = await open(display);
 
-    sockets.opened[0].emit(SNAPSHOT_EVENT, JOINING[display]);
+      sockets.opened[0].emit(SNAPSHOT_EVENT, JOINING[display]);
+      harness.detectChanges();
+
+      expect(harness.routeNativeElement?.querySelector('[data-phase]')?.textContent).toBe(
+        'Joining',
+      );
+    },
+  );
+
+  it('shows the joined Player from the Player Controller snapshot, with no phase', async () => {
+    const harness = await open('play');
+
+    sockets.opened[0].emit(SNAPSHOT_EVENT, JOINING.play);
     harness.detectChanges();
 
-    expect(harness.routeNativeElement?.querySelector('[data-phase]')?.textContent).toBe('Joining');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent?.trim()).toBe('Alice');
+    expect(harness.routeNativeElement?.querySelector('[data-phase]')).toBeNull();
   });
 
   it.each(PAGES)('closes the $name socket when the page goes away', async ({ display }) => {
