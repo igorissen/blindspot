@@ -345,7 +345,7 @@ const HEADING_SIZES = [
       }
 
       .rest .standing {
-        animation: up 0.5s ease-out both;
+        animation: slide-up 0.5s ease-out both;
       }
     }
 
@@ -391,7 +391,7 @@ const HEADING_SIZES = [
       }
     }
 
-    @keyframes up {
+    @keyframes slide-up {
       from {
         transform: translateY(calc(40 * var(--px)));
         opacity: 0;

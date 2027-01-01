@@ -19,7 +19,13 @@ describe('podiumView', () => {
       ).toBe('Léa and Sam win');
     });
 
-    it('lists three or more winners with commas and a last "and"', () => {
+    it('lists three winners with a comma and a last "and"', () => {
+      expect(
+        podiumView([standing('Léa', 1, 4), standing('Sam', 1, 4), standing('Noor', 1, 4)]).heading,
+      ).toBe('Léa, Sam and Noor win');
+    });
+
+    it('lists four winners the same way, with commas and a last "and"', () => {
       expect(
         podiumView([
           standing('Léa', 1, 4),

@@ -35,7 +35,7 @@ export function podiumView(standings: BoardStanding[]): PodiumView {
     return sharing.length > 0 ? [{ rank, points: sharing[0].points, players: sharing }] : [];
   });
   return {
-    heading: winnersHeading(standings.filter(({ rank }) => rank === 1)),
+    heading: winnersHeading(podium[0]?.rank === 1 ? podium[0].players : []),
     podium,
     rest: standings.filter(({ rank }) => rank > PODIUM_RANKS.length),
   };

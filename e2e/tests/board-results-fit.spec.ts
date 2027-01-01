@@ -97,7 +97,7 @@ async function expectResultsFit(board: Page, testInfo: TestInfo, name: string): 
   for (const size of TV_SIZES) {
     await board.setViewportSize(size);
     await animationSettled(board, 'rise');
-    await animationSettled(board, 'up');
+    await animationSettled(board, 'slide-up');
     const measures = await measure(board);
     const at = `${size.width}×${size.height}`;
 
