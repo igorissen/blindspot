@@ -17,10 +17,10 @@ import {
 } from '@nestjs/common';
 import * as v from 'valibot';
 import { stackOf } from '../../errors.js';
-import { isThemeTrack } from '../../session/core/themes.js';
 import { isLoopback } from '../../session/loopback.js';
 import { NotSignedInError, SpotifyAuth } from './spotify-auth.js';
 import { SpotifyMusicSource } from './spotify-music-source.js';
+import { isSpotifyThemeTrack } from './theme-tracks.js';
 
 /**
  * Lets through only requests from the laptop itself, where the Host Console runs (ADR 0002,
@@ -47,7 +47,7 @@ function namesLoopback(host: string | undefined): boolean {
 const DeviceSchema = v.object({ deviceId: v.pipe(v.string(), v.nonEmpty(), v.maxLength(200)) });
 
 /** A Theme's track, by its Spotify id: no other track plays through this route. */
-const ThemeSchema = v.object({ trackId: v.pipe(v.string(), v.check(isThemeTrack)) });
+const ThemeSchema = v.object({ trackId: v.pipe(v.string(), v.check(isSpotifyThemeTrack)) });
 
 /**
  * What the Host Console's Web Playback SDK player needs from the server (ADR 0002): the Host's

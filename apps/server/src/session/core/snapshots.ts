@@ -37,7 +37,8 @@ import {
   tracksLeft,
   whoRoundWaitsFor,
 } from './session.js';
-import type { Track } from '../../music/music-source.js';
+import type { ThemeTrackLists, Track } from '../../music/music-source.js';
+import { pickThemeTracks } from './themes.js';
 
 /**
  * The full snapshot each display may see (ADR 0003). Each role gets its own
@@ -51,7 +52,7 @@ const PROJECTIONS: {
     playerToken: PlayerToken | undefined,
   ) => SnapshotFor[D];
 } = {
-  host: (state, { now, signIn }) => ({
+  host: (state, { now, signIn, themeTracks }) => ({
     phase: state.phase,
     serverNow: now,
     signIn,
@@ -66,7 +67,7 @@ const PROJECTIONS: {
     failedTracks: state.failedTracks.map(trackDetails),
     playbackStopped: state.playbackStopped,
     musicStop: state.musicStop,
-    themeTracks: state.themeTracks,
+    themeTracks: pickThemeTracks(state.themeDraws, themeTracks),
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,
@@ -115,6 +116,8 @@ export interface SnapshotContext {
   signIn: SignIn;
   /** The Join URL, which the Board shows as a QR code. */
   joinUrl: string;
+  /** Each Theme's tracks, as the music source lists them: the Host Console plays the Session's. */
+  themeTracks: ThemeTrackLists;
 }
 
 export function snapshotFor<D extends Display>(

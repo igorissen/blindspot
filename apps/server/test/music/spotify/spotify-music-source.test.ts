@@ -309,6 +309,14 @@ describe('the Spotify music source', () => {
         .filter(({ url }) => url.includes('/me/player'))
         .map(({ method, url, body }) => ({ method, url, body: body && JSON.parse(body) }));
 
+    it('lists each Theme’s Spotify tracks', () => {
+      expect(music.themeTracks).toEqual({
+        lobby: ['3UYFcnk2IfDoD7YA1gU6vq', '5kmBGrOWVeqlbnDOTeev1e'],
+        reveal: ['5cZHn5iro8TInpLo0UyILQ', '4rzbJ7AsP324TgCv9JgWPV', '6jKPJTiG8uwMjI9A9AoQAd'],
+        results: ['7xihPsJw5S5QLsOOHToVDF', '5M44nE6PgwdYcLwj91WPtY'],
+      });
+    });
+
     it('plays the Theme’s track whole, from its start, on repeat', async () => {
       music.useDevice(DEVICE);
       spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);

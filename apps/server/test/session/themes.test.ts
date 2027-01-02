@@ -14,10 +14,12 @@ const LOBBY = ['3UYFcnk2IfDoD7YA1gU6vq', '5kmBGrOWVeqlbnDOTeev1e'];
 const REVEAL = ['5cZHn5iro8TInpLo0UyILQ', '4rzbJ7AsP324TgCv9JgWPV', '6jKPJTiG8uwMjI9A9AoQAd'];
 const RESULTS = ['7xihPsJw5S5QLsOOHToVDF', '5M44nE6PgwdYcLwj91WPtY'];
 
+/** The snapshot context, with the music source listing the Spotify Theme tracks. */
 const CONTEXT: SnapshotContext = {
   now: 0,
   signIn: { status: 'notNeeded' },
   joinUrl: 'http://192.168.1.5:8888/play',
+  themeTracks: { lobby: LOBBY, reveal: REVEAL, results: RESULTS },
 };
 
 const ONE: LoadedPlaylist = {
@@ -59,7 +61,7 @@ const themeTracks = (state: SessionState): ThemeTracks =>
   snapshotFor(state, 'host', CONTEXT).themeTracks;
 
 describe('the Themes', () => {
-  it('picks each Theme’s track from its own list when the Session is created', () => {
+  it('picks each Theme’s track from the music source’s own list when the Session is created', () => {
     const picked = themeTracks(initialSession(42));
 
     expect(LOBBY).toContain(picked.lobby);

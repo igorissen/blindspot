@@ -20,14 +20,13 @@ import {
   type PlaylistSummary,
   type OwnRoundScore,
   type RoundSettings,
-  type ThemeTracks,
 } from '@blindspot/shared';
 import type { LoadedPlaylist, Track } from '../../music/music-source.js';
 import { judgeRound } from './judge.js';
 import { roundStartMs } from './round-start.js';
 import { scoreRound } from './score.js';
 import { draw, shuffle } from './shuffle.js';
-import { pickThemeTracks } from './themes.js';
+import { drawThemes, type ThemeDraws } from './themes.js';
 
 /**
  * The Session core (ADR 0003): plain TypeScript with no clock, timers or I/O.
@@ -121,10 +120,10 @@ export interface SessionState {
    */
   roundScores: RoundScores[];
   /**
-   * The Spotify track each Theme plays, picked at random when the Session was created: the Host
-   * Console plays them between Rounds, and the core never plays one (ADR 0006).
+   * Which of the music source's tracks each Theme plays, drawn at random when the Session was
+   * created: the Host Console plays them between Rounds, and the core never plays one (ADR 0006).
    */
-  themeTracks: ThemeTracks;
+  themeDraws: ThemeDraws;
 }
 
 /** A phase in which the Session waits for the Host's next Round. */
@@ -338,7 +337,7 @@ export interface Decision {
 }
 
 /**
- * A Session in Setup, with its Theme tracks picked. The adapter picks `seed` at random; a test
+ * A Session in Setup, with its Theme tracks drawn. The adapter picks `seed` at random; a test
  * fixes it.
  */
 export function initialSession(seed: number): SessionState {
@@ -359,7 +358,7 @@ export function initialSession(seed: number): SessionState {
     musicStopCount: 0,
     startedFrom: null,
     roundScores: [],
-    themeTracks: pickThemeTracks(seed),
+    themeDraws: drawThemes(seed),
   };
 }
 

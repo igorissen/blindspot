@@ -8,6 +8,7 @@ import {
   type PlaylistItem,
 } from '../music-source.js';
 import type { SpotifyAuth } from './spotify-auth.js';
+import { SPOTIFY_THEME_TRACKS } from './theme-tracks.js';
 
 const API = 'https://api.spotify.com/v1';
 
@@ -37,6 +38,7 @@ const DEVICE_WAIT_MS = 3_000;
  * playback on the Web Playback SDK device the Host Console runs (ADR 0002).
  */
 export class SpotifyMusicSource implements MusicSource {
+  readonly themeTracks = SPOTIFY_THEME_TRACKS;
   /** The Host Console's "Blindspot" device, once it has reported one. */
   private deviceId: string | null = null;
   /** Plays waiting for the Host Console to report its device. */

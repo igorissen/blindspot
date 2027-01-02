@@ -45,6 +45,7 @@ const CONTEXT: SnapshotContext = {
   now: 0,
   signIn: { status: 'notNeeded' },
   joinUrl: 'http://192.168.1.5:8888/play',
+  themeTracks: { lobby: ['lobby-track'], reveal: ['reveal-track'], results: ['results-track'] },
 };
 
 const PLAYLISTS: PlaylistSummary[] = [
