@@ -1,6 +1,6 @@
 # Manual test
 
-The automated tests run against a fake music source and emulated phones. This checklist covers what they can't: real Spotify, real phones, the TV and the winner sound.
+The automated tests run against a fake music source and emulated phones. This checklist covers what they can't: real Spotify, real phones, the TV and the Themes.
 
 Run it before tagging v1, and after any change to the Spotify adapter (`apps/server/src/music/spotify/`) or the Host Console's audio (`apps/web/src/app/host/`). Tick every box. Anything that fails is a bug to file, not a box to skip.
 
@@ -32,17 +32,19 @@ Start with `npm install && npm start`.
 ## A Session on real phones and the TV
 
 - [ ] Drag a window with the Board, `http://127.0.0.1:8888/board`, onto the TV and make it full screen. It's readable from the sofa.
-- [ ] Click **Start Session**. The Board shows the Join URL as a QR code and as text.
+- [ ] Click **Start Session**. The Board shows the Join URL as a QR code and as text. The Lobby Theme starts on the laptop, and the Host Console's header shows its Spotify track.
+- [ ] Reload the Host Console in Joining. It stays silent until you click anywhere on it, then the Lobby Theme plays again.
 - [ ] Scan the QR code with the iPhone's camera, and type the Join URL into the Android phone. Both open the Player Controller.
 - [ ] Join with a Nickname on each phone. Both appear on the Host Console and on the Board, each with their own neon color.
-- [ ] Start Round 1. The track plays from the laptop's speakers or the TV, and its countdown starts on every display only once it is heard.
+- [ ] Start Round 1. The Lobby Theme fades out and stops before the track starts: they never play together. The track plays from the laptop's speakers or the TV, and its countdown starts on every display only once it is heard.
 - [ ] Neither the Board nor the phones show the track: no title, artist or cover. The laptop's media controls and lock screen don't show it either.
 - [ ] Type a Guess on each phone. Send one field and pass the other. The Board's Race shows who sent or passed which field, never what they typed.
 - [ ] Lock the iPhone during a Round, then unlock it. The Player Controller is back where it was, with the same Nickname and Points.
-- [ ] At the Reveal the music pauses, and every display shows the track and the Guesses. A right Guess scores, with the Speed Bonus for the first.
-- [ ] Tap a Guess on the Host Console to make a Host Call. The Points change on every display, and the Guess is tagged "Host call".
+- [ ] At the Reveal the music pauses, and every display shows the track and the Guesses. A right Guess scores, with the Speed Bonus for the first. Only once the track has stopped does the Reveal Theme start, on repeat.
+- [ ] Tap a Guess on the Host Console to make a Host Call. The Points change on every display, and the Guess is tagged "Host call". The Reveal Theme plays on without restarting.
+- [ ] Turn **Music** off in the header. The Theme fades out, and the next Round's track still plays. Reload the Host Console: **Music** is still off. Turn it back on.
 - [ ] Move the volume slider while a track plays. The music gets louder or quieter without pausing.
-- [ ] Skip the track up next, void a Round, and end a Round early. Each does what it says.
+- [ ] Skip the track up next, void a Round, and end a Round early. Each does what it says. No Theme plays after a voided Round.
 - [ ] If your Playlist has a track Spotify can't play, a Round reaches it and the Host Console toasts that it was skipped.
 - [ ] Reload the Host Console mid-Round. It offers **Click to resume music**, and the track plays on from where it would be by now.
 
@@ -53,10 +55,9 @@ Start with `npm install && npm start`.
 - [ ] Click **Reconnect**. It says **Reconnecting…**, then either the banner goes, or it stays and says **Still stopped:** with why, and **Reconnect** works again.
 - [ ] If the banner stayed, click **Sign in again**, sign in with the Premium account and come back to the Host Console. The banner goes on its own, and **Start Round** works again.
 
-## The Results and the winner sound
+## The Results and the Results Theme
 
 - [ ] Play to the last Round, or **End Session** from the ⋯ menu, then click **Final results**.
-- [ ] The winner sound plays once, from the laptop, at the Host Console's volume.
+- [ ] The Reveal Theme fades out, then after a short silence the drumroll plays, then the celebration loop, at the Host Console's volume. Nothing overlaps.
 - [ ] The Board shows a podium for the first three ranks, the Host Console lists the final Standings, and each phone shows the Player's own rank.
-- [ ] Reload the Host Console at the Results. The winner sound doesn't play again.
-- [ ] Click **New Session**. Everything goes back to Setup.
+- [ ] Click **New Session**. The Results Theme stops, and everything goes back to Setup.

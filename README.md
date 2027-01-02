@@ -36,7 +36,7 @@ A variable set in the shell wins over `.env`, for example `MUSIC_SOURCE=fake npm
 
 ## Running
 
-Set `MUSIC_SOURCE=fake` to run Blindspot with its in-memory music source: made-up Playlists and no sound, so no Spotify account is needed. The server refuses to start without `MUSIC_SOURCE`.
+Set `MUSIC_SOURCE=fake` to run Blindspot with its in-memory music source: made-up Playlists whose Rounds play no sound, and the Themes from their shipped files, so no Spotify account is needed. The server refuses to start without `MUSIC_SOURCE`.
 
 - `npm install && npm start` builds everything and serves Blindspot on port 8888: the Host Console at `http://127.0.0.1:8888/host`, the Board at `http://127.0.0.1:8888/board`, and the Player Controller at `/play` on the laptop's LAN IP.
 - Keep the laptop plugged in during a Session. The Host Console and the Board keep the screen awake while they're open, which also stops the laptop from sleeping while idle.
@@ -45,3 +45,12 @@ Set `MUSIC_SOURCE=fake` to run Blindspot with its in-memory music source: made-u
 - `npm run test:coverage` runs the unit tests with a coverage report, one of the checks to run before pushing (see `AGENTS.md`).
 - `npm run build && npm run e2e` runs the Playwright tests against a server it starts on the built app. Each worktree gets its own port, saved in `e2e/.port`, so e2e runs in different worktrees don't collide (ADR 0005). `npm run e2e` on its own serves whatever was last built. Install the browsers once with `npx playwright install chromium webkit`. Scenarios that need phones open them with `openPhone` from `e2e/support/phones.ts`: an iPhone in WebKit or a Pixel in Chromium.
 - `docs/manual-test.md` is the checklist to run by hand, with real Spotify, real phones and the TV, before tagging a release and after any change to the Spotify adapter or the Host Console's audio.
+
+## Music credits
+
+Between Rounds, the Host Console plays a Theme (ADR 0006): a Spotify track, or one of these shipped files in `apps/web/public/themes/` when Spotify can't play it or under `MUSIC_SOURCE=fake`. Each is trimmed and converted to MP3; `apps/web/public/themes/LICENSES.md` lists them in full.
+
+- Lobby Theme: "Dance the Night Away" by Beat Mekanik (JMHBM), from the [Free Music Archive](https://freemusicarchive.org/music/beat-mekanik/single/dance-the-night-away), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Reveal Theme: "Miami Viceroy" Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 License http://creativecommons.org/licenses/by/4.0/
+- Results Theme: "Touch of Funk" by Beat Mekanik (JMHBM), from the [Free Music Archive](https://freemusicarchive.org/music/beat-mekanik/single/touch-of-funk), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Results Theme drumroll: "drumroll.wav" by adriann, from [Freesound](https://freesound.org/people/adriann/sounds/191718/), dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
