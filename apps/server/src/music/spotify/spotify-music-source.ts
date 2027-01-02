@@ -32,6 +32,13 @@ const NO_DEVICE = 'The Host Console’s player isn’t ready. Reload the Host Co
  * the server has skipped its track.
  */
 const DEVICE_WAIT_MS = 3_000;
+/**
+ * How long a play waits for the commands before it to settle: a Round's for the Theme it replaces,
+ * with its repeat, and a Theme's for the last Round's pause. Added to `DEVICE_WAIT_MS`, it still
+ * leaves a Round's play a second of the Session's playback timeout (5 s), so a Spotify slow to
+ * answer about a Theme never fails a Round's track.
+ */
+const EARLIER_WAIT_MS = 1_000;
 
 /**
  * Spotify behind the `MusicSource` seam (ADR 0001): the Host's Playlists through the Web API, and
@@ -45,6 +52,12 @@ export class SpotifyMusicSource implements MusicSource {
   private readonly waitingForDevice = new Set<(deviceId: string) => void>();
   /** Whether a Theme left the device repeating its track: the next Round's play turns it off. */
   private repeating = false;
+  /** Counts the plays asked for, so a Theme a later one replaced drops what it has not yet sent. */
+  private turn = 0;
+  /** Settles once the Rounds' plays and pauses sent so far have. */
+  private roundCommands: Promise<void> = Promise.resolve();
+  /** Settles once the last Theme's play and repeat have. */
+  private themeCommands: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly auth: SpotifyAuth,
@@ -98,34 +111,66 @@ export class SpotifyMusicSource implements MusicSource {
   }
 
   /**
-   * Starts the track on the Host Console's device, `offsetMs` into it, once any Theme's repeat is
-   * off: a Round's track never repeats. Turning it off failing is logged and tried again next time:
-   * a Theme never fails a Round's track.
+   * Starts the track on the Host Console's device, `offsetMs` into it, in place of any Theme: one
+   * still starting is given up on, and its repeat is turned off first, as a Round's track never
+   * repeats. Neither ever fails the Round's track: a slow one is left behind after
+   * `EARLIER_WAIT_MS`, and a repeat that can't be turned off is logged and tried again next time.
    */
-  async play(trackId: string, offsetMs: number): Promise<void> {
-    const deviceId = await this.device();
-    if (this.repeating) {
-      await this.send(`${API}/me/player/repeat?state=off&device_id=${encodeURIComponent(deviceId)}`)
-        .then(() => (this.repeating = false))
-        .catch((error: unknown) =>
-          this.logger.error('Spotify failed to turn off the Theme’s repeat', stackOf(error)),
-        );
-    }
-    await this.startTrack(deviceId, trackId, offsetMs);
+  play(trackId: string, offsetMs: number): Promise<void> {
+    const turn = ++this.turn;
+    const playing = (async () => {
+      const deviceId = await this.device();
+      await atMost(EARLIER_WAIT_MS, this.endTheme(deviceId, turn));
+      await this.startTrack(deviceId, trackId, offsetMs);
+    })();
+    this.trackRound(playing);
+    return playing;
   }
 
   /**
-   * Plays a Theme's track on the Host Console's device, whole, from its start, on repeat (ADR 0006).
-   * The Host Console asks for it between Rounds: the Session core never sees it, so it starts no
-   * Round's timer and never counts as a failed track.
+   * Plays a Theme's track on the Host Console's device, whole, from its start, on repeat (ADR 0006),
+   * once the Round's commands before it have settled: a late pause would stop it. A Round or another
+   * Theme that plays meanwhile replaces it: what it has not yet asked of Spotify is dropped. The Host
+   * Console asks for it between Rounds: the Session core never sees it, so it starts no Round's timer
+   * and never counts as a failed track.
    */
-  async playTheme(trackId: string): Promise<void> {
-    const deviceId = await this.device();
-    await this.startTrack(deviceId, trackId, 0);
-    this.repeating = true;
-    await this.send(
-      `${API}/me/player/repeat?state=track&device_id=${encodeURIComponent(deviceId)}`,
-    );
+  playTheme(trackId: string): Promise<void> {
+    const turn = ++this.turn;
+    const earlier = Promise.all([this.roundCommands, this.themeCommands]);
+    const playing = (async () => {
+      await atMost(EARLIER_WAIT_MS, earlier);
+      if (turn !== this.turn) return;
+      const deviceId = await this.device();
+      if (turn !== this.turn) return;
+      await this.startTrack(deviceId, trackId, 0);
+      if (turn !== this.turn) return;
+      this.repeating = true;
+      await this.send(
+        `${API}/me/player/repeat?state=track&device_id=${encodeURIComponent(deviceId)}`,
+      );
+    })();
+    this.themeCommands = settled(playing);
+    return playing;
+  }
+
+  /** Waits for the Theme's commands in flight to settle, then turns off the repeat it left on. */
+  private async endTheme(deviceId: string, turn: number): Promise<void> {
+    await this.themeCommands;
+    if (!this.repeating || turn !== this.turn) return;
+    try {
+      await this.send(
+        `${API}/me/player/repeat?state=off&device_id=${encodeURIComponent(deviceId)}`,
+      );
+      // A Theme started since has turned it on again.
+      if (turn === this.turn) this.repeating = false;
+    } catch (error) {
+      this.logger.error('Spotify failed to turn off the Theme’s repeat', stackOf(error));
+    }
+  }
+
+  /** Notes a Round's command sent to Spotify, for the next Theme to wait for. */
+  private trackRound(command: Promise<void>): void {
+    this.roundCommands = settled(Promise.all([this.roundCommands, settled(command)]));
   }
 
   private async startTrack(deviceId: string, trackId: string, offsetMs: number): Promise<void> {
@@ -146,7 +191,11 @@ export class SpotifyMusicSource implements MusicSource {
   /** Pauses the Host Console's device. With no device reported, nothing plays there to pause. */
   async pause(): Promise<void> {
     if (this.deviceId === null) return;
-    await this.send(`${API}/me/player/pause?device_id=${encodeURIComponent(this.deviceId)}`);
+    const pausing = this.send(
+      `${API}/me/player/pause?device_id=${encodeURIComponent(this.deviceId)}`,
+    );
+    this.trackRound(pausing);
+    await pausing;
   }
 
   /** The Host Console's device, waiting up to `DEVICE_WAIT_MS` for it to report one. */
@@ -203,6 +252,25 @@ export class SpotifyMusicSource implements MusicSource {
     if (response.ok) return parsed;
     throw apiError(url, response.status, parsed);
   }
+}
+
+/** Resolves once `promise` settles either way. */
+function settled(promise: Promise<unknown>): Promise<void> {
+  return promise.then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
+/** Resolves once `promise` settles, or after `ms` if it hasn't by then. */
+function atMost(ms: number, promise: Promise<unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const timeout = setTimeout(resolve, ms);
+    void settled(promise).then(() => {
+      clearTimeout(timeout);
+      resolve();
+    });
+  });
 }
 
 /** The error a Web API call Spotify refused becomes: the Host's own message for a missing Premium. */

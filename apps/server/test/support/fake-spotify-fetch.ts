@@ -60,6 +60,14 @@ export class FakeSpotifyFetch {
     return this.queue(url, () => new Promise<Response>(() => {}));
   }
 
+  /** Holds the next request to `url` until the returned function answers it with no body. */
+  holdEmpty(url: string): () => void {
+    let answer!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => (answer = resolve));
+    this.queue(url, () => held);
+    return () => answer(new Response(null, { status: 204 }));
+  }
+
   readonly fetch: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     const body = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');

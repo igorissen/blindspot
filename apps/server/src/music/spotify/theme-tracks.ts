@@ -1,7 +1,10 @@
 import { THEMES } from '@blindspot/shared';
 import type { ThemeTrackLists } from '../music-source.js';
 
-/** Each Theme's Spotify tracks, fixed in the code (ADR 0006). None is ever a Round's track. */
+/**
+ * Each Theme's Spotify tracks, fixed in the code (ADR 0006). The Host's Playlist may
+ * hold one too: it then plays as a Round like any other track, which a Theme never counts as.
+ */
 export const SPOTIFY_THEME_TRACKS: ThemeTrackLists = {
   // Know Me – Moavii, Mood – Sunova.
   lobby: ['3UYFcnk2IfDoD7YA1gU6vq', '5kmBGrOWVeqlbnDOTeev1e'],

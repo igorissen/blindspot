@@ -86,7 +86,8 @@ export class SpotifyPlaybackController {
 
   /**
    * Plays a Theme's track on the "Blindspot" device, on repeat. It answers once Spotify took the
-   * play, or with 502 when it can't: the Host Console then plays the Theme's file instead.
+   * play, or a Round replaced the Theme first, and with 502 when Spotify can't: the Host Console
+   * then plays the Theme's file instead.
    */
   @Put('theme')
   @HttpCode(204)
