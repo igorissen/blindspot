@@ -94,6 +94,8 @@ export const WEB_API = {
     `https://api.spotify.com/v1/playlists/${id}/items?market=from_token&additional_types=episode&limit=50`,
   play: (deviceId: string) => `https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`,
   pause: (deviceId: string) => `https://api.spotify.com/v1/me/player/pause?device_id=${deviceId}`,
+  repeat: (state: 'track' | 'off', deviceId: string) =>
+    `https://api.spotify.com/v1/me/player/repeat?state=${state}&device_id=${deviceId}`,
   itemsPage2: (id: string) =>
     `https://api.spotify.com/v1/playlists/${id}/items?offset=50&limit=50&market=from_token&additional_types=episode`,
 };

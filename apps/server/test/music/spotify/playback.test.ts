@@ -113,6 +113,52 @@ describe('Spotify playback in the Host Console', () => {
     );
   });
 
+  describe('a Theme the Host Console plays', () => {
+    /** Cloud – Lukrembo, one of the Reveal Theme's tracks. */
+    const THEME_TRACK = '5cZHn5iro8TInpLo0UyILQ';
+
+    const playTheme = (trackId: unknown, base = server.baseUrl) =>
+      fetch(`${base}/api/spotify/theme`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ trackId }),
+      });
+
+    beforeEach(async () => {
+      await signIn();
+      await reportDevice(DEVICE);
+    });
+
+    it('plays the Theme’s track on the Host Console’s device, on repeat', async () => {
+      spotify.respondEmpty(WEB_API.play(DEVICE)).respondEmpty(WEB_API.repeat('track', DEVICE));
+
+      expect((await playTheme(THEME_TRACK)).status).toBe(204);
+
+      const play = spotify.requests.find(({ url }) => url === WEB_API.play(DEVICE));
+      expect(JSON.parse(play?.body ?? '')).toEqual({
+        uris: [`spotify:track:${THEME_TRACK}`],
+        position_ms: 0,
+      });
+      expect(spotify.requests.map(({ url }) => url)).toContain(WEB_API.repeat('track', DEVICE));
+    });
+
+    it('plays no track that is no Theme’s', async () => {
+      expect((await playTheme('4uLU6hMCjMI75M1A2tKUQC')).status).toBe(400);
+      expect((await playTheme(42)).status).toBe(400);
+      expect(spotify.requests.filter(({ url }) => url.includes('/me/player'))).toEqual([]);
+    });
+
+    it('answers with an error when Spotify can’t play it, for the Host Console to play its file', async () => {
+      spotify.respond(WEB_API.play(DEVICE), 'error-device-not-found', 404);
+
+      expect((await playTheme(THEME_TRACK)).status).toBe(502);
+    });
+
+    it.skipIf(!lanAddress)('refuses a Theme from an address other than the laptop', async () => {
+      expect((await playTheme(THEME_TRACK, fromLan(''))).status).toBe(403);
+    });
+  });
+
   describe('the device the Host Console reports', () => {
     let host: TestDisplay<'host'>;
     const send = (display: TestDisplay<'host' | 'play'>, command: Command): Promise<CommandAck> =>

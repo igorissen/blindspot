@@ -372,6 +372,17 @@ export interface HostTrack extends TrackDetails {
 /** The track the next Round plays, as the Host Console shows it between Rounds. */
 export type UpNext = HostTrack;
 
+/**
+ * The music the Host Console plays while no Round's track is playing (ADR 0006): the Lobby Theme
+ * in Joining, the Reveal Theme at each Reveal, and the Results Theme at the Results.
+ */
+export const THEMES = ['lobby', 'reveal', 'results'] as const;
+
+export type Theme = (typeof THEMES)[number];
+
+/** The Spotify track each Theme plays in the Session, by id: picked at random when it was created. */
+export type ThemeTracks = Record<Theme, string>;
+
 export interface HostSnapshot extends SnapshotBase {
   signIn: SignIn;
   /** `null` until the Host Console asks for the Playlists. */
@@ -413,6 +424,11 @@ export interface HostSnapshot extends SnapshotBase {
    * unavailable until it works again. A Round already on is never voided for it.
    */
   musicStop: MusicStop | null;
+  /**
+   * The Spotify track each Theme plays in this Session. Only the Host Console, which plays them,
+   * ever sees them: the Board and the Player Controllers play and show nothing of the Themes.
+   */
+  themeTracks: ThemeTracks;
 }
 
 /** The music stopped working, as the Host Console shows it until a reconnect works. */

@@ -61,6 +61,13 @@ const lanAddress = Object.values(networkInterfaces())
   .flat()
   .find((address) => address?.family === 'IPv4' && !address.internal)?.address;
 
+/** The server picks the Theme tracks from a random seed: any Spotify track id for each. */
+const ANY_THEME_TRACKS = {
+  lobby: expect.any(String),
+  reveal: expect.any(String),
+  results: expect.any(String),
+};
+
 describe('the Session gateway', () => {
   let server: TestServer;
 
@@ -99,6 +106,7 @@ describe('the Session gateway', () => {
         failedTracks: [],
         playbackStopped: false,
         musicStop: null,
+        themeTracks: ANY_THEME_TRACKS,
       },
     ]);
   });
@@ -362,6 +370,7 @@ describe('the Session gateway', () => {
         failedTracks: [],
         playbackStopped: false,
         musicStop: null,
+        themeTracks: ANY_THEME_TRACKS,
       },
       {
         phase: 'joining',

@@ -66,6 +66,7 @@ const PROJECTIONS: {
     failedTracks: state.failedTracks.map(trackDetails),
     playbackStopped: state.playbackStopped,
     musicStop: state.musicStop,
+    themeTracks: state.themeTracks,
   }),
   board: (state, { now, joinUrl }) => ({
     phase: state.phase,

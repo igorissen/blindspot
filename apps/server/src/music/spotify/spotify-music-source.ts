@@ -39,6 +39,8 @@ export class SpotifyMusicSource implements MusicSource {
   private deviceId: string | null = null;
   /** Plays waiting for the Host Console to report its device. */
   private readonly waitingForDevice = new Set<(deviceId: string) => void>();
+  /** Whether a Theme left the device repeating its track: the next Round's play turns it off. */
+  private repeating = false;
 
   constructor(
     private readonly auth: SpotifyAuth,
@@ -90,9 +92,36 @@ export class SpotifyMusicSource implements MusicSource {
     this.waitingForDevice.clear();
   }
 
-  /** Starts the track on the Host Console's device, `offsetMs` into it. */
+  /**
+   * Starts the track on the Host Console's device, `offsetMs` into it, once any Theme's repeat is
+   * off: a Round's track never repeats.
+   */
   async play(trackId: string, offsetMs: number): Promise<void> {
     const deviceId = await this.device();
+    if (this.repeating) {
+      await this.send(
+        `${API}/me/player/repeat?state=off&device_id=${encodeURIComponent(deviceId)}`,
+      );
+      this.repeating = false;
+    }
+    await this.startTrack(deviceId, trackId, offsetMs);
+  }
+
+  /**
+   * Plays a Theme's track on the Host Console's device, whole, from its start, on repeat (ADR 0006).
+   * The Host Console asks for it between Rounds: the Session core never sees it, so it starts no
+   * Round's timer and never counts as a failed track.
+   */
+  async playTheme(trackId: string): Promise<void> {
+    const deviceId = await this.device();
+    await this.startTrack(deviceId, trackId, 0);
+    this.repeating = true;
+    await this.send(
+      `${API}/me/player/repeat?state=track&device_id=${encodeURIComponent(deviceId)}`,
+    );
+  }
+
+  private async startTrack(deviceId: string, trackId: string, offsetMs: number): Promise<void> {
     await this.send(`${API}/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
       uris: [`spotify:track:${trackId}`],
       position_ms: offsetMs,

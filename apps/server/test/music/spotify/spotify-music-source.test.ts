@@ -21,6 +21,10 @@ const FRIDAY_ITEMS_PAGE_2 = WEB_API.itemsPage2(FRIDAY);
 const TOP_HITS = TODAYS_TOP_HITS;
 const PLAY = WEB_API.play(DEVICE);
 const PAUSE = WEB_API.pause(DEVICE);
+const REPEAT_TRACK = WEB_API.repeat('track', DEVICE);
+const REPEAT_OFF = WEB_API.repeat('off', DEVICE);
+/** Cloud – Lukrembo, one of the Reveal Theme's tracks. */
+const THEME_TRACK = '5cZHn5iro8TInpLo0UyILQ';
 
 describe('the Spotify music source', () => {
   let spotify: FakeSpotifyFetch;
@@ -295,6 +299,52 @@ describe('the Spotify music source', () => {
       await music.pause();
 
       expect(spotify.requests.filter(({ url }) => url.includes('/me/player'))).toEqual([]);
+    });
+  });
+
+  describe('playing a Theme', () => {
+    const playerRequests = () =>
+      spotify.requests
+        .filter(({ url }) => url.includes('/me/player'))
+        .map(({ method, url, body }) => ({ method, url, body: body && JSON.parse(body) }));
+
+    it('plays the Theme’s track whole, from its start, on repeat', async () => {
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+
+      await music.playTheme(THEME_TRACK);
+
+      expect(playerRequests()).toEqual([
+        {
+          method: 'PUT',
+          url: PLAY,
+          body: { uris: [`spotify:track:${THEME_TRACK}`], position_ms: 0 },
+        },
+        { method: 'PUT', url: REPEAT_TRACK, body: '' },
+      ]);
+    });
+
+    it('turns the repeat off before the next Round’s track plays', async () => {
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+      await music.playTheme(THEME_TRACK);
+      spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY).respondEmpty(PLAY);
+
+      await music.play('4uLU6hMCjMI75M1A2tKUQC', 42_000);
+      await music.play('7ouMYWpwJ422jRcDASZB7P', 0);
+
+      expect(
+        playerRequests()
+          .slice(2)
+          .map(({ url }) => url),
+      ).toEqual([REPEAT_OFF, PLAY, PLAY]);
+    });
+
+    it('fails when Spotify refuses to play it', async () => {
+      music.useDevice(DEVICE);
+      spotify.respond(PLAY, 'error-device-not-found', 404);
+
+      await expect(music.playTheme(THEME_TRACK)).rejects.toThrow(`Spotify answered 404 to ${PLAY}`);
     });
   });
 
