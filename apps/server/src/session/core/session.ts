@@ -26,6 +26,7 @@ import { judgeRound } from './judge.js';
 import { roundStartMs } from './round-start.js';
 import { scoreRound } from './score.js';
 import { draw, shuffle } from './shuffle.js';
+import { drawThemes, type ThemeDraws } from './themes.js';
 
 /**
  * The Session core (ADR 0003): plain TypeScript with no clock, timers or I/O.
@@ -118,6 +119,11 @@ export interface SessionState {
    * add them up, so rescoring a Round only replaces its entry.
    */
   roundScores: RoundScores[];
+  /**
+   * Which of the music source's tracks each Theme plays, drawn at random when the Session was
+   * created: the Host Console plays them between Rounds, and the core never plays one (ADR 0006).
+   */
+  themeDraws: ThemeDraws;
 }
 
 /** A phase in which the Session waits for the Host's next Round. */
@@ -330,7 +336,10 @@ export interface Decision {
   rejoinAs?: string;
 }
 
-/** A Session in Setup. The adapter picks `seed` at random; a test fixes it. */
+/**
+ * A Session in Setup, with its Theme tracks drawn. The adapter picks `seed` at random; a test
+ * fixes it.
+ */
 export function initialSession(seed: number): SessionState {
   return {
     phase: 'setup',
@@ -349,6 +358,7 @@ export function initialSession(seed: number): SessionState {
     musicStopCount: 0,
     startedFrom: null,
     roundScores: [],
+    themeDraws: drawThemes(seed),
   };
 }
 

@@ -403,7 +403,8 @@ export class SessionGateway implements OnGatewayConnection, OnGatewayDisconnect 
   }
 
   private snapshotFor<D extends Display>(display: D, playerToken?: PlayerToken): SnapshotFor[D] {
-    return this.store.snapshotFor(display, this.music.signIn(), playerToken);
+    const music = { signIn: this.music.signIn(), themeTracks: this.music.themeTracks };
+    return this.store.snapshotFor(display, music, playerToken);
   }
 
   private emitSnapshot(display: LaptopDisplay): void {

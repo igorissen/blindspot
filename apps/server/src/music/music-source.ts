@@ -1,4 +1,4 @@
-import type { PlaylistSummary, SignIn } from '@blindspot/shared';
+import type { PlaylistSummary, SignIn, Theme } from '@blindspot/shared';
 
 /**
  * The one seam between Blindspot and where its music comes from (ADR 0001):
@@ -8,6 +8,11 @@ import type { PlaylistSummary, SignIn } from '@blindspot/shared';
 export interface MusicSource {
   /** Whether the Host has signed in, as the Host Console shows it. */
   signIn(): SignIn;
+  /**
+   * Each Theme's tracks, fixed in the code (ADR 0006): a Session plays one of each, picked at random
+   * when it is created. The Host Console plays them, and never as a Round.
+   */
+  readonly themeTracks: ThemeTrackLists;
   /** The Playlists the Host can pick. */
   listPlaylists(): Promise<PlaylistSummary[]>;
   /**
@@ -26,6 +31,9 @@ export interface MusicSource {
 }
 
 export const MUSIC_SOURCE = Symbol('MusicSource');
+
+/** Each Theme's tracks, by the ids the music source plays them by. */
+export type ThemeTrackLists = Readonly<Record<Theme, readonly string[]>>;
 
 /**
  * A failure the Host can act on, such as a Playlist the source can't read or

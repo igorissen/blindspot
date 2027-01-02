@@ -1,5 +1,11 @@
 import { signal } from '@angular/core';
-import { DISPLAY_CLOSED_EVENT, type HostSnapshot, SNAPSHOT_EVENT } from '@blindspot/shared';
+import {
+  DISPLAY_CLOSED_EVENT,
+  type HostSnapshot,
+  SNAPSHOT_EVENT,
+  type ThemeTracks,
+  type TrackDetails,
+} from '@blindspot/shared';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { type FakeSessionSocket, fakeSessionSockets } from '../session/fake-session-socket';
@@ -9,27 +15,14 @@ import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
 import { HOST_AUDIO, type HostAudio, type HostAudioFailure } from './host-audio';
 import HostPage from './host-page';
-import { WINNER_SOUND, type WinnerSound } from './winner-sound';
+import { FakeThemeFiles } from './fake-theme-files';
+import { THEME_FILES } from './theme-files';
 
-/** A winner sound a spec listens to: it counts unlocks and plays. */
-class RecordingWinnerSound implements WinnerSound {
-  unlocks = 0;
-  plays = 0;
-  /** Every volume set, from 0 to 1, oldest first. */
-  readonly volumes: number[] = [];
-
-  setVolume(volume: number): void {
-    this.volumes.push(volume);
-  }
-
-  unlock(): void {
-    this.unlocks++;
-  }
-
-  play(): void {
-    this.plays++;
-  }
-}
+/**
+ * Every sound the Host Console started or faded, oldest first, from Spotify and the Themes' files
+ * alike, with the commands it sent between them: one sound at a time reads off it in order.
+ */
+let sounds: string[];
 
 /** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
 class RecordingHostAudio implements HostAudio {
@@ -47,6 +40,36 @@ class RecordingHostAudio implements HostAudio {
   readonly waited: string[] = [];
   /** The waits not settled yet, oldest first: a page may wait for the same track twice. */
   private readonly pending: { trackId: string; resolve: () => void; reject: () => void }[] = [];
+  /** Whether Spotify plays a Theme's track when asked: `false` as under the fake music source. */
+  themesPlay = true;
+  /** Fades that wait for the spec's `finishFade`, when it holds them. */
+  holdFades = false;
+  private readonly fading: (() => void)[] = [];
+
+  playTheme(trackId: string): Promise<TrackDetails> {
+    if (!this.themesPlay) return Promise.reject(new Error('Spotify can’t play it'));
+    sounds.push(`spotify ${trackId}`);
+    return Promise.resolve({
+      title: `Title of ${trackId}`,
+      artists: ['Moavii'],
+      coverUrl: `https://i.scdn.co/${trackId}`,
+    });
+  }
+
+  fadeOut(): Promise<void> {
+    sounds.push('fade spotify');
+    if (!this.holdFades) return Promise.resolve();
+    return new Promise((resolve) => this.fading.push(resolve));
+  }
+
+  /** Ends the fades held so far: the Theme has paused. */
+  finishFade(): void {
+    this.fading.splice(0).forEach((resolve) => resolve());
+  }
+
+  whenSilent(): Promise<void> {
+    return Promise.resolve();
+  }
 
   connect(signIn: HostSnapshot['signIn']): void {
     this.connections.push(signIn);
@@ -100,6 +123,13 @@ class RecordingHostAudio implements HostAudio {
   }
 }
 
+/** The Theme tracks the server picked for the Session. */
+const THEME_TRACKS: ThemeTracks = {
+  lobby: 'lobby-track',
+  reveal: 'reveal-track',
+  results: 'results-track',
+};
+
 const LISTED: HostSnapshot = {
   phase: 'setup',
   serverNow: 0,
@@ -121,6 +151,7 @@ const LISTED: HostSnapshot = {
   failedTracks: [],
   playbackStopped: false,
   musicStop: null,
+  themeTracks: THEME_TRACKS,
 };
 
 const LOADED: HostSnapshot = {
@@ -132,21 +163,21 @@ describe('the Host Console', () => {
   let fixture: ComponentFixture<HostPage>;
   let socket: FakeSessionSocket;
   let audio: RecordingHostAudio;
-  let winnerSound: RecordingWinnerSound;
+  let themeFiles: FakeThemeFiles;
   let wakeLock: FakeWakeLock;
 
   /** Opens the Host Console, as a fresh page load would. */
   function open() {
     const sockets = fakeSessionSockets();
     audio = new RecordingHostAudio();
-    winnerSound = new RecordingWinnerSound();
+    themeFiles = new FakeThemeFiles(sounds);
     wakeLock = new FakeWakeLock();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
         { provide: SESSION_SOCKET_FACTORY, useValue: sockets.factory },
         { provide: HOST_AUDIO, useValue: audio },
-        { provide: WINNER_SOUND, useValue: winnerSound },
+        { provide: THEME_FILES, useValue: themeFiles },
         { provide: SCREEN_WAKE_LOCK, useValue: wakeLock },
       ],
     });
@@ -157,6 +188,7 @@ describe('the Host Console', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    sounds = [];
     open();
   });
 
@@ -1351,16 +1383,14 @@ describe('the Host Console', () => {
         ]);
       });
 
-      it('offers Final results after voiding the last Round, then plays the winner sound', async () => {
+      it('offers Final results after voiding the last Round', async () => {
         receive({ ...VOIDED, tracksLeft: 0 });
         expect(() => button('Start Round')).toThrow();
 
         click('Final results');
         await flush();
-        receive({ ...VOIDED, phase: 'results', tracksLeft: 0, standings: [] });
 
         expect(socket.sent).toContainEqual({ type: 'showResults' });
-        expect(winnerSound.plays).toBe(1);
       });
     });
 
@@ -1760,22 +1790,16 @@ describe('the Host Console', () => {
         expect(button('Final results').disabled).toBe(false);
       });
 
-      it('asks for the Results on the Host’s click, and plays the winner sound once they arrive', async () => {
+      it('asks for the Results on the Host’s click, unlocking audio for the Results Theme', () => {
         receive(LAST_REVEAL);
 
         click('Final results');
-        expect(winnerSound.unlocks).toBe(1);
-        expect(socket.sent).toContainEqual({ type: 'showResults' });
-        await flush();
-        expect(winnerSound.plays).toBe(0);
 
-        receive(RESULTS);
-        expect(winnerSound.plays).toBe(1);
-        receive(RESULTS);
-        expect(winnerSound.plays).toBe(1);
+        expect(audio.unlocks).toBe(1);
+        expect(socket.sent).toContainEqual({ type: 'showResults' });
       });
 
-      it('sends Final results once on a double click, and plays the winner sound once', async () => {
+      it('sends Final results once on a double click', async () => {
         receive(LAST_REVEAL);
 
         click('Final results');
@@ -1785,17 +1809,15 @@ describe('the Host Console', () => {
         receive(RESULTS);
 
         expect(socket.sent.filter(({ type }) => type === 'showResults')).toHaveLength(1);
-        expect(winnerSound.plays).toBe(1);
       });
 
-      it('plays no winner sound when the server refuses Final results, and says why', async () => {
+      it('says why when the server refuses Final results', async () => {
         receive(LAST_REVEAL);
         socket.nextAck({ ok: false, error: 'Not now.' });
 
         click('Final results');
         await flush();
 
-        expect(winnerSound.plays).toBe(0);
         expect(page().querySelector('[role="alert"]')?.textContent).toContain('Not now.');
         expect(button('Final results').disabled).toBe(false);
       });
@@ -1994,12 +2016,6 @@ describe('the Host Console', () => {
           click('New Session');
 
           expect(socket.sent).toContainEqual({ type: 'newSession' });
-        });
-
-        it('plays no winner sound when it opens at the Results, as on a reload', () => {
-          receive(RESULTS);
-
-          expect(winnerSound.plays).toBe(0);
         });
       });
     });
@@ -2305,17 +2321,17 @@ describe('the Host Console', () => {
     it('starts at full volume on a first visit', () => {
       expect(input('Volume').value).toBe('100');
       expect(audio.volumes).toEqual([1]);
-      expect(winnerSound.volumes).toEqual([1]);
+      expect(themeFiles.volumes).toEqual([1]);
     });
 
-    it('sets the track’s and the winner sound’s volume as the Host moves the slider, without pausing anything', () => {
+    it('sets the track’s and the Themes’ volume as the Host moves the slider, without pausing anything', () => {
       receive({ ...LOADED, phase: 'round' });
       const sent = socket.sent.length;
 
       slide('40');
 
       expect(audio.volumes.at(-1)).toBe(0.4);
-      expect(winnerSound.volumes.at(-1)).toBe(0.4);
+      expect(themeFiles.volumes.at(-1)).toBe(0.4);
       expect(socket.sent).toHaveLength(sent);
     });
 
@@ -2326,7 +2342,296 @@ describe('the Host Console', () => {
 
       expect(input('Volume').value).toBe('25');
       expect(audio.volumes).toEqual([0.25]);
-      expect(winnerSound.volumes).toEqual([0.25]);
+      expect(themeFiles.volumes).toEqual([0.25]);
+    });
+  });
+
+  describe('the Themes', () => {
+    const JOINING: HostSnapshot = {
+      ...LOADED,
+      phase: 'joining',
+      players: [{ nickname: 'Alice', color: '#FF2E93', online: true, points: 0 }],
+      tracksLeft: 7,
+    };
+    const TRACK = { id: 'sp-track', title: 'Track', artists: ['Band'], coverUrl: null };
+    const round = (number: number): NonNullable<HostSnapshot['round']> => ({
+      number,
+      roundEndsAt: 31_000,
+      track: TRACK,
+      guesses: [],
+    });
+    const REVEAL: HostSnapshot = { ...JOINING, phase: 'reveal', round: round(1), tracksLeft: 6 };
+    const RESULTS: HostSnapshot = { ...REVEAL, phase: 'results', tracksLeft: 0, standings: [] };
+    const heard = () => page().querySelector('[data-theme]');
+    const header = () => page().querySelector('header')!;
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** Lets the Themes' promises and timers run for `ms`, then renders. */
+    async function settle(ms = 0) {
+      await vi.advanceTimersByTimeAsync(ms);
+      fixture.detectChanges();
+    }
+
+    /** The Host's click somewhere on the Host Console, away from any button. */
+    async function clickAnywhere() {
+      page().querySelector('h1')?.click();
+      await settle();
+    }
+
+    it('plays the Lobby Theme’s Spotify track from the Host’s Start Session click, and shows it', async () => {
+      receive(LOADED);
+      click('Start Session');
+      expect(audio.unlocks).toBe(1);
+
+      receive(JOINING);
+      await settle();
+
+      expect(sounds).toEqual(['spotify lobby-track']);
+      expect(header().contains(heard())).toBe(true);
+      expect(heard()?.textContent).toContain('Title of lobby-track');
+      expect(heard()?.textContent).toContain('Moavii');
+      expect(heard()?.querySelector('img')?.getAttribute('src')).toBe(
+        'https://i.scdn.co/lobby-track',
+      );
+    });
+
+    it('stays silent after a refresh during Joining, until the Host’s next click anywhere', async () => {
+      receive(JOINING);
+      await settle();
+      expect(sounds).toEqual([]);
+      expect(heard()).toBeNull();
+
+      await clickAnywhere();
+
+      expect(sounds).toEqual(['spotify lobby-track']);
+      expect(audio.unlocks).toBe(1);
+      await clickAnywhere();
+      expect(audio.unlocks).toBe(1);
+    });
+
+    it('fades the Lobby Theme out and pauses it before the server starts the Round', async () => {
+      receive(JOINING);
+      await clickAnywhere();
+      audio.holdFades = true;
+
+      click('Start Round');
+      await settle();
+      expect(sounds.at(-1)).toBe('fade spotify');
+      expect(socket.sent).not.toContainEqual({ type: 'startRound' });
+
+      audio.finishFade();
+      await settle();
+      expect(socket.sent).toContainEqual({ type: 'startRound' });
+      expect(heard()).toBeNull();
+    });
+
+    it('plays the Lobby Theme again when the server refuses the Round', async () => {
+      receive(JOINING);
+      await clickAnywhere();
+      socket.nextAck({ ok: false, error: 'Not now.' });
+
+      click('Start Round');
+      await settle();
+
+      expect(sounds).toEqual(['spotify lobby-track', 'fade spotify', 'spotify lobby-track']);
+    });
+
+    describe('when the connection drops before the server answers Start Round', () => {
+      beforeEach(async () => {
+        receive(JOINING);
+        await clickAnywhere();
+        socket.dropNextAck();
+        click('Start Round');
+        await settle();
+      });
+
+      it('plays the Lobby Theme again once a snapshot shows the Round never started', async () => {
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify']);
+
+        receive({ ...JOINING });
+        await settle();
+
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify', 'spotify lobby-track']);
+      });
+
+      it('plays no Theme over the Round’s track when the Round did start', async () => {
+        receive({ ...JOINING, phase: 'round', round: round(1) });
+        await settle();
+
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify']);
+      });
+    });
+
+    it('stops the Theme for good once another tab takes this Host Console over', async () => {
+      audio.themesPlay = false;
+      receive(JOINING);
+      await clickAnywhere();
+
+      socket.emit(DISPLAY_CLOSED_EVENT, { reason: 'takenOver' });
+      fixture.detectChanges();
+      await settle();
+      document.body.click();
+      await settle();
+
+      expect(sounds).toEqual(['loop /themes/lobby.mp3', 'fade file 500']);
+    });
+
+    it('stops the Lobby Theme on Back to Setup', async () => {
+      receive(JOINING);
+      await clickAnywhere();
+
+      receive(LOADED);
+      await settle();
+
+      expect(sounds).toEqual(['spotify lobby-track', 'fade spotify']);
+      expect(heard()).toBeNull();
+    });
+
+    it('plays the Reveal Theme at each Reveal, and carries on through a Host Call', async () => {
+      await clickAnywhere();
+      receive(REVEAL);
+      await settle();
+      receive({
+        ...REVEAL,
+        round: round(1),
+        players: [{ nickname: 'Alice', color: '#FF2E93', online: true, points: 2 }],
+      });
+      await settle();
+      expect(sounds).toEqual(['spotify reveal-track']);
+
+      receive({ ...REVEAL, phase: 'round', round: round(2) });
+      await settle();
+      receive({ ...REVEAL, round: round(2) });
+      await settle();
+
+      expect(sounds).toEqual(['spotify reveal-track', 'fade spotify', 'spotify reveal-track']);
+    });
+
+    it('plays no Theme after a voided Round', async () => {
+      await clickAnywhere();
+      receive({ ...REVEAL, phase: 'round', round: round(2) });
+      receive({ ...REVEAL, phase: 'voided', round: round(2) });
+      await settle(5_000);
+
+      expect(sounds).toEqual([]);
+    });
+
+    it('fades the Reveal Theme out at the Results, then plays the drumroll and then the celebration loop', async () => {
+      await clickAnywhere();
+      receive({ ...REVEAL, tracksLeft: 0 });
+      await settle();
+
+      click('Final results');
+      receive(RESULTS);
+      await settle();
+      expect(sounds).toEqual(['spotify reveal-track', 'fade spotify']);
+      expect(text()).toContain('Final results');
+
+      await settle(600);
+      expect(sounds.at(-1)).toBe('once /themes/drumroll.mp3');
+
+      themeFiles.end();
+      await settle();
+      expect(sounds.slice(2)).toEqual(['once /themes/drumroll.mp3', 'spotify results-track']);
+      expect(heard()?.textContent).toContain('Title of results-track');
+    });
+
+    it('stops the Results Theme on New Session', async () => {
+      await clickAnywhere();
+      receive(RESULTS);
+      await settle(600);
+      themeFiles.end();
+      await settle();
+
+      receive(LOADED);
+      await settle();
+
+      expect(sounds.at(-1)).toBe('fade spotify');
+    });
+
+    it('plays each Theme’s file when Spotify can’t play its track, as under the fake music source', async () => {
+      audio.themesPlay = false;
+      await clickAnywhere();
+
+      receive(JOINING);
+      await settle();
+
+      expect(sounds).toEqual(['loop /themes/lobby.mp3']);
+      expect(heard()).toBeNull();
+    });
+
+    it('never reports a Theme’s track playing as a Round’s', async () => {
+      receive(JOINING);
+      await clickAnywhere();
+
+      expect(socket.sent.map(({ type }) => type)).not.toContain('trackPlaying');
+    });
+
+    describe('the Music toggle', () => {
+      const music = () => input('Music');
+
+      function toggle() {
+        music().click();
+        fixture.detectChanges();
+      }
+
+      it('sits beside the volume slider, on by default', () => {
+        expect(header().contains(music())).toBe(true);
+        expect(music().getAttribute('role')).toBe('switch');
+        expect(music().checked).toBe(true);
+      });
+
+      it('silences every Theme without muting the Rounds’ tracks', async () => {
+        receive(JOINING);
+        await clickAnywhere();
+        const volumes = audio.volumes.length;
+
+        toggle();
+        await settle();
+        receive(REVEAL);
+        await settle();
+
+        expect(music().checked).toBe(false);
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify']);
+        expect(audio.volumes).toHaveLength(volumes);
+      });
+
+      it('plays the Theme again once the Host turns it back on', async () => {
+        receive(JOINING);
+        await clickAnywhere();
+        toggle();
+        await settle();
+
+        toggle();
+        await settle();
+
+        expect(sounds.at(-1)).toBe('spotify lobby-track');
+      });
+
+      it('leaves the Results Theme out of the Results’ note while the music is off', () => {
+        receive(RESULTS);
+        expect(text()).toContain(
+          'The Results Theme plays on this laptop. The podium is on the TV.',
+        );
+
+        toggle();
+
+        expect(text()).not.toContain('Results Theme');
+        expect(text()).toContain('The podium is on the TV.');
+      });
+
+      it('is remembered after a reload', async () => {
+        toggle();
+
+        open();
+        receive(JOINING);
+        await clickAnywhere();
+
+        expect(music().checked).toBe(false);
+        expect(sounds).toEqual([]);
+      });
     });
   });
 

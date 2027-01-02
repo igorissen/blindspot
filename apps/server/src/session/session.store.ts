@@ -1,4 +1,4 @@
-import type { Display, PlayerToken, SignIn, SnapshotFor } from '@blindspot/shared';
+import type { Display, PlayerToken, SnapshotFor } from '@blindspot/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from './clock.js';
 import {
@@ -11,7 +11,7 @@ import {
   type SessionCommand,
   type SessionState,
 } from './core/session.js';
-import { snapshotFor } from './core/snapshots.js';
+import { type SnapshotContext, snapshotFor } from './core/snapshots.js';
 
 /** The Join URL, see `joinUrlFrom`. */
 export const JOIN_URL = Symbol('JOIN_URL');
@@ -34,12 +34,13 @@ export class SessionStore {
     return outcome;
   }
 
+  /** `display`'s snapshot, with what the music source says: its sign-in and its Theme tracks. */
   snapshotFor<D extends Display>(
     display: D,
-    signIn: SignIn,
+    music: Pick<SnapshotContext, 'signIn' | 'themeTracks'>,
     playerToken?: PlayerToken,
   ): SnapshotFor[D] {
-    const context = { now: this.clock.now(), signIn, joinUrl: this.joinUrl };
+    const context = { ...music, now: this.clock.now(), joinUrl: this.joinUrl };
     return snapshotFor(this.state, display, context, playerToken);
   }
 

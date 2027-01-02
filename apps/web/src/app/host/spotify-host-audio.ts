@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
-import type { SignIn } from '@blindspot/shared';
+import type { SignIn, TrackDetails } from '@blindspot/shared';
+import { fadeVolume, sleep, unlessAborted } from './fade';
 import type { HostAudio, HostAudioFailure } from './host-audio';
 
 /** Spotify's Web Playback SDK, loaded only by the Host Console (ADR 0002): phones never fetch it. */
@@ -24,6 +25,10 @@ export interface SdkPlaybackState {
       id: string | null;
       /** The id the track was asked for by, when Spotify relinked it for the Host's market. */
       linked_from: { id: string | null };
+      name: string;
+      artists: { name: string }[];
+      /** The album's covers, widest first. */
+      album: { images: { url: string }[] };
     };
   };
 }
@@ -50,6 +55,7 @@ export interface SdkPlayer {
     listener: (state: SdkPlaybackState | null) => void,
   ): boolean;
   setVolume(volume: number): Promise<void>;
+  pause(): Promise<void>;
   activateElement(): Promise<void>;
 }
 
@@ -104,6 +110,28 @@ const START_FAILED = 'Spotify could not start playing in this tab.';
  */
 const READY_TIMEOUT_MS = 20_000;
 
+/**
+ * How long a Theme's track has to start playing here once the server took the play: past it, the
+ * Theme's file plays instead.
+ */
+const THEME_START_TIMEOUT_MS = 5_000;
+
+/**
+ * How long the next sound waits for a Theme given up on to be stopped, here and on the server. Past
+ * it, a Theme that starts late all the same is paused as soon as it is heard.
+ */
+const THEME_STOP_TIMEOUT_MS = 3_000;
+
+/**
+ * What the player does now: nothing (`silent`), something heard, or about to be, that isn't to be
+ * waited for (`unsettled`: a track buffering, or a Theme given up on until its pause lands), or a
+ * track playing, by its ids as asked for and as Spotify relinked it.
+ */
+type Sound =
+  | { kind: 'silent' }
+  | { kind: 'unsettled' }
+  | { kind: 'playing'; trackIds: ReadonlySet<string>; details: TrackDetails };
+
 /** One Web Playback SDK player, from its creation until it stops or a reconnect replaces it. */
 interface Connection {
   player: SdkPlayer | undefined;
@@ -130,9 +158,20 @@ export class SpotifyHostAudio implements HostAudio {
   private connection: Connection | undefined;
   private signedIn = false;
   private volume = 1;
-  /** The ids of the track heard here now, as asked for and as Spotify relinked it: none while paused or loading. */
-  private playing = new Set<string>();
+  private sound: Sound = { kind: 'silent' };
   private readonly waits = new Set<{ trackId: string; resolve: () => void }>();
+  /** Waits for nothing to play here. */
+  private readonly silenceWaits = new Set<() => void>();
+  /**
+   * The Theme's track given up on, which the server may still start late: paused if it does, so it
+   * never plays over the Theme's file. Forgotten once a Round's track is awaited, which replaces the
+   * Theme and may be the same track.
+   */
+  private abandonedTheme: string | null = null;
+  /** Settles once the Theme given up on last is stopped, or `THEME_STOP_TIMEOUT_MS` passed. */
+  private stoppingTheme: Promise<unknown> = Promise.resolve();
+  /** The Theme playing here, until it fades out, is lost or a Round's track is awaited. */
+  private theme: { trackId: string; onLost: (() => void) | undefined } | null = null;
   private readonly stopListeners: ((reason: string) => void)[] = [];
 
   constructor(
@@ -186,8 +225,152 @@ export class SpotifyHostAudio implements HostAudio {
   }
 
   whenPlaying(trackId: string): Promise<void> {
-    if (this.playing.has(trackId)) return Promise.resolve();
+    this.abandonedTheme = null;
+    this.theme = null;
+    if (this.playingDetails(trackId)) return Promise.resolve();
     return new Promise((resolve) => this.waits.add({ trackId, resolve }));
+  }
+
+  /**
+   * Asks the server to play the Theme's track on this player's device, on repeat, and resolves with
+   * what is heard once it plays. It rejects when there is no ready player, the server can't play it,
+   * it doesn't play within `THEME_START_TIMEOUT_MS`, or `signal` aborts: the Theme
+   * is given up on then, and `whenSilent` waits until it is stopped.
+   */
+  async playTheme(
+    trackId: string,
+    signal?: AbortSignal,
+    onLost?: () => void,
+  ): Promise<TrackDetails> {
+    this.abandonedTheme = null;
+    this.theme = null;
+    const connection = this.connection;
+    if (!connection || connection.ended || !(await unlessAborted(connection.ready, signal))) {
+      throw new Error('No Spotify player is ready to play the Theme');
+    }
+    const request = this.fetch('/api/spotify/theme', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ trackId }),
+    });
+    try {
+      const response = await unlessAborted(request, signal);
+      if (!response.ok) throw new Error(`The server answered ${response.status} for the Theme`);
+      if (!this.playingDetails(trackId)) {
+        await unlessAborted(this.within(THEME_START_TIMEOUT_MS, trackId), signal);
+      }
+    } catch (error) {
+      this.giveUp(trackId, request);
+      throw error;
+    }
+    const details = this.playingDetails(trackId);
+    if (!details) {
+      this.giveUp(trackId, request);
+      throw new Error('The Theme’s track stopped as soon as it started');
+    }
+    this.theme = { trackId, onLost };
+    return details;
+  }
+
+  /**
+   * Fades what plays here out over `ms`, pauses it, then sets the volume back for the next track. A
+   * track buffering has nothing to fade, but is paused all the same: it would play on by itself.
+   */
+  async fadeOut(ms: number): Promise<void> {
+    this.theme = null;
+    const player = this.connection?.ended ? undefined : this.connection?.player;
+    if (!player) return;
+    if (this.sound.kind === 'playing') {
+      await fadeVolume(ms, this.volume, (volume) =>
+        player.setVolume(volume).catch(() => undefined),
+      );
+    }
+    await this.pausePlayer();
+    await player
+      .setVolume(this.volume)
+      .catch((error: unknown) => console.error('Could not set the Spotify player’s volume', error));
+  }
+
+  async whenSilent(): Promise<void> {
+    await this.stoppingTheme;
+    if (this.sound.kind === 'silent') return;
+    return new Promise((resolve) => this.silenceWaits.add(resolve));
+  }
+
+  /** Resolves once `trackId` plays here, and rejects once `ms` pass first. */
+  private within(ms: number, trackId: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const wait = {
+        trackId,
+        resolve: () => {
+          clearTimeout(timeout);
+          resolve();
+        },
+      };
+      const timeout = setTimeout(() => {
+        this.waits.delete(wait);
+        reject(new Error(`Spotify never played the Theme’s track ${trackId}`));
+      }, ms);
+      this.waits.add(wait);
+    });
+  }
+
+  private async pausePlayer(): Promise<void> {
+    try {
+      await this.connection?.player?.pause();
+      this.hearNothing();
+    } catch (error) {
+      console.error('Could not pause the Spotify player', error);
+    }
+  }
+
+  /**
+   * Gives up on a Theme the server was asked for by `request`: pauses it here, then on the server
+   * once that has answered, as Spotify may take the play before it starts here.
+   */
+  private giveUp(trackId: string, request: Promise<unknown>): void {
+    this.abandonedTheme = trackId;
+    const stopped = request.then(
+      () => this.stopOnServer(trackId),
+      () => undefined,
+    );
+    this.stoppingTheme = Promise.race([
+      Promise.all([this.pausePlayer(), stopped]),
+      sleep(THEME_STOP_TIMEOUT_MS),
+    ]);
+  }
+
+  /** Has the server pause the Theme given up on, unless another track was asked for since. */
+  private async stopOnServer(trackId: string): Promise<void> {
+    if (this.abandonedTheme !== trackId) return;
+    try {
+      const response = await this.fetch('/api/spotify/theme', { method: 'DELETE' });
+      if (!response.ok) throw new Error(`The server answered ${response.status}`);
+    } catch (error) {
+      console.error('Could not stop the Theme given up on', error);
+    }
+  }
+
+  /**
+   * Spotify failed while a Theme plays here: pauses whatever of it still plays, and tells so, for
+   * the Theme's file to play once it is silent.
+   */
+  private loseTheme(): void {
+    if (!this.theme) return;
+    const { trackId, onLost } = this.theme;
+    this.theme = null;
+    this.abandonedTheme = trackId;
+    // An ended player is disconnected: it plays nothing more, and can't pause.
+    if (!this.connection?.ended) {
+      this.stoppingTheme = Promise.race([this.pausePlayer(), sleep(THEME_STOP_TIMEOUT_MS)]);
+    }
+    onLost?.();
+  }
+
+  /** What is heard of `trackId` while it plays here, `null` while it doesn't. */
+  private playingDetails(trackId: string): TrackDetails | null {
+    const { sound } = this;
+    return sound.kind === 'playing' && sound.trackIds.has(trackId) ? sound.details : null;
   }
 
   /** Loads the SDK if need be, then creates and connects a player as the current connection. */
@@ -207,7 +390,7 @@ export class SpotifyHostAudio implements HostAudio {
       READY_TIMEOUT_MS,
     );
     void ready.then(() => clearTimeout(timeout));
-    this.playing = new Set();
+    this.hearNothing();
     if (!this.secureContext()) {
       this.fail(connection, 'browser', 'The page is not a secure context');
       return connection;
@@ -238,9 +421,10 @@ export class SpotifyHostAudio implements HostAudio {
         player.addListener('authentication_error', ({ message }) =>
           this.stop(connection, STOP_REASONS.authentication_error, message),
         );
-        player.addListener('playback_error', ({ message }) =>
-          console.error('Spotify failed to play a track', message),
-        );
+        player.addListener('playback_error', ({ message }) => {
+          console.error('Spotify failed to play a track', message);
+          if (current()) this.loseTheme();
+        });
         player.addListener('not_ready', ({ device_id }) =>
           this.stop(connection, STOP_REASONS.not_ready, `Device ${device_id} went offline`),
         );
@@ -278,29 +462,53 @@ export class SpotifyHostAudio implements HostAudio {
     if (this.connection !== connection || connection.ended) return;
     console.error(`The Spotify player stopped: ${reason}`, detail);
     this.end(connection);
-    this.playing = new Set();
     for (const listener of this.stopListeners) listener(reason);
   }
 
-  /** Marks `connection` as playing nothing more, and settles its wait for a device. */
+  /**
+   * Ends `connection`, the current one, and settles its wait for a device. Its player is
+   * disconnected, as one signed out may play on what it has buffered: a Theme it played is lost.
+   */
   private end(connection: Connection): void {
     connection.ended = true;
     connection.settle(false);
+    connection.player?.disconnect();
+    this.hearNothing();
+    this.loseTheme();
   }
 
   /** Notes what plays here now, and settles the waits for it. */
   private heard(state: SdkPlaybackState | null): void {
-    if (!state || state.paused || state.loading) {
-      this.playing = new Set();
+    if (!state || state.paused) return this.hearNothing();
+    if (state.loading) {
+      this.sound = { kind: 'unsettled' };
       return;
     }
-    const { id, linked_from } = state.track_window.current_track;
-    this.playing = new Set([id, linked_from.id].filter((trackId) => trackId !== null));
+    const { id, linked_from, name, artists, album } = state.track_window.current_track;
+    const trackIds = new Set([id, linked_from.id].filter((trackId) => trackId !== null));
+    if (this.abandonedTheme !== null && trackIds.has(this.abandonedTheme)) {
+      this.sound = { kind: 'unsettled' };
+      void this.pausePlayer();
+      return;
+    }
+    const details = {
+      title: name,
+      artists: artists.map((artist) => artist.name),
+      coverUrl: album.images[0]?.url ?? null,
+    };
+    this.sound = { kind: 'playing', trackIds, details };
     for (const wait of this.waits) {
-      if (!this.playing.has(wait.trackId)) continue;
+      if (!trackIds.has(wait.trackId)) continue;
       this.waits.delete(wait);
       wait.resolve();
     }
+  }
+
+  /** Notes that nothing plays here, and settles the waits for silence. */
+  private hearNothing(): void {
+    this.sound = { kind: 'silent' };
+    for (const resolve of this.silenceWaits) resolve();
+    this.silenceWaits.clear();
   }
 
   private async accessToken(): Promise<string> {

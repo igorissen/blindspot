@@ -21,14 +21,19 @@ const FRIDAY_ITEMS_PAGE_2 = WEB_API.itemsPage2(FRIDAY);
 const TOP_HITS = TODAYS_TOP_HITS;
 const PLAY = WEB_API.play(DEVICE);
 const PAUSE = WEB_API.pause(DEVICE);
+const REPEAT_TRACK = WEB_API.repeat('track', DEVICE);
+const REPEAT_OFF = WEB_API.repeat('off', DEVICE);
+/** Cloud – Lukrembo, one of the Reveal Theme's tracks. */
+const THEME_TRACK = '5cZHn5iro8TInpLo0UyILQ';
 
 describe('the Spotify music source', () => {
   let spotify: FakeSpotifyFetch;
   let music: SpotifyMusicSource;
+  let auth: SpotifyAuth;
 
   beforeEach(async () => {
     spotify = new FakeSpotifyFetch();
-    const auth = new SpotifyAuth(TEST_SPOTIFY, spotify.fetch, () => 0, { error: () => {} });
+    auth = new SpotifyAuth(TEST_SPOTIFY, spotify.fetch, () => 0, { error: () => {} });
     const state = new URL(auth.beginSignIn()).searchParams.get('state') ?? '';
     spotify.respond(SPOTIFY_TOKEN_URL, 'token-authorization-code');
     await auth.completeSignIn({ code: 'the-code', state });
@@ -295,6 +300,215 @@ describe('the Spotify music source', () => {
       await music.pause();
 
       expect(spotify.requests.filter(({ url }) => url.includes('/me/player'))).toEqual([]);
+    });
+  });
+
+  describe('playing a Theme', () => {
+    const playerRequests = () =>
+      spotify.requests
+        .filter(({ url }) => url.includes('/me/player'))
+        .map(({ method, url, body }) => ({ method, url, body: body && JSON.parse(body) }));
+
+    it('lists each Theme’s Spotify tracks', () => {
+      expect(music.themeTracks).toEqual({
+        lobby: ['3UYFcnk2IfDoD7YA1gU6vq', '5kmBGrOWVeqlbnDOTeev1e'],
+        reveal: ['5cZHn5iro8TInpLo0UyILQ', '4rzbJ7AsP324TgCv9JgWPV', '6jKPJTiG8uwMjI9A9AoQAd'],
+        results: ['7xihPsJw5S5QLsOOHToVDF', '5M44nE6PgwdYcLwj91WPtY'],
+      });
+    });
+
+    it('plays the Theme’s track whole, from its start, on repeat', async () => {
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+
+      await music.playTheme(THEME_TRACK);
+
+      expect(playerRequests()).toEqual([
+        {
+          method: 'PUT',
+          url: PLAY,
+          body: { uris: [`spotify:track:${THEME_TRACK}`], position_ms: 0 },
+        },
+        { method: 'PUT', url: REPEAT_TRACK, body: '' },
+      ]);
+    });
+
+    it('turns the repeat off before the next Round’s track plays', async () => {
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+      await music.playTheme(THEME_TRACK);
+      spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY).respondEmpty(PLAY);
+
+      await music.play('4uLU6hMCjMI75M1A2tKUQC', 42_000);
+      await music.play('7ouMYWpwJ422jRcDASZB7P', 0);
+
+      expect(
+        playerRequests()
+          .slice(2)
+          .map(({ url }) => url),
+      ).toEqual([REPEAT_OFF, PLAY, PLAY]);
+    });
+
+    it('still plays the Round’s track when turning the repeat off fails, and tries again next time', async () => {
+      const errors: string[] = [];
+      music = new SpotifyMusicSource(auth, spotify.fetch, {
+        error: (message) => errors.push(message),
+      });
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+      await music.playTheme(THEME_TRACK);
+      spotify
+        .failNetwork(REPEAT_OFF)
+        .respondEmpty(PLAY)
+        .respondEmpty(REPEAT_OFF)
+        .respondEmpty(PLAY);
+
+      await music.play('4uLU6hMCjMI75M1A2tKUQC', 42_000);
+      await music.play('7ouMYWpwJ422jRcDASZB7P', 0);
+
+      expect(
+        playerRequests()
+          .slice(2)
+          .map(({ url }) => url),
+      ).toEqual([REPEAT_OFF, PLAY, REPEAT_OFF, PLAY]);
+      expect(errors).toHaveLength(1);
+    });
+
+    describe('while other commands are in flight', () => {
+      const ROUND_TRACK = '4uLU6hMCjMI75M1A2tKUQC';
+      /** The player requests sent, a play by the track it plays. */
+      const sent = () =>
+        playerRequests().map(({ url, body }) =>
+          url === PLAY ? (body as { uris: string[] }).uris[0]?.split(':')[2] : url,
+        );
+      const settle = () => vi.advanceTimersByTimeAsync(0);
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        music.useDevice(DEVICE);
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it('plays the Round’s track after a Theme still starting, which never turns its repeat on', async () => {
+        const startTheme = spotify.holdEmpty(PLAY);
+        const theme = music.playTheme(THEME_TRACK);
+        await settle();
+        spotify.respondEmpty(PLAY);
+
+        const round = music.play(ROUND_TRACK, 0);
+        await settle();
+        expect(sent()).toEqual([THEME_TRACK]);
+
+        startTheme();
+        await Promise.all([theme, round]);
+        expect(sent()).toEqual([THEME_TRACK, ROUND_TRACK]);
+      });
+
+      it('turns the repeat off after a Theme’s repeat still in flight, then plays the Round’s track', async () => {
+        spotify.respondEmpty(PLAY);
+        const repeatTheme = spotify.holdEmpty(REPEAT_TRACK);
+        const theme = music.playTheme(THEME_TRACK);
+        await settle();
+        spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY);
+
+        const round = music.play(ROUND_TRACK, 0);
+        await settle();
+        repeatTheme();
+        await Promise.all([theme, round]);
+
+        expect(sent()).toEqual([THEME_TRACK, REPEAT_TRACK, REPEAT_OFF, ROUND_TRACK]);
+      });
+
+      it('plays only the Round’s track when both waited for the device', async () => {
+        music = new SpotifyMusicSource(auth, spotify.fetch);
+        const theme = music.playTheme(THEME_TRACK);
+        await settle();
+        const round = music.play(ROUND_TRACK, 0);
+        await settle();
+        spotify.respondEmpty(PLAY);
+
+        music.useDevice(DEVICE);
+        await Promise.all([theme, round]);
+
+        expect(sent()).toEqual([ROUND_TRACK]);
+      });
+
+      it('plays the Round’s track within a second though turning the repeat off hangs', async () => {
+        spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+        await music.playTheme(THEME_TRACK);
+        spotify.hang(REPEAT_OFF).respondEmpty(PLAY);
+
+        const round = music.play(ROUND_TRACK, 0);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        await round;
+        expect(sent().at(-1)).toBe(ROUND_TRACK);
+      });
+
+      it('plays the Round’s track within a second though the Theme’s play hangs', async () => {
+        spotify.hang(PLAY).respondEmpty(PLAY);
+        void music.playTheme(THEME_TRACK);
+        await settle();
+
+        const round = music.play(ROUND_TRACK, 0);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        await round;
+        expect(sent()).toEqual([THEME_TRACK, ROUND_TRACK]);
+      });
+
+      it('pauses a Theme given up on, and holds the Round’s track back until that lands', async () => {
+        spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+        await music.playTheme(THEME_TRACK);
+        const pause = spotify.holdEmpty(PAUSE);
+        const stopping = music.stopTheme();
+        await settle();
+        spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY);
+
+        const round = music.play(ROUND_TRACK, 0);
+        await settle();
+        expect(sent()).toEqual([THEME_TRACK, REPEAT_TRACK, PAUSE]);
+
+        pause();
+        await Promise.all([stopping, round]);
+        expect(sent().slice(3)).toEqual([REPEAT_OFF, ROUND_TRACK]);
+      });
+
+      it('never pauses a Round’s track that replaced the Theme given up on', async () => {
+        spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+        await music.playTheme(THEME_TRACK);
+        spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY);
+        await music.play(ROUND_TRACK, 0);
+
+        await music.stopTheme();
+
+        expect(sent().at(-1)).toBe(ROUND_TRACK);
+      });
+
+      it('starts a Theme only once the Round’s pause has landed', async () => {
+        const pause = spotify.holdEmpty(PAUSE);
+        const pausing = music.pause();
+        await settle();
+        spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+
+        const theme = music.playTheme(THEME_TRACK);
+        await settle();
+        expect(sent()).toEqual([PAUSE]);
+
+        pause();
+        await Promise.all([pausing, theme]);
+        expect(sent()).toEqual([PAUSE, THEME_TRACK, REPEAT_TRACK]);
+      });
+    });
+
+    it('fails when Spotify refuses to play it', async () => {
+      music.useDevice(DEVICE);
+      spotify.respond(PLAY, 'error-device-not-found', 404);
+
+      await expect(music.playTheme(THEME_TRACK)).rejects.toThrow(`Spotify answered 404 to ${PLAY}`);
     });
   });
 

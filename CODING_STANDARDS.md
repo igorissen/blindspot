@@ -23,7 +23,7 @@ The judgement calls a reviewer checks a diff against. Anything a tool can check 
 
 - Spotify-specific code stays behind the `MusicSource` seam.
 - Guesses are matched as plain strings on the server. Track metadata never goes to an LLM.
-- The only sound effect is the winner sound at Results.
+- Themes play only on the Host Console, only while no Round's track plays, and never mixed with another sound (ADR 0006).
 
 ## Running locally (ADR 0004)
 

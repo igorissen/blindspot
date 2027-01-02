@@ -4,6 +4,7 @@ import {
   type MusicSource,
   MusicSourceError,
   type PlaylistItem,
+  type ThemeTrackLists,
 } from './music-source.js';
 
 /** One entry of a fake Playlist, written short: a track is playable and 3 minutes long unless it says otherwise. */
@@ -32,6 +33,12 @@ export interface FakePlaylist {
  * test can make its next call to a method fail, or every play of one track.
  */
 export class FakeMusicSource implements MusicSource {
+  /** The fake has no Theme tracks to play: the Host Console plays each Theme's file instead. */
+  readonly themeTracks: ThemeTrackLists = {
+    lobby: ['fake-lobby'],
+    reveal: ['fake-reveal'],
+    results: ['fake-results'],
+  };
   readonly plays: { trackId: string; offsetMs: number }[] = [];
   pauses = 0;
   reconnects = 0;

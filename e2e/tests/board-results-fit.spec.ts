@@ -169,7 +169,7 @@ test('The Board fits the Results of 12 Players, three of them tied winners with 
   }
   await expect(board.locator('[data-rays]')).toHaveAttribute('aria-hidden', 'true');
   await expect(board.locator('[data-confetti] i')).toHaveCount(48);
-  await expect(board.getByText('winner sound')).toHaveCount(0);
+  await expect(board.getByText('Results Theme')).toHaveCount(0);
 
   await expectResultsFit(board, testInfo, 'tied');
 

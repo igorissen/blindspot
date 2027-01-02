@@ -60,6 +60,14 @@ export class FakeSpotifyFetch {
     return this.queue(url, () => new Promise<Response>(() => {}));
   }
 
+  /** Holds the next request to `url` until the returned function answers it with no body. */
+  holdEmpty(url: string): () => void {
+    let answer!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => (answer = resolve));
+    this.queue(url, () => held);
+    return () => answer(new Response(null, { status: 204 }));
+  }
+
   readonly fetch: typeof fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     const body = typeof init?.body === 'string' ? init.body : String(init?.body ?? '');
@@ -94,6 +102,8 @@ export const WEB_API = {
     `https://api.spotify.com/v1/playlists/${id}/items?market=from_token&additional_types=episode&limit=50`,
   play: (deviceId: string) => `https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`,
   pause: (deviceId: string) => `https://api.spotify.com/v1/me/player/pause?device_id=${deviceId}`,
+  repeat: (state: 'track' | 'off', deviceId: string) =>
+    `https://api.spotify.com/v1/me/player/repeat?state=${state}&device_id=${deviceId}`,
   itemsPage2: (id: string) =>
     `https://api.spotify.com/v1/playlists/${id}/items?offset=50&limit=50&market=from_token&additional_types=episode`,
 };

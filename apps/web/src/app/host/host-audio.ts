@@ -1,5 +1,5 @@
 import { computed, InjectionToken, type Signal, signal } from '@angular/core';
-import type { SignIn } from '@blindspot/shared';
+import type { SignIn, TrackDetails } from '@blindspot/shared';
 import { SpotifyHostAudio } from './spotify-host-audio';
 
 /**
@@ -40,12 +40,33 @@ export interface HostAudio {
    * than one track before one plays: the server skips each that fails.
    */
   whenPlaying(trackId: string): Promise<void>;
+  /**
+   * Plays a Theme's Spotify track here, whole and on repeat (ADR 0006), and resolves with what is
+   * heard once it plays. It rejects when Spotify can't play it, or as soon as `signal` aborts: the
+   * Theme's file plays instead. `onLost` is called at most once, should Spotify fail while the Theme
+   * plays, before it fades out. After either, the Theme may still sound until `whenSilent` resolves.
+   */
+  playTheme(trackId: string, signal?: AbortSignal, onLost?: () => void): Promise<TrackDetails>;
+  /**
+   * Fades what plays here out over `ms`, then pauses it, with the volume set back for the next
+   * track: nothing plays here once it resolves.
+   */
+  fadeOut(ms: number): Promise<void>;
+  /**
+   * Resolves once nothing plays here, such as once the Round's track has paused at its Reveal. A
+   * track buffering is not silent, as it plays on by itself, nor is a Theme given up on that may
+   * still start. It never resolves while a track can't be paused: silence, rather than two sounds.
+   */
+  whenSilent(): Promise<void>;
 }
 
 /** Why the Host Console's audio can't start: see `HostAudio.failure`. */
 export type HostAudioFailure = 'premium' | 'browser';
 
-/** The audio under `MUSIC_SOURCE=fake`: it plays no sound, and its track is playing as soon as it is asked for. */
+/**
+ * The audio under `MUSIC_SOURCE=fake`: it plays no sound, and its track is playing as soon as it is
+ * asked for. It plays no Theme's Spotify track, so the Themes play their files.
+ */
 export const fakeHostAudio: HostAudio = {
   failure: signal(null).asReadonly(),
   connect: () => undefined,
@@ -54,6 +75,9 @@ export const fakeHostAudio: HostAudio = {
   unlock: () => undefined,
   setVolume: () => undefined,
   whenPlaying: () => Promise.resolve(),
+  playTheme: () => Promise.reject(new Error('The fake music source plays no Spotify track')),
+  fadeOut: () => Promise.resolve(),
+  whenSilent: () => Promise.resolve(),
 };
 
 /**
@@ -88,6 +112,11 @@ export function musicSourceAudio(
     },
     whenPlaying: (trackId) =>
       source()?.whenPlaying(trackId) ?? Promise.reject(new Error('No music source is known yet')),
+    playTheme: (trackId, signal, onLost) =>
+      source()?.playTheme(trackId, signal, onLost) ??
+      Promise.reject(new Error('No music source is known yet')),
+    fadeOut: (ms) => source()?.fadeOut(ms) ?? Promise.resolve(),
+    whenSilent: () => source()?.whenSilent() ?? Promise.resolve(),
   };
 }
 

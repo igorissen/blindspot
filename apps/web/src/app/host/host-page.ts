@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import {
+  type CommandAck,
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
   GUESS_FIELDS,
@@ -28,6 +29,7 @@ import {
   type RoundSettings,
   START_POSITIONS,
   type StartPosition,
+  type Theme,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
 import { initialOf } from '../session/initial';
@@ -41,15 +43,17 @@ import { keepScreenAwake } from '../session/screen-wake-lock';
 import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
-import { WINNER_SOUND } from './winner-sound';
+import { THEME_FILES } from './theme-files';
+import { type ThemeCue, ThemePlayback } from './theme-playback';
 import { ConfirmDialog } from './confirm-dialog';
 import { PlayerAvatar } from './player-avatar';
 
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
- * a Playlist link, and starts the Session. A volume slider is always there, and the settings
- * drawer opens in any phase once the Host is signed in, its changes applying from the next Round.
+ * a Playlist link, and starts the Session. A volume slider and a Music toggle are always there, and
+ * the settings drawer opens in any phase once the Host is signed in, its changes applying from the
+ * next Round.
  * Each phase has one main button, kept in view and run by Space; Esc cancels a confirm.
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
@@ -59,13 +63,17 @@ import { PlayerAvatar } from './player-avatar';
  * again. If Spotify can't start playing here at all, it says why: the account isn't Premium, or this
  * browser or address can't play Spotify. From the ⋯ menu, once the Host confirms, End Session reveals the
  * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
- * final Standings and play the winner sound as they arrive, and from them a New Session starts again.
+ * final Standings as they arrive, and from them a New Session starts again. Between Rounds it plays a
+ * Theme (ADR 0006): the Lobby Theme in Joining, the Reveal Theme at each Reveal, and the Results
+ * Theme at the Results, showing its Spotify track in the header while it plays.
  */
 @Component({
   selector: 'bs-host-page',
   imports: [ConfirmDialog, HostCallTag, JudgementMark, NgTemplateOutlet, PlayerAvatar],
   host: {
     '(document:keydown.escape)': 'closeMenus()',
+    // The Host's first click anywhere lets the Themes play: browsers let a page play audio only after one.
+    '(document:click)': 'unlockThemes()',
     '(document:keydown.space)': 'runMainAction($event)',
   },
   template: `
@@ -98,6 +106,27 @@ import { PlayerAvatar } from './player-avatar';
               (input)="setVolume(+volumeSlider.value)"
             />
           </label>
+          <!-- Silences every Theme without muting the Rounds' tracks. -->
+          <label data-music class="music">
+            <input
+              #musicToggle
+              type="checkbox"
+              role="switch"
+              [checked]="music()"
+              (change)="setMusic(musicToggle.checked)"
+            />
+            Music
+          </label>
+          @if (themes.heard(); as heard) {
+            <!-- The Theme's Spotify track, as the Host Console shows any it plays (ADR 0001). -->
+            <p data-theme class="theme-heard">
+              @if (heard.coverUrl) {
+                <img [src]="heard.coverUrl" alt="" width="32" height="32" />
+              }
+              <span class="theme-title">{{ heard.title }}</span>
+              <span class="theme-artists">{{ heard.artists.join(', ') }}</span>
+            </p>
+          }
           @if (snapshot() && !signedOut()) {
             <!-- The settings drawer opens in any phase once the Host is signed in; the server applies
                  changes from the next Round. -->
@@ -440,7 +469,7 @@ import { PlayerAvatar } from './player-avatar';
                   <section aria-labelledby="results" class="results">
                     <div class="results-heading">
                       <h2 id="results">Final results</h2>
-                      <p>The winner sound plays on this laptop. The podium is on the TV.</p>
+                      <p>{{ resultsNote() }}</p>
                     </div>
                     <ol data-standings class="standings">
                       @for (line of standingLines(); track line.nickname) {
@@ -919,6 +948,49 @@ import { PlayerAvatar } from './player-avatar';
       accent-color: var(--yellow);
     }
 
+    .music {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 44px;
+      font-weight: 700;
+      font-size: 15px;
+      color: var(--muted);
+    }
+
+    .music input {
+      width: 20px;
+      height: 20px;
+      accent-color: var(--yellow);
+    }
+
+    /* The Theme playing, beside the controls that set its sound. */
+    .theme-heard {
+      margin: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 280px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .theme-heard img {
+      border-radius: 6px;
+    }
+
+    .theme-title {
+      font-weight: 800;
+      color: #fff;
+    }
+
+    .theme-title,
+    .theme-artists {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
     /* The Settings button is lit while the drawer is open. */
     .settings-button[aria-expanded='true'] {
       border-color: var(--yellow);
@@ -1369,7 +1441,7 @@ export default class HostPage {
         return {
           label: 'Start Session',
           disabled: !this.canStart(),
-          run: () => this.session.send({ type: 'startSession' }),
+          run: () => this.startSession(),
         };
       case 'joining':
         // Only tracks failing to play leave Joining with none: a Skip keeps the last one.
@@ -1424,11 +1496,38 @@ export default class HostPage {
    */
   protected readonly hostConsoleAddress = `http://127.0.0.1${location.port ? `:${location.port}` : ''}/host`;
   /**
-   * The volume of the track and the winner sound, from 0 to 100: full on a first visit, then as the
-   * Host last left it.
+   * The volume of the track and the Themes, from 0 to 100: full on a first visit, then as the Host
+   * last left it.
    */
   protected readonly volume = signal(storedVolume());
-  private readonly winnerSound = inject(WINNER_SOUND);
+  /** Whether the Themes play: on at first, then as the Host last left the Music toggle. */
+  protected readonly music = signal(loadHostPreferences().music !== false);
+  /** Where the Results play out: the Results Theme here, unless the Host turned the music off. */
+  protected readonly resultsNote = computed(() =>
+    this.music()
+      ? 'The Results Theme plays on this laptop. The podium is on the TV.'
+      : 'The podium is on the TV.',
+  );
+  protected readonly themes = new ThemePlayback(this.audio, inject(THEME_FILES));
+  /** The Theme the Session is at, by `PHASE_THEMES`: none once another tab took this one over. */
+  private readonly themeCue = computed(
+    (): ThemeCue | null => {
+      if (this.session.closedMessage()) return null;
+      const snapshot = this.snapshot();
+      const theme = snapshot && PHASE_THEMES[snapshot.phase];
+      if (!theme) return null;
+      // Each Reveal's Theme is a play of its own; the other Themes play once per phase.
+      const key = theme === 'reveal' ? `reveal:${snapshot.round?.number}` : theme;
+      return { theme, trackId: snapshot.themeTracks[theme], key };
+    },
+    { equal: (a, b) => a?.key === b?.key && a?.trackId === b?.trackId },
+  );
+
+  /**
+   * The snapshot a *Start Round* went unanswered at, as the connection dropped: the next one tells
+   * whether the Round started. `null` while none did.
+   */
+  private readonly unansweredStart = signal<HostSnapshot | null>(null);
 
   protected readonly coverColours = coverColours;
 
@@ -1490,11 +1589,23 @@ export default class HostPage {
     // Spotify failing here mid-Session stops the music as a failure the server sees would.
     this.audio.onStop((reason) => this.session.send({ type: 'musicStopped', reason }));
 
-    // The slider runs from 0 to 100; the track and the winner sound take 0 to 1.
+    // The slider runs from 0 to 100; the track and the Themes take 0 to 1.
     effect(() => {
       const volume = this.volume() / 100;
       this.audio.setVolume(volume);
-      this.winnerSound.setVolume(volume);
+      this.themes.setVolume(volume);
+    });
+
+    inject(DestroyRef).onDestroy(() => this.themes.stop());
+    effect(() => this.themes.setCue(this.themeCue()));
+    effect(() => this.themes.setEnabled(this.music()));
+    // Play the Theme again after an unanswered Start Round only once a snapshot shows where the
+    // Session is: the Round may have started, and its track with it. It runs after the cue is set.
+    effect(() => {
+      const unanswered = this.unansweredStart();
+      if (!unanswered || this.snapshot() === unanswered) return;
+      this.unansweredStart.set(null);
+      untracked(() => this.themes.resume());
     });
 
     // Offer to resume the music when the first snapshot finds a Round playing: this page just opened
@@ -1565,15 +1676,6 @@ export default class HostPage {
       toastTimer = setTimeout(() => this.skippedToast.set(null), TOAST_MS);
     });
 
-    // Play the winner sound once, as the Session moves from the Reveal, or a voided last Round, to
-    // the Results: not on the ack, so a second click, or a reload at the Results, never plays it again.
-    let lastPhase: HostSnapshot['phase'] | undefined;
-    effect(() => {
-      const phase = this.snapshot()?.phase;
-      if (lastPhase && isAfterRound(lastPhase) && phase === 'results') this.winnerSound.play();
-      lastPhase = phase;
-    });
-
     let askedForPlaylists = false;
     let sawFirstSnapshot = false;
     effect(() => {
@@ -1605,6 +1707,12 @@ export default class HostPage {
     event.preventDefault();
     const link = input.value.trim();
     if (link) this.session.send({ type: 'pickPlaylistLink', link });
+  }
+
+  /** The Music toggle: turns every Theme on or off, and remembers it for the next visit. */
+  protected setMusic(music: boolean): void {
+    this.music.set(music);
+    saveHostPreferences({ music });
   }
 
   /** Sets the room's volume, from 0 to 100, and remembers it for the next visit. */
@@ -1659,12 +1767,49 @@ export default class HostPage {
     }
   }
 
-  /** Unlocks audio within the Host's click, then starts the Round; a refusal shows beside the button. */
+  /**
+   * The Host's first click on the page, when no button of theirs unlocked audio yet, such as after a
+   * refresh: readies Spotify's player within it, and lets the Themes play.
+   */
+  protected unlockThemes(): void {
+    if (this.themes.unlocked) return;
+    this.unlockAudio();
+  }
+
+  /** Unlocks the Rounds' audio and the Themes', within a click of the Host's. */
+  private unlockAudio(): void {
+    this.audio.unlock();
+    this.themes.unlock();
+  }
+
+  /** Unlocks audio within the Host's click, for the Lobby Theme, then opens Joining. */
+  private startSession(): void {
+    this.unlockAudio();
+    this.session.send({ type: 'startSession' });
+  }
+
+  /**
+   * Unlocks audio within the Host's click, fades the Theme out and pauses it, then starts the Round,
+   * so its track never plays over a Theme. A refusal shows beside the button, and the Theme plays
+   * again, as it does if the connection drops before the Round starts.
+   */
   protected async startRound(): Promise<void> {
     this.audio.unlock();
     this.startRoundError.set(undefined);
-    const ack = await this.session.sendWithAck({ type: 'startRound' });
-    if (!ack.ok) this.startRoundError.set(ack.error);
+    // Silenced before unlocked, so a Theme still locked never starts just to fade out.
+    const silenced = this.themes.silence();
+    this.themes.unlock();
+    if (silenced) await silenced;
+    let ack: CommandAck;
+    try {
+      ack = await this.session.sendWithAck({ type: 'startRound' });
+    } catch {
+      this.unansweredStart.set(this.snapshot() ?? null);
+      return;
+    }
+    if (ack.ok) return;
+    this.startRoundError.set(ack.error);
+    this.themes.resume();
   }
 
   /**
@@ -1672,7 +1817,7 @@ export default class HostPage {
    * again, from where it would be by now: the Round's timer never stopped.
    */
   protected resumeMusic(round: number): void {
-    this.audio.unlock();
+    this.unlockAudio();
     this.roundToResume.set(null);
     this.session.send({ type: 'resumeMusic', round });
   }
@@ -1790,11 +1935,11 @@ export default class HostPage {
   }
 
   /**
-   * Asks for the Results. The winner sound, the only sound effect (ADR 0001), is unlocked within
-   * the Host's click, so the browser lets it play once the Results arrive.
+   * Asks for the Results, unlocking audio within the Host's click, so the browser lets the Results
+   * Theme play once they arrive: it waits for the Reveal Theme to fade out.
    */
   protected async showResults(): Promise<void> {
-    this.winnerSound.unlock();
+    this.unlockAudio();
     this.resultsError.set(undefined);
     this.showingResults.set(true);
     const ack = await this.session.sendWithAck({ type: 'showResults' });
@@ -1826,6 +1971,16 @@ function storedVolume(): number {
   const { volume } = loadHostPreferences();
   return typeof volume === 'number' && volume >= 0 && volume <= 100 ? volume : 100;
 }
+
+/** The Theme each phase plays, if any: none in Setup, in a Round, or after a voided Round. */
+const PHASE_THEMES: Record<Phase, Theme | null> = {
+  setup: null,
+  joining: 'lobby',
+  round: null,
+  reveal: 'reveal',
+  voided: null,
+  results: 'results',
+};
 
 /** The dot beside each phase in the header: cyan, lime, pink, then yellow from the Reveal on. */
 const PHASE_DOTS: Record<Phase, string> = {
