@@ -91,5 +91,23 @@ Every **Player** ranked by their **Points** in the **Session** so far, most firs
 _Avoid_: Leaderboard, scoreboard, ranking
 
 **Results**:
-The end of a **Session**, reached only from a **Reveal**, or a voided **Round**, with no Round left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the rank. The **Board** shows the first three ranks as a podium, the **Host Console** lists the final Standings and plays the winner sound, and each **Player Controller** shows the Player's final rank.
+The end of a **Session**, reached only from a **Reveal**, or a voided **Round**, with no Round left to play, when the **Host** clicks _Final results_: the final **Standings**, where **Players** with as many **Points** are ranked by the lowest total time over their right **Guesses**, each timed from when its Round opened and an auto-submitted one counted as the full Round length. **Players** still level share the rank. The **Board** shows the first three ranks as a podium, the **Host Console** lists the final Standings and plays the **Results Theme**, and each **Player Controller** shows the Player's final rank.
 _Avoid_: Final scores, game over, leaderboard
+
+### Sound
+
+**Theme**:
+The music the **Host Console** plays while no **Round**'s track is playing, chosen by Blindspot and never a track from the **Playlist**. A Theme never counts as a Round. Each Theme has a few tracks, one picked at random for the **Session**. The **Host** may turn every Theme off without muting the tracks. There are three: the **Lobby Theme**, the **Reveal Theme** and the **Results Theme**.
+_Avoid_: Jingle, soundtrack, BGM, sound effect, winner sound
+
+**Lobby Theme**:
+The **Theme** that loops while **Players** join, before the first **Round**, and fades out as the **Host** starts it.
+_Avoid_: Waiting music, intro
+
+**Reveal Theme**:
+The **Theme** that loops at each **Reveal**, once the track has stopped, and fades out as the **Host** starts the next **Round**. A voided **Round** has none.
+_Avoid_: Reveal sting, jingle, reveal sound
+
+**Results Theme**:
+The **Theme** of the **Results**: a drumroll, then a celebration that loops until the **Host** starts a new **Session**.
+_Avoid_: Winner sound, fanfare, outro

@@ -7,7 +7,7 @@ Spotify's Developer Policy (§III.2) says "Do not create a game, including trivi
 - **One seam.** Everything Spotify-specific (reading a **Playlist**, playing, pausing) sits behind one interface, so another source can replace Spotify if access is revoked. v1 builds only the Spotify implementation.
 - **The playing device shows the track.** The **Host Console**, where audio plays, always shows the current track's cover art and metadata. Only the **Board** and **Player Controllers** hide it until the **Round**'s reveal.
 - **Other Spotify policy clauses are hard constraints:**
-  - The only sound effect is one winner sound at the end of the **Session**, when no track is playing.
+  - ~~The only sound effect is one winner sound at the end of the **Session**, when no track is playing.~~ Superseded by ADR 0006: Blindspot's own **Themes** play only while no track is playing.
   - Answers are matched as plain strings on the server; Spotify metadata is never sent to an LLM.
   - Blindspot is for personal use only: never commercial, never in a venue.
 - **The README says so.** It states the policy risk and the personal-use limits, and "Spotify" stays out of the project's name and branding.
