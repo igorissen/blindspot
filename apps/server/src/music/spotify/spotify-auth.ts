@@ -5,13 +5,19 @@ import { stackOf } from '../../errors.js';
 import type { SpotifyConfig } from '../music-source-config.js';
 import { MusicStoppedError } from '../music-source.js';
 
-/** What Blindspot asks the Host to allow: playback in the Host Console and their Playlists (#10). */
+/**
+ * What Blindspot asks the Host to allow: playback in the Host Console and their Playlists (#10).
+ * The Web Playback SDK refuses a token without `user-read-email` and `user-read-private`
+ * ("Token does not satisfy scope."), even though Blindspot reads neither.
+ */
 export const SPOTIFY_SCOPES = [
   'streaming',
   'user-read-playback-state',
   'user-modify-playback-state',
   'playlist-read-private',
   'playlist-read-collaborative',
+  'user-read-email',
+  'user-read-private',
 ] as const;
 
 const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize';

@@ -9,7 +9,12 @@ const SCOPES = [
   'user-modify-playback-state',
   'playlist-read-private',
   'playlist-read-collaborative',
+  'user-read-email',
+  'user-read-private',
 ];
+
+/** What the Web Playback SDK checks the token for before it registers a device. */
+const WEB_PLAYBACK_SCOPES = ['streaming', 'user-read-email', 'user-read-private'];
 
 describe('signing in to Spotify from the Host Console', () => {
   let spotify: FakeSpotifyFetch;
@@ -55,6 +60,14 @@ describe('signing in to Spotify from the Host Console', () => {
     expect(params.get('state')).toMatch(/^[\w-]{16,}$/);
     expect(params.get('scope')?.split(' ')).toEqual(SCOPES);
     expect(params.has('client_secret')).toBe(false);
+  });
+
+  it('asks for every scope the Web Playback SDK needs, so the Host Console can play', async () => {
+    const authorize = await login();
+
+    expect(authorize.searchParams.get('scope')?.split(' ')).toEqual(
+      expect.arrayContaining(WEB_PLAYBACK_SCOPES),
+    );
   });
 
   it('trades the code for tokens with the PKCE verifier, then shows the Host signed in', async () => {
