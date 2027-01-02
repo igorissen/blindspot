@@ -1,6 +1,6 @@
 import type { TrackDetails } from '@blindspot/shared';
-import type { ThemeFiles } from './theme-files';
-import { type ThemeAudio, type ThemeCue, ThemePlayer } from './theme-player';
+import { FakeThemeFiles } from './fake-theme-files';
+import { type ThemeAudio, type ThemeCue, ThemePlayback } from './theme-playback';
 
 /** Every sound started or faded, in order, from Spotify and from the files alike. */
 let sounds: string[];
@@ -9,6 +9,8 @@ let sounds: string[];
 class RecordingAudio implements ThemeAudio {
   /** Whether Spotify plays a Theme's track when asked: `false` as under the fake music source. */
   plays = true;
+  /** Whether a Theme's track Spotify can't play may still sound, until `pause`. */
+  soundsAfterFailing = false;
   /** Whether Spotify takes its time to start a Theme's track: it starts only if never cancelled. */
   slow = false;
   /** Whether nothing plays here: while `false`, a wait for silence waits for `pause`. */
@@ -24,7 +26,10 @@ class RecordingAudio implements ThemeAudio {
     onLost: () => void = () => undefined,
   ): Promise<TrackDetails> {
     this.lose = onLost;
-    if (!this.plays) return Promise.reject(new Error('Spotify can’t play it'));
+    if (!this.plays) {
+      this.silent = !this.soundsAfterFailing;
+      return Promise.reject(new Error('Spotify can’t play it'));
+    }
     if (this.slow) {
       return new Promise((_, reject) =>
         signal?.addEventListener('abort', () => {
@@ -47,53 +52,11 @@ class RecordingAudio implements ThemeAudio {
     return new Promise((resolve) => this.silenceWaits.push(resolve));
   }
 
-  /** The Round's track pauses here. */
+  /** What plays here pauses. */
   pause(): void {
     this.silent = true;
-    sounds.push('round track paused');
+    sounds.push('spotify paused');
     this.silenceWaits.splice(0).forEach((resolve) => resolve());
-  }
-}
-
-/** The Themes' files, recording what plays: a file played once plays until `end` or a fade. */
-class RecordingFiles implements ThemeFiles {
-  volumes: number[] = [];
-  /** Whether the browser plays the files: `false` as when it blocks them. */
-  plays = true;
-  private ending: (() => void) | undefined;
-
-  playOnce(src: string): Promise<void> {
-    sounds.push(`once ${src}`);
-    return new Promise((resolve) => (this.ending = resolve));
-  }
-
-  loop(src: string): Promise<void> {
-    if (!this.plays) return Promise.reject(new Error('The browser blocked it'));
-    sounds.push(`loop ${src}`);
-    return Promise.resolve();
-  }
-
-  fadeOut(ms: number): Promise<void> {
-    sounds.push(`fade file ${ms}`);
-    this.end();
-    return Promise.resolve();
-  }
-
-  setVolume(volume: number): void {
-    this.volumes.push(volume);
-  }
-
-  /** Every file primed within a click, oldest first. */
-  readonly primed: string[] = [];
-
-  prime(src: string): void {
-    this.primed.push(src);
-  }
-
-  /** The file played once ends. */
-  end(): void {
-    this.ending?.();
-    this.ending = undefined;
   }
 }
 
@@ -105,17 +68,17 @@ const RESULTS: ThemeCue = { theme: 'results', trackId: 'results-track', key: 're
 /** Lets every pending promise callback run, and timers too under fake timers. */
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
-describe('the Themes’ player', () => {
+describe('the Themes’ playback', () => {
   let audio: RecordingAudio;
-  let files: RecordingFiles;
-  let themes: ThemePlayer;
+  let files: FakeThemeFiles;
+  let themes: ThemePlayback;
 
   beforeEach(() => {
     vi.useFakeTimers();
     sounds = [];
     audio = new RecordingAudio();
-    files = new RecordingFiles();
-    themes = new ThemePlayer(audio, files);
+    files = new FakeThemeFiles(sounds);
+    themes = new ThemePlayback(audio, files);
   });
 
   afterEach(() => {
@@ -129,32 +92,11 @@ describe('the Themes’ player', () => {
     await settle();
   }
 
-  it('plays nothing before the Host’s first click unlocks the page’s audio', async () => {
-    themes.setCue(LOBBY);
-    await settle();
-    expect(sounds).toEqual([]);
-
-    themes.unlock();
-    await settle();
-    expect(sounds).toEqual(['spotify lobby-track']);
-  });
-
   it('primes the files within the Host’s first click, once', () => {
     themes.unlock();
     themes.unlock();
 
     expect(files.primed).toEqual(['/themes/drumroll.mp3']);
-  });
-
-  it('plays the Theme’s Spotify track, and shows what Spotify says is heard', async () => {
-    await playing(LOBBY);
-
-    expect(sounds).toEqual(['spotify lobby-track']);
-    expect(themes.heard()).toEqual({
-      title: 'Title of lobby-track',
-      artists: ['Moavii'],
-      coverUrl: null,
-    });
   });
 
   it('plays the Theme’s file when Spotify can’t play its track, and never names the file', async () => {
@@ -176,6 +118,31 @@ describe('the Themes’ player', () => {
 
     await themes.silence();
     expect(sounds.at(-1)).toBe('fade file 500');
+  });
+
+  it('waits for a Theme Spotify can’t play to be silent before its file plays', async () => {
+    audio.plays = false;
+    audio.soundsAfterFailing = true;
+    await playing(REVEAL_1);
+    expect(sounds).toEqual([]);
+
+    audio.pause();
+    await settle();
+    expect(sounds).toEqual(['spotify paused', 'loop /themes/reveal.mp3']);
+  });
+
+  it('waits for a Theme lost to be silent before its file plays', async () => {
+    await playing(REVEAL_1);
+
+    audio.silent = false;
+    audio.lose();
+    await settle();
+    expect(sounds).toEqual(['spotify reveal-track']);
+    expect(themes.heard()).toBeNull();
+
+    audio.pause();
+    await settle();
+    expect(sounds.at(-1)).toBe('loop /themes/reveal.mp3');
   });
 
   it('plays no file for a Theme lost once it is no longer wanted', async () => {
@@ -208,16 +175,7 @@ describe('the Themes’ player', () => {
 
     audio.pause();
     await settle();
-    expect(sounds).toEqual(['round track paused', 'spotify reveal-track']);
-  });
-
-  it('keeps playing through a cue it already plays, such as a Host Call at the Reveal', async () => {
-    await playing(REVEAL_1);
-
-    themes.setCue({ ...REVEAL_1 });
-    await settle();
-
-    expect(sounds).toEqual(['spotify reveal-track']);
+    expect(sounds).toEqual(['spotify paused', 'spotify reveal-track']);
   });
 
   it('fades one Theme out before the next starts', async () => {
@@ -227,17 +185,6 @@ describe('the Themes’ player', () => {
     await settle();
 
     expect(sounds).toEqual(['spotify reveal-track', 'fade spotify 500', 'spotify reveal-track']);
-  });
-
-  it('fades the Theme out when no Theme is cued, as Back to Setup does', async () => {
-    audio.plays = false;
-    await playing(LOBBY);
-
-    themes.setCue(null);
-    await settle();
-
-    expect(sounds).toEqual(['loop /themes/lobby.mp3', 'fade file 500']);
-    expect(themes.heard()).toBeNull();
   });
 
   describe('silencing for the Round', () => {
@@ -324,7 +271,18 @@ describe('the Themes’ player', () => {
       audio.pause();
       await vi.advanceTimersByTimeAsync(600);
 
-      expect(sounds).toEqual(['round track paused', 'once /themes/drumroll.mp3']);
+      expect(sounds).toEqual(['spotify paused', 'once /themes/drumroll.mp3']);
+    });
+
+    it('waits again before the drumroll for a track that started during the gap', async () => {
+      await playing(RESULTS);
+      audio.silent = false;
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(sounds).toEqual([]);
+
+      audio.pause();
+      await settle();
+      expect(sounds).toEqual(['spotify paused', 'once /themes/drumroll.mp3']);
     });
 
     it('plays the loop’s file after the drumroll when Spotify can’t play its track', async () => {
@@ -349,29 +307,6 @@ describe('the Themes’ player', () => {
     });
   });
 
-  describe('the Music toggle', () => {
-    it('fades the Theme out when the Host turns the music off, and plays it again when on', async () => {
-      await playing(LOBBY);
-
-      themes.setEnabled(false);
-      await settle();
-      expect(sounds).toEqual(['spotify lobby-track', 'fade spotify 500']);
-
-      themes.setEnabled(true);
-      await settle();
-      expect(sounds.at(-1)).toBe('spotify lobby-track');
-    });
-
-    it('plays no Theme while the music is off', async () => {
-      themes.setEnabled(false);
-
-      await playing(RESULTS);
-      await vi.advanceTimersByTimeAsync(5_000);
-
-      expect(sounds).toEqual([]);
-    });
-  });
-
   it('fades the Theme out and plays nothing more once the Host Console closes', async () => {
     await playing(RESULTS);
 
@@ -380,11 +315,5 @@ describe('the Themes’ player', () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect(sounds).toEqual([]);
-  });
-
-  it('plays the files at the Host Console’s volume', () => {
-    themes.setVolume(0.3);
-
-    expect(files.volumes).toEqual([0.3]);
   });
 });

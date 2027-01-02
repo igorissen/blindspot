@@ -103,6 +103,8 @@ describe('the Host Console’s Spotify audio', () => {
   let tokenStatus: number;
   /** What the server answers when asked to play a Theme's track. */
   let themeStatus: number;
+  /** Holds the server's answer to a Theme's play until the spec resolves it. */
+  let holdTheme: Promise<void> | undefined;
   let requests: { url: string; method: string; body: unknown }[];
   let audio: SpotifyHostAudio;
 
@@ -121,6 +123,7 @@ describe('the Host Console’s Spotify audio', () => {
     requests = [];
     tokenStatus = 200;
     themeStatus = 204;
+    holdTheme = undefined;
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const url = String(input);
       requests.push({
@@ -128,6 +131,7 @@ describe('the Host Console’s Spotify audio', () => {
         method: init?.method ?? 'GET',
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       });
+      if (url === '/api/spotify/theme' && init?.method === 'PUT') await holdTheme;
       if (url === '/api/spotify/theme') return new Response(null, { status: themeStatus });
       if (url === '/api/spotify/token' && tokenStatus !== 200) {
         return new Response(null, { status: tokenStatus });
@@ -401,6 +405,65 @@ describe('the Host Console’s Spotify audio', () => {
       expect(player().pauses).toBe(1);
     });
 
+    describe('a Theme given up on while the server starts it', () => {
+      const stops = () => requests.filter(({ method }) => method === 'DELETE');
+      let answer: () => void;
+      let silent: boolean;
+
+      beforeEach(async () => {
+        await ready();
+        holdTheme = new Promise((resolve) => (answer = resolve));
+        const cancel = new AbortController();
+        const playing = audio.playTheme(THEME, cancel.signal);
+        await settle();
+        cancel.abort();
+        await expect(playing).rejects.toThrow();
+        silent = false;
+      });
+
+      it('is silent only once the server has stopped it', async () => {
+        void audio.whenSilent().then(() => (silent = true));
+        await settle();
+        expect(silent).toBe(false);
+        expect(stops()).toEqual([]);
+
+        answer();
+        await settle();
+
+        expect(stops()).toHaveLength(1);
+        expect(silent).toBe(true);
+      });
+
+      it('is not stopped once a Round’s track is awaited, as that would pause the Round', async () => {
+        void audio.whenPlaying('round-track');
+
+        answer();
+        await settle();
+
+        expect(stops()).toEqual([]);
+      });
+    });
+
+    it('holds the next sound back 3 s at most for a Theme the server never answers for', async () => {
+      await ready();
+      holdTheme = new Promise(() => undefined);
+      vi.useFakeTimers();
+      const cancel = new AbortController();
+      const playing = audio.playTheme(THEME, cancel.signal);
+      const failed = expect(playing).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(0);
+      cancel.abort();
+      await failed;
+      let silent = false;
+
+      void audio.whenSilent().then(() => (silent = true));
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(silent).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(silent).toBe(true);
+    });
+
     it('asks the server for nothing once the Host Console no longer wants the Theme', async () => {
       const cancel = new AbortController();
       audio.connect({ status: 'signedIn' });
@@ -503,25 +566,41 @@ describe('the Host Console’s Spotify audio', () => {
       it.each<[string, SdkErrorEvent | 'not_ready']>([
         ['it goes offline', 'not_ready'],
         ['it refuses its token', 'authentication_error'],
-        ['the track fails', 'playback_error'],
-      ])('pauses it, then says once that it is lost, when %s', async (_, event) => {
+      ])('disconnects it, then says once that it is lost, when %s', async (_, event) => {
         const payload = event === 'not_ready' ? { device_id: 'device-1' } : { message: 'Oops' };
 
         player().emit(event, payload);
         player().emit(event, payload);
-        expect(player().pauses).toBe(1);
         await settle();
 
+        expect(player().disconnected).toBe(true);
         expect(lost).toBe(1);
+        await expect(audio.whenSilent()).resolves.toBeUndefined();
       });
 
-      it('says so though the player can’t pause any more', async () => {
-        FakeSdkPlayer.rejects = true;
-
-        player().emit('not_ready', { device_id: 'device-1' });
+      it('pauses it, then says once that it is lost, when the track fails', async () => {
+        player().emit('playback_error', { message: 'Oops' });
+        player().emit('playback_error', { message: 'Oops' });
         await settle();
 
+        expect(player().pauses).toBe(1);
         expect(lost).toBe(1);
+        await expect(audio.whenSilent()).resolves.toBeUndefined();
+      });
+
+      it('is not silent while the failed track can’t be paused, until it pauses by itself', async () => {
+        FakeSdkPlayer.rejects = true;
+        let silent = false;
+
+        player().emit('playback_error', { message: 'Oops' });
+        void audio.whenSilent().then(() => (silent = true));
+        await settle();
+        expect(lost).toBe(1);
+        expect(silent).toBe(false);
+
+        player().emit('player_state_changed', state(THEME, true));
+        await settle();
+        expect(silent).toBe(true);
       });
 
       it('loses nothing once the Theme has faded out', async () => {
@@ -537,6 +616,16 @@ describe('the Host Console’s Spotify audio', () => {
     it('is silent at once when nothing plays here', async () => {
       await ready();
 
+      await expect(audio.whenSilent()).resolves.toBeUndefined();
+    });
+
+    it('disconnects a player that fails during a Round, so its track is silent at the Reveal', async () => {
+      await ready();
+      player().emit('player_state_changed', state('round-track', false));
+
+      player().emit('authentication_error', { message: 'Oops' });
+
+      expect(player().disconnected).toBe(true);
       await expect(audio.whenSilent()).resolves.toBeUndefined();
     });
 

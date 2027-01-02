@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import {
+  type CommandAck,
   DEFAULT_ROUND_SETTINGS,
   FIXED_OFFSET_SECONDS,
   GUESS_FIELDS,
@@ -43,7 +44,7 @@ import { injectSession } from '../session/session-socket';
 import { HOST_AUDIO } from './host-audio';
 import { loadHostPreferences, saveHostPreferences } from './host-preferences';
 import { THEME_FILES } from './theme-files';
-import { type ThemeCue, ThemePlayer } from './theme-player';
+import { type ThemeCue, ThemePlayback } from './theme-playback';
 import { ConfirmDialog } from './confirm-dialog';
 import { PlayerAvatar } from './player-avatar';
 
@@ -1507,10 +1508,11 @@ export default class HostPage {
       ? 'The Results Theme plays on this laptop. The podium is on the TV.'
       : 'The podium is on the TV.',
   );
-  protected readonly themes = new ThemePlayer(this.audio, inject(THEME_FILES));
-  /** The Theme the Session is at, by `PHASE_THEMES`. */
+  protected readonly themes = new ThemePlayback(this.audio, inject(THEME_FILES));
+  /** The Theme the Session is at, by `PHASE_THEMES`: none once another tab took this one over. */
   private readonly themeCue = computed(
     (): ThemeCue | null => {
+      if (this.session.closedMessage()) return null;
       const snapshot = this.snapshot();
       const theme = snapshot && PHASE_THEMES[snapshot.phase];
       if (!theme) return null;
@@ -1520,6 +1522,12 @@ export default class HostPage {
     },
     { equal: (a, b) => a?.key === b?.key && a?.trackId === b?.trackId },
   );
+
+  /**
+   * The snapshot a *Start Round* went unanswered at, as the connection dropped: the next one tells
+   * whether the Round started. `null` while none did.
+   */
+  private readonly unansweredStart = signal<HostSnapshot | null>(null);
 
   protected readonly coverColours = coverColours;
 
@@ -1591,6 +1599,14 @@ export default class HostPage {
     inject(DestroyRef).onDestroy(() => this.themes.stop());
     effect(() => this.themes.setCue(this.themeCue()));
     effect(() => this.themes.setEnabled(this.music()));
+    // Play the Theme again after an unanswered Start Round only once a snapshot shows where the
+    // Session is: the Round may have started, and its track with it. It runs after the cue is set.
+    effect(() => {
+      const unanswered = this.unansweredStart();
+      if (!unanswered || this.snapshot() === unanswered) return;
+      this.unansweredStart.set(null);
+      untracked(() => this.themes.resume());
+    });
 
     // Offer to resume the music when the first snapshot finds a Round playing: this page just opened
     // on it, silent. Read on every snapshot, so a Round started here later is never offered. A
@@ -1757,21 +1773,25 @@ export default class HostPage {
    */
   protected unlockThemes(): void {
     if (this.themes.unlocked) return;
+    this.unlockAudio();
+  }
+
+  /** Unlocks the Rounds' audio and the Themes', within a click of the Host's. */
+  private unlockAudio(): void {
     this.audio.unlock();
     this.themes.unlock();
   }
 
   /** Unlocks audio within the Host's click, for the Lobby Theme, then opens Joining. */
   private startSession(): void {
-    this.audio.unlock();
-    this.themes.unlock();
+    this.unlockAudio();
     this.session.send({ type: 'startSession' });
   }
 
   /**
    * Unlocks audio within the Host's click, fades the Theme out and pauses it, then starts the Round,
    * so its track never plays over a Theme. A refusal shows beside the button, and the Theme plays
-   * again.
+   * again, as it does if the connection drops before the Round starts.
    */
   protected async startRound(): Promise<void> {
     this.audio.unlock();
@@ -1780,7 +1800,13 @@ export default class HostPage {
     const silenced = this.themes.silence();
     this.themes.unlock();
     if (silenced) await silenced;
-    const ack = await this.session.sendWithAck({ type: 'startRound' });
+    let ack: CommandAck;
+    try {
+      ack = await this.session.sendWithAck({ type: 'startRound' });
+    } catch {
+      this.unansweredStart.set(this.snapshot() ?? null);
+      return;
+    }
     if (ack.ok) return;
     this.startRoundError.set(ack.error);
     this.themes.resume();
@@ -1791,8 +1817,7 @@ export default class HostPage {
    * again, from where it would be by now: the Round's timer never stopped.
    */
   protected resumeMusic(round: number): void {
-    this.audio.unlock();
-    this.themes.unlock();
+    this.unlockAudio();
     this.roundToResume.set(null);
     this.session.send({ type: 'resumeMusic', round });
   }
@@ -1914,8 +1939,7 @@ export default class HostPage {
    * Theme play once they arrive: it waits for the Reveal Theme to fade out.
    */
   protected async showResults(): Promise<void> {
-    this.audio.unlock();
-    this.themes.unlock();
+    this.unlockAudio();
     this.resultsError.set(undefined);
     this.showingResults.set(true);
     const ack = await this.session.sendWithAck({ type: 'showResults' });

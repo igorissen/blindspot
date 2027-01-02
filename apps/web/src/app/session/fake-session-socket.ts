@@ -10,7 +10,7 @@ export class FakeSessionSocket implements SessionSocket {
   disconnected = false;
   readonly sent: Command[] = [];
   private readonly listeners = new Map<string, ((payload: never) => void)[]>();
-  private readonly acks: CommandAck[] = [];
+  private readonly acks: (CommandAck | Error)[] = [];
 
   constructor(private readonly readAuth: () => DisplayAuth) {}
 
@@ -37,12 +37,18 @@ export class FakeSessionSocket implements SessionSocket {
 
   emitWithAck(event: typeof COMMAND_EVENT, command: Command): Promise<CommandAck> {
     this.emit(event, command);
-    return Promise.resolve(this.acks.shift() ?? { ok: true });
+    const ack = this.acks.shift() ?? { ok: true };
+    return ack instanceof Error ? Promise.reject(ack) : Promise.resolve(ack);
   }
 
   /** Queues the ack the next `emitWithAck` resolves with. */
   nextAck(ack: CommandAck): void {
     this.acks.push(ack);
+  }
+
+  /** Makes the next `emitWithAck` reject, as when the connection drops before the server answers. */
+  dropNextAck(): void {
+    this.acks.push(new Error('socket has been disconnected'));
   }
 }
 

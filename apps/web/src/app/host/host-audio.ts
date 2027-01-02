@@ -42,9 +42,9 @@ export interface HostAudio {
   whenPlaying(trackId: string): Promise<void>;
   /**
    * Plays a Theme's Spotify track here, whole and on repeat (ADR 0006), and resolves with what is
-   * heard once it plays. It rejects when Spotify can't play it, or as soon as `signal` aborts,
-   * leaving nothing playing here: the Theme's file plays instead. `onLost` is called at most once,
-   * should Spotify fail while the Theme plays, before it fades out: nothing plays here by then.
+   * heard once it plays. It rejects when Spotify can't play it, or as soon as `signal` aborts: the
+   * Theme's file plays instead. `onLost` is called at most once, should Spotify fail while the Theme
+   * plays, before it fades out. After either, the Theme may still sound until `whenSilent` resolves.
    */
   playTheme(trackId: string, signal?: AbortSignal, onLost?: () => void): Promise<TrackDetails>;
   /**
@@ -54,7 +54,8 @@ export interface HostAudio {
   fadeOut(ms: number): Promise<void>;
   /**
    * Resolves once nothing plays here, such as once the Round's track has paused at its Reveal. A
-   * track buffering is not silent: it plays on by itself.
+   * track buffering is not silent, as it plays on by itself, nor is a Theme given up on that may
+   * still start. It never resolves while a track can't be paused: silence, rather than two sounds.
    */
   whenSilent(): Promise<void>;
 }

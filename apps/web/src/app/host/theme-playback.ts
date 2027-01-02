@@ -28,10 +28,10 @@ export const DRUMROLL_GAP_MS = 600;
  * Plays the Themes on the Host Console (ADR 0006), never two sounds at once: each sound fades out
  * and pauses before the next starts, a Theme waits for the Round's track to pause, and the Results
  * Theme's drumroll waits for the Reveal Theme to fade out. A Theme plays its Spotify track, or its
- * shipped file when Spotify can't, or fails while it plays. Nothing plays until the Host's first click unlocks the page's
- * audio, nor while the Host has turned the music off.
+ * shipped file when Spotify can't, or fails while it plays. Nothing plays until the Host's first
+ * click unlocks the page's audio, nor while the Host has turned the music off.
  */
-export class ThemePlayer {
+export class ThemePlayback {
   private readonly heardTrack = signal<TrackDetails | null>(null);
   /**
    * The Spotify track the Theme plays, for the Host Console to show as any other (ADR 0001): `null`
@@ -151,6 +151,8 @@ export class ThemePlayer {
     if (signal.aborted) return;
     if (target.theme === 'results') {
       await untilAborted(sleep(DRUMROLL_GAP_MS), signal);
+      // Asked again: a track may have started during the gap.
+      await untilAborted(this.audio.whenSilent(), signal);
       if (signal.aborted) return;
       this.note('file');
       const drumroll = this.files
@@ -170,8 +172,11 @@ export class ThemePlayer {
     }
   }
 
-  /** Loops the Theme's shipped file, in place of its Spotify track. */
+  /** Loops the Theme's shipped file, in place of its Spotify track, once that is silent. */
   private async playFile(theme: Theme, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return;
+    this.heardTrack.set(null);
+    await untilAborted(this.audio.whenSilent(), signal);
     if (signal.aborted) return;
     this.note('file');
     try {

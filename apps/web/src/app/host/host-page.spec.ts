@@ -15,53 +15,14 @@ import { SESSION_SOCKET_FACTORY } from '../session/session-socket';
 import { words } from '../session/words';
 import { HOST_AUDIO, type HostAudio, type HostAudioFailure } from './host-audio';
 import HostPage from './host-page';
-import { THEME_FILES, type ThemeFiles } from './theme-files';
+import { FakeThemeFiles } from './fake-theme-files';
+import { THEME_FILES } from './theme-files';
 
 /**
  * Every sound the Host Console started or faded, oldest first, from Spotify and the Themes' files
  * alike, with the commands it sent between them: one sound at a time reads off it in order.
  */
 let sounds: string[];
-
-/** The Themes' files a spec listens to: a file played once plays until `end` or a fade. */
-class RecordingThemeFiles implements ThemeFiles {
-  /** Every volume set, from 0 to 1, oldest first. */
-  readonly volumes: number[] = [];
-  private ending: (() => void) | undefined;
-
-  playOnce(src: string): Promise<void> {
-    sounds.push(`once ${src}`);
-    return new Promise((resolve) => (this.ending = resolve));
-  }
-
-  loop(src: string): Promise<void> {
-    sounds.push(`loop ${src}`);
-    return Promise.resolve();
-  }
-
-  fadeOut(): Promise<void> {
-    sounds.push('fade file');
-    this.end();
-    return Promise.resolve();
-  }
-
-  setVolume(volume: number): void {
-    this.volumes.push(volume);
-  }
-
-  /** Every file primed within a click, oldest first. */
-  readonly primed: string[] = [];
-
-  prime(src: string): void {
-    this.primed.push(src);
-  }
-
-  /** The file played once ends. */
-  end(): void {
-    this.ending?.();
-    this.ending = undefined;
-  }
-}
 
 /** Host Console audio a spec controls: it counts unlocks and reports playing when the spec says. */
 class RecordingHostAudio implements HostAudio {
@@ -202,14 +163,14 @@ describe('the Host Console', () => {
   let fixture: ComponentFixture<HostPage>;
   let socket: FakeSessionSocket;
   let audio: RecordingHostAudio;
-  let themeFiles: RecordingThemeFiles;
+  let themeFiles: FakeThemeFiles;
   let wakeLock: FakeWakeLock;
 
   /** Opens the Host Console, as a fresh page load would. */
   function open() {
     const sockets = fakeSessionSockets();
     audio = new RecordingHostAudio();
-    themeFiles = new RecordingThemeFiles();
+    themeFiles = new FakeThemeFiles(sounds);
     wakeLock = new FakeWakeLock();
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -2475,6 +2436,46 @@ describe('the Host Console', () => {
       await settle();
 
       expect(sounds).toEqual(['spotify lobby-track', 'fade spotify', 'spotify lobby-track']);
+    });
+
+    describe('when the connection drops before the server answers Start Round', () => {
+      beforeEach(async () => {
+        receive(JOINING);
+        await clickAnywhere();
+        socket.dropNextAck();
+        click('Start Round');
+        await settle();
+      });
+
+      it('plays the Lobby Theme again once a snapshot shows the Round never started', async () => {
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify']);
+
+        receive({ ...JOINING });
+        await settle();
+
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify', 'spotify lobby-track']);
+      });
+
+      it('plays no Theme over the Round’s track when the Round did start', async () => {
+        receive({ ...JOINING, phase: 'round', round: round(1) });
+        await settle();
+
+        expect(sounds).toEqual(['spotify lobby-track', 'fade spotify']);
+      });
+    });
+
+    it('stops the Theme for good once another tab takes this Host Console over', async () => {
+      audio.themesPlay = false;
+      receive(JOINING);
+      await clickAnywhere();
+
+      socket.emit(DISPLAY_CLOSED_EVENT, { reason: 'takenOver' });
+      fixture.detectChanges();
+      await settle();
+      document.body.click();
+      await settle();
+
+      expect(sounds).toEqual(['loop /themes/lobby.mp3', 'fade file 500']);
     });
 
     it('stops the Lobby Theme on Back to Setup', async () => {
