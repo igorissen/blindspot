@@ -154,6 +154,34 @@ describe('Spotify playback in the Host Console', () => {
       expect((await playTheme(THEME_TRACK)).status).toBe(502);
     });
 
+    describe('given up on', () => {
+      const stopTheme = (base = server.baseUrl) =>
+        fetch(`${base}/api/spotify/theme`, { method: 'DELETE' });
+
+      beforeEach(async () => {
+        spotify.respondEmpty(WEB_API.play(DEVICE)).respondEmpty(WEB_API.repeat('track', DEVICE));
+        await playTheme(THEME_TRACK);
+      });
+
+      it('is paused on the Host Console’s device', async () => {
+        spotify.respondEmpty(WEB_API.pause(DEVICE));
+
+        expect((await stopTheme()).status).toBe(204);
+
+        expect(spotify.requests.at(-1)?.url).toBe(WEB_API.pause(DEVICE));
+      });
+
+      it('answers with an error when Spotify can’t pause it', async () => {
+        spotify.failNetwork(WEB_API.pause(DEVICE));
+
+        expect((await stopTheme()).status).toBe(502);
+      });
+
+      it.skipIf(!lanAddress)('is left alone by an address other than the laptop', async () => {
+        expect((await stopTheme(fromLan(''))).status).toBe(403);
+      });
+    });
+
     it.skipIf(!lanAddress)('refuses a Theme from an address other than the laptop', async () => {
       expect((await playTheme(THEME_TRACK, fromLan(''))).status).toBe(403);
     });

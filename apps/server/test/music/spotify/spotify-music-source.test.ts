@@ -460,6 +460,34 @@ describe('the Spotify music source', () => {
         expect(sent()).toEqual([THEME_TRACK, ROUND_TRACK]);
       });
 
+      it('pauses a Theme given up on, and holds the Round’s track back until that lands', async () => {
+        spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+        await music.playTheme(THEME_TRACK);
+        const pause = spotify.holdEmpty(PAUSE);
+        const stopping = music.stopTheme();
+        await settle();
+        spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY);
+
+        const round = music.play(ROUND_TRACK, 0);
+        await settle();
+        expect(sent()).toEqual([THEME_TRACK, REPEAT_TRACK, PAUSE]);
+
+        pause();
+        await Promise.all([stopping, round]);
+        expect(sent().slice(3)).toEqual([REPEAT_OFF, ROUND_TRACK]);
+      });
+
+      it('never pauses a Round’s track that replaced the Theme given up on', async () => {
+        spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+        await music.playTheme(THEME_TRACK);
+        spotify.respondEmpty(REPEAT_OFF).respondEmpty(PLAY);
+        await music.play(ROUND_TRACK, 0);
+
+        await music.stopTheme();
+
+        expect(sent().at(-1)).toBe(ROUND_TRACK);
+      });
+
       it('starts a Theme only once the Round’s pause has landed', async () => {
         const pause = spotify.holdEmpty(PAUSE);
         const pausing = music.pause();

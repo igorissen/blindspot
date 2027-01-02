@@ -4,6 +4,7 @@ import {
   BadRequestException,
   type CanActivate,
   Controller,
+  Delete,
   type ExecutionContext,
   Get,
   Header,
@@ -102,6 +103,21 @@ export class SpotifyPlaybackController {
         stackOf(error),
       );
       throw new BadGatewayException('Spotify could not play the Theme.');
+    }
+  }
+
+  /**
+   * Pauses a Theme the Host Console gave up on after it asked for it, so it never starts late over
+   * the next sound. It answers once Spotify paused it, and with 502 when Spotify can't.
+   */
+  @Delete('theme')
+  @HttpCode(204)
+  async stopTheme(): Promise<void> {
+    try {
+      await this.music.stopTheme();
+    } catch (error) {
+      this.logger.error('Spotify failed to pause a Theme given up on', stackOf(error));
+      throw new BadGatewayException('Spotify could not pause the Theme.');
     }
   }
 }

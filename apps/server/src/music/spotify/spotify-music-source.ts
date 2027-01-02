@@ -53,10 +53,12 @@ export class SpotifyMusicSource implements MusicSource {
   /** Whether a Theme left the device repeating its track: the next Round's play turns it off. */
   private repeating = false;
   /** Counts the plays asked for, so a Theme a later one replaced drops what it has not yet sent. */
-  private turn = 0;
+  private latestPlay = 0;
+  /** The device the latest play put a Theme on: `null` once a Round's play replaced it. */
+  private themeDevice: string | null = null;
   /** Settles once the Rounds' plays and pauses sent so far have. */
   private roundCommands: Promise<void> = Promise.resolve();
-  /** Settles once the last Theme's play and repeat have. */
+  /** Settles once the last Theme's play, repeat and pause have. */
   private themeCommands: Promise<void> = Promise.resolve();
 
   constructor(
@@ -117,10 +119,11 @@ export class SpotifyMusicSource implements MusicSource {
    * `EARLIER_WAIT_MS`, and a repeat that can't be turned off is logged and tried again next time.
    */
   play(trackId: string, offsetMs: number): Promise<void> {
-    const turn = ++this.turn;
+    const play = ++this.latestPlay;
+    this.themeDevice = null;
     const playing = (async () => {
       const deviceId = await this.device();
-      await atMost(EARLIER_WAIT_MS, this.endTheme(deviceId, turn));
+      await atMost(EARLIER_WAIT_MS, this.endTheme(deviceId, play));
       await this.startTrack(deviceId, trackId, offsetMs);
     })();
     this.trackRound(playing);
@@ -135,34 +138,42 @@ export class SpotifyMusicSource implements MusicSource {
    * and never counts as a failed track.
    */
   playTheme(trackId: string): Promise<void> {
-    const turn = ++this.turn;
+    const play = ++this.latestPlay;
     const earlier = Promise.all([this.roundCommands, this.themeCommands]);
     const playing = (async () => {
       await atMost(EARLIER_WAIT_MS, earlier);
-      if (turn !== this.turn) return;
+      if (play !== this.latestPlay) return;
       const deviceId = await this.device();
-      if (turn !== this.turn) return;
+      if (play !== this.latestPlay) return;
+      this.themeDevice = deviceId;
       await this.startTrack(deviceId, trackId, 0);
-      if (turn !== this.turn) return;
+      if (play !== this.latestPlay) return;
       this.repeating = true;
-      await this.send(
-        `${API}/me/player/repeat?state=track&device_id=${encodeURIComponent(deviceId)}`,
-      );
+      await this.setRepeat(deviceId, 'track');
     })();
     this.themeCommands = settled(playing);
     return playing;
   }
 
+  /**
+   * Pauses the Theme the Host Console gave up on, which may yet start there, once its play was
+   * answered. It does nothing once a Round's play replaced the Theme: it would pause the Round.
+   */
+  async stopTheme(): Promise<void> {
+    if (this.themeDevice === null) return;
+    const pausing = this.pauseDevice(this.themeDevice);
+    this.themeCommands = settled(Promise.all([this.themeCommands, settled(pausing)]));
+    await pausing;
+  }
+
   /** Waits for the Theme's commands in flight to settle, then turns off the repeat it left on. */
-  private async endTheme(deviceId: string, turn: number): Promise<void> {
+  private async endTheme(deviceId: string, play: number): Promise<void> {
     await this.themeCommands;
-    if (!this.repeating || turn !== this.turn) return;
+    if (!this.repeating || play !== this.latestPlay) return;
     try {
-      await this.send(
-        `${API}/me/player/repeat?state=off&device_id=${encodeURIComponent(deviceId)}`,
-      );
+      await this.setRepeat(deviceId, 'off');
       // A Theme started since has turned it on again.
-      if (turn === this.turn) this.repeating = false;
+      if (play === this.latestPlay) this.repeating = false;
     } catch (error) {
       this.logger.error('Spotify failed to turn off the Theme’s repeat', stackOf(error));
     }
@@ -171,6 +182,16 @@ export class SpotifyMusicSource implements MusicSource {
   /** Notes a Round's command sent to Spotify, for the next Theme to wait for. */
   private trackRound(command: Promise<void>): void {
     this.roundCommands = settled(Promise.all([this.roundCommands, settled(command)]));
+  }
+
+  private setRepeat(deviceId: string, state: 'track' | 'off'): Promise<void> {
+    return this.send(
+      `${API}/me/player/repeat?state=${state}&device_id=${encodeURIComponent(deviceId)}`,
+    );
+  }
+
+  private pauseDevice(deviceId: string): Promise<void> {
+    return this.send(`${API}/me/player/pause?device_id=${encodeURIComponent(deviceId)}`);
   }
 
   private async startTrack(deviceId: string, trackId: string, offsetMs: number): Promise<void> {
@@ -191,9 +212,7 @@ export class SpotifyMusicSource implements MusicSource {
   /** Pauses the Host Console's device. With no device reported, nothing plays there to pause. */
   async pause(): Promise<void> {
     if (this.deviceId === null) return;
-    const pausing = this.send(
-      `${API}/me/player/pause?device_id=${encodeURIComponent(this.deviceId)}`,
-    );
+    const pausing = this.pauseDevice(this.deviceId);
     this.trackRound(pausing);
     await pausing;
   }
