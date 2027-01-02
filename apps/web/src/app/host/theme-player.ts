@@ -1,6 +1,7 @@
 import { signal } from '@angular/core';
 import type { Theme, TrackDetails } from '@blindspot/shared';
 import type { HostAudio } from './host-audio';
+import { sleep, unlessAborted } from './fade';
 import { DRUMROLL, FALLBACK_FILES, type ThemeFiles } from './theme-files';
 
 /** The Theme the Host Console should play now, with its Spotify track in the Session. */
@@ -38,18 +39,18 @@ export class ThemePlayer {
   /** The key of a cue silenced for a Round: it stays silent until the cue changes or resumes. */
   private silencedKey: string | null = null;
   private enabled = true;
-  private unlocked = false;
+  private isUnlocked = false;
   /** Whether the Host Console closed: no Theme plays again. */
   private stopped = false;
   /** The key of the cue playing, or starting, `null` for none. */
   private wanted: string | null = null;
   /** What may be heard now, to fade out before the next sound. */
-  private sounding: 'spotify' | 'file' | null = null;
+  private sounding: Sounding | null = null;
   /** The switches from one cue to the next, one after another. */
   private work: Promise<void> = Promise.resolve();
   private switching = 0;
   /** Cancels the waits of the switch in progress, whose cue is no longer wanted. */
-  private cancel: () => void = () => undefined;
+  private cancel = new AbortController();
 
   constructor(
     private readonly audio: ThemeAudio,
@@ -71,9 +72,14 @@ export class ThemePlayer {
 
   /** Called on the Host's clicks: browsers let a page play audio only after one. */
   unlock(): void {
-    if (this.unlocked) return;
-    this.unlocked = true;
+    if (this.isUnlocked) return;
+    this.isUnlocked = true;
     this.update();
+  }
+
+  /** Whether a click of the Host's has let the Themes play. */
+  get unlocked(): boolean {
+    return this.isUnlocked;
   }
 
   setVolume(volume: number): void {
@@ -103,7 +109,7 @@ export class ThemePlayer {
 
   private target(): ThemeCue | null {
     const { cue } = this;
-    if (!cue || this.stopped || !this.enabled || !this.unlocked) return null;
+    if (!cue || this.stopped || !this.enabled || !this.isUnlocked) return null;
     if (cue.key === this.silencedKey) return null;
     return cue;
   }
@@ -114,17 +120,11 @@ export class ThemePlayer {
     const key = target?.key ?? null;
     if (key !== this.wanted) {
       this.wanted = key;
-      this.cancel();
-      let cancelled = false;
-      const abort = new Promise<void>((resolve) => {
-        this.cancel = () => {
-          cancelled = true;
-          resolve();
-        };
-      });
+      this.cancel.abort();
+      const { signal } = (this.cancel = new AbortController());
       this.switching++;
       this.work = this.work
-        .then(() => this.switchTo(target, () => cancelled, abort))
+        .then(() => this.switchTo(target, signal))
         .catch((error: unknown) => console.error('A Theme failed to play', error))
         .finally(() => this.switching--);
     }
@@ -132,45 +132,40 @@ export class ThemePlayer {
   }
 
   /**
-   * Fades out what plays, then starts `target` once nothing plays here: a switch whose cue is no
-   * longer wanted stops waiting, and leaves what it started to the next switch to fade.
+   * Fades out what plays, then starts `target` once nothing plays here. A switch whose cue is no
+   * longer wanted, `signal` aborted, stops waiting, and leaves what it started to the next to fade.
    */
-  private async switchTo(
-    target: ThemeCue | null,
-    cancelled: () => boolean,
-    abort: Promise<void>,
-  ): Promise<void> {
+  private async switchTo(target: ThemeCue | null, signal: AbortSignal): Promise<void> {
     await this.quiet();
-    if (!target || cancelled()) return;
-    await Promise.race([this.audio.whenSilent(), abort]);
-    if (cancelled()) return;
+    if (!target || signal.aborted) return;
+    await untilAborted(this.audio.whenSilent(), signal);
+    if (signal.aborted) return;
     if (target.theme === 'results') {
-      await Promise.race([sleep(DRUMROLL_GAP_MS), abort]);
-      if (cancelled()) return;
-      this.play('file', DRUMROLL.details);
+      await untilAborted(sleep(DRUMROLL_GAP_MS), signal);
+      if (signal.aborted) return;
+      this.note('file', DRUMROLL.details);
       const drumroll = this.files
         .playOnce(DRUMROLL.src)
         .catch((error: unknown) => console.error('The drumroll failed to play', error));
-      await Promise.race([drumroll, abort]);
-      if (cancelled()) return;
-      this.play(null, null);
+      await untilAborted(drumroll, signal);
+      if (signal.aborted) return;
+      this.note(null, null);
     }
-    this.sounding = 'spotify';
     try {
-      this.heardTrack.set(await this.audio.playTheme(target.trackId));
+      this.note('spotify', await this.audio.playTheme(target.trackId, signal));
       return;
     } catch {
-      // Spotify can't play it here, as under the fake music source: its file plays instead.
-      this.play(null, null);
+      // Spotify can't play it here, as under the fake music source, or it is no longer wanted.
+      this.note(null, null);
     }
-    if (cancelled()) return;
+    if (signal.aborted) return;
     const file = FALLBACK_FILES[target.theme];
-    this.play('file', file.details);
+    this.note('file', file.details);
     try {
       await this.files.loop(file.src);
     } catch (error) {
       console.error(`The ${target.theme} Theme’s file failed to play`, error);
-      this.play(null, null);
+      this.note(null, null);
     }
   }
 
@@ -178,15 +173,23 @@ export class ThemePlayer {
   private async quiet(): Promise<void> {
     if (this.sounding === 'spotify') await this.audio.fadeOut(THEME_FADE_MS);
     if (this.sounding === 'file') await this.files.fadeOut(THEME_FADE_MS);
-    this.play(null, null);
+    this.note(null, null);
   }
 
-  private play(sounding: 'spotify' | 'file' | null, heard: TrackDetails | null): void {
+  /** Notes what may be heard now, and what the Host Console shows of it. */
+  private note(sounding: Sounding | null, heard: TrackDetails | null): void {
     this.sounding = sounding;
     this.heardTrack.set(heard);
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+/** Where a Theme is heard from: its Spotify track, or a shipped file. */
+type Sounding = 'spotify' | 'file';
+
+/** Resolves once `promise` settles, or as soon as `signal` aborts. */
+function untilAborted(promise: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  return unlessAborted(promise, signal).then(
+    () => undefined,
+    () => undefined,
+  );
 }

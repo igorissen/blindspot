@@ -28,6 +28,7 @@ import {
   type RoundSettings,
   START_POSITIONS,
   type StartPosition,
+  type Theme,
 } from '@blindspot/shared';
 import { injectCountdown } from '../session/countdown';
 import { initialOf } from '../session/initial';
@@ -49,9 +50,9 @@ import { PlayerAvatar } from './player-avatar';
 /**
  * The Host Console, opened on the Host's laptop at 127.0.0.1: Setup signs the
  * Host in to Spotify if the server needs it, picks a listed Playlist or pastes
- * a Playlist link, and starts the Session. A volume slider and a Music toggle are always there,
- * and the settings
- * drawer opens in any phase once the Host is signed in, its changes applying from the next Round.
+ * a Playlist link, and starts the Session. A volume slider and a Music toggle are always there, and
+ * the settings drawer opens in any phase once the Host is signed in, its changes applying from the
+ * next Round.
  * Each phase has one main button, kept in view and run by Space; Esc cancels a confirm.
  * From Joining it starts the first Round, and from each Reveal the next one until every track has
  * played or been skipped: between Rounds it shows the track up next, which the Host may skip. It
@@ -71,7 +72,7 @@ import { PlayerAvatar } from './player-avatar';
   host: {
     '(document:keydown.escape)': 'closeMenus()',
     // The Host's first click anywhere lets the Themes play: browsers let a page play audio only after one.
-    '(document:click)': 'themes.unlock()',
+    '(document:click)': 'unlockThemes()',
     '(document:keydown.space)': 'runMainAction($event)',
   },
   template: `
@@ -467,7 +468,7 @@ import { PlayerAvatar } from './player-avatar';
                   <section aria-labelledby="results" class="results">
                     <div class="results-heading">
                       <h2 id="results">Final results</h2>
-                      <p>The Results Theme plays on this laptop. The podium is on the TV.</p>
+                      <p>{{ resultsNote() }}</p>
                     </div>
                     <ol data-standings class="standings">
                       @for (line of standingLines(); track line.nickname) {
@@ -1500,23 +1501,22 @@ export default class HostPage {
   protected readonly volume = signal(storedVolume());
   /** Whether the Themes play: on at first, then as the Host last left the Music toggle. */
   protected readonly music = signal(loadHostPreferences().music !== false);
+  /** Where the Results play out: the Results Theme here, unless the Host turned the music off. */
+  protected readonly resultsNote = computed(() =>
+    this.music()
+      ? 'The Results Theme plays on this laptop. The podium is on the TV.'
+      : 'The podium is on the TV.',
+  );
   protected readonly themes = new ThemePlayer(this.audio, inject(THEME_FILES));
-  /** The Theme the Session is at: none in Setup, in a Round, or after a voided Round. */
+  /** The Theme the Session is at, by `PHASE_THEMES`. */
   private readonly themeCue = computed(
     (): ThemeCue | null => {
       const snapshot = this.snapshot();
-      switch (snapshot?.phase) {
-        case 'joining':
-          return { theme: 'lobby', trackId: snapshot.themeTracks.lobby, key: 'lobby' };
-        case 'reveal': {
-          const { reveal } = snapshot.themeTracks;
-          return { theme: 'reveal', trackId: reveal, key: `reveal:${snapshot.round?.number}` };
-        }
-        case 'results':
-          return { theme: 'results', trackId: snapshot.themeTracks.results, key: 'results' };
-        default:
-          return null;
-      }
+      const theme = snapshot && PHASE_THEMES[snapshot.phase];
+      if (!theme) return null;
+      // Each Reveal's Theme is a play of its own; the other Themes play once per phase.
+      const key = theme === 'reveal' ? `reveal:${snapshot.round?.number}` : theme;
+      return { theme, trackId: snapshot.themeTracks[theme], key };
     },
     { equal: (a, b) => a?.key === b?.key && a?.trackId === b?.trackId },
   );
@@ -1751,6 +1751,16 @@ export default class HostPage {
     }
   }
 
+  /**
+   * The Host's first click on the page, when no button of theirs unlocked audio yet, such as after a
+   * refresh: readies Spotify's player within it, and lets the Themes play.
+   */
+  protected unlockThemes(): void {
+    if (this.themes.unlocked) return;
+    this.audio.unlock();
+    this.themes.unlock();
+  }
+
   /** Unlocks audio within the Host's click, for the Lobby Theme, then opens Joining. */
   private startSession(): void {
     this.audio.unlock();
@@ -1782,6 +1792,7 @@ export default class HostPage {
    */
   protected resumeMusic(round: number): void {
     this.audio.unlock();
+    this.themes.unlock();
     this.roundToResume.set(null);
     this.session.send({ type: 'resumeMusic', round });
   }
@@ -1936,6 +1947,16 @@ function storedVolume(): number {
   const { volume } = loadHostPreferences();
   return typeof volume === 'number' && volume >= 0 && volume <= 100 ? volume : 100;
 }
+
+/** The Theme each phase plays, if any: none in Setup, in a Round, or after a voided Round. */
+const PHASE_THEMES: Record<Phase, Theme | null> = {
+  setup: null,
+  joining: 'lobby',
+  round: null,
+  reveal: 'reveal',
+  voided: null,
+  results: 'results',
+};
 
 /** The dot beside each phase in the header: cyan, lime, pink, then yellow from the Reveal on. */
 const PHASE_DOTS: Record<Phase, string> = {

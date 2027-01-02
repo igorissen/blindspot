@@ -2438,6 +2438,9 @@ describe('the Host Console', () => {
       await clickAnywhere();
 
       expect(sounds).toEqual(['spotify lobby-track']);
+      expect(audio.unlocks).toBe(1);
+      await clickAnywhere();
+      expect(audio.unlocks).toBe(1);
     });
 
     it('fades the Lobby Theme out and pauses it before the server starts the Round', async () => {
@@ -2598,6 +2601,18 @@ describe('the Host Console', () => {
         await settle();
 
         expect(sounds.at(-1)).toBe('spotify lobby-track');
+      });
+
+      it('leaves the Results Theme out of the Results’ note while the music is off', () => {
+        receive(RESULTS);
+        expect(text()).toContain(
+          'The Results Theme plays on this laptop. The podium is on the TV.',
+        );
+
+        toggle();
+
+        expect(text()).not.toContain('Results Theme');
+        expect(text()).toContain('The podium is on the TV.');
       });
 
       it('is remembered after a reload', async () => {

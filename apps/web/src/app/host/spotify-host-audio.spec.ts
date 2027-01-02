@@ -375,6 +375,44 @@ describe('the Host Console’s Spotify audio', () => {
       expect(player().pauses).toBe(1);
     });
 
+    it('pauses the Theme’s track should it start after it was given up on', async () => {
+      await ready();
+      vi.useFakeTimers();
+      const playing = audio.playTheme(THEME);
+      const failed = expect(playing).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await failed;
+
+      player().emit('player_state_changed', state(THEME, false));
+      player().emit('player_state_changed', state('round-track', false));
+
+      expect(player().pauses).toBe(2);
+    });
+
+    it('stops waiting for the Theme’s track once the Host Console no longer wants it', async () => {
+      await ready();
+      const cancel = new AbortController();
+
+      const playing = audio.playTheme(THEME, cancel.signal);
+      await settle();
+      cancel.abort();
+
+      await expect(playing).rejects.toThrow();
+      expect(player().pauses).toBe(1);
+    });
+
+    it('asks the server for nothing once the Host Console no longer wants the Theme', async () => {
+      const cancel = new AbortController();
+      audio.connect({ status: 'signedIn' });
+      await settle();
+
+      const playing = audio.playTheme(THEME, cancel.signal);
+      cancel.abort();
+
+      await expect(playing).rejects.toThrow();
+      expect(requests.map(({ url }) => url)).not.toContain('/api/spotify/theme');
+    });
+
     it('fades what plays out, pauses it, then sets the volume back for the next track', async () => {
       await ready();
       audio.setVolume(0.8);

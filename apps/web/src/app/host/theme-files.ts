@@ -1,5 +1,6 @@
 import { InjectionToken } from '@angular/core';
 import type { Theme, TrackDetails } from '@blindspot/shared';
+import { fadeVolume } from './fade';
 
 /**
  * The Themes' shipped files (ADR 0006), in `public/themes/` and credited in its `LICENSES.md`: each
@@ -44,9 +45,6 @@ export interface ThemeFiles {
   setVolume(volume: number): void;
 }
 
-/** How many volume steps a fade out takes. */
-const FADE_STEPS = 10;
-
 /** The files played through one `<audio>` element, so two can never play at once. */
 export function elementThemeFiles(element: HTMLAudioElement = new Audio()): ThemeFiles {
   let volume = 1;
@@ -73,10 +71,7 @@ export function elementThemeFiles(element: HTMLAudioElement = new Audio()): Them
     loop: (src) => start(src, true),
     async fadeOut(ms) {
       if (element.paused) return;
-      for (let step = 1; step <= FADE_STEPS; step++) {
-        await new Promise((resolve) => setTimeout(resolve, ms / FADE_STEPS));
-        element.volume = volume * (1 - step / FADE_STEPS);
-      }
+      await fadeVolume(ms, volume, (next) => (element.volume = next));
       element.pause();
       element.volume = volume;
       settleOnce?.();

@@ -42,10 +42,10 @@ export interface HostAudio {
   whenPlaying(trackId: string): Promise<void>;
   /**
    * Plays a Theme's Spotify track here, whole and on repeat (ADR 0006), and resolves with what is
-   * heard once it plays. It rejects when Spotify can't play it, leaving nothing playing here: the
-   * Theme's file plays instead.
+   * heard once it plays. It rejects when Spotify can't play it, or as soon as `signal` aborts,
+   * leaving nothing playing here: the Theme's file plays instead.
    */
-  playTheme(trackId: string): Promise<TrackDetails>;
+  playTheme(trackId: string, signal?: AbortSignal): Promise<TrackDetails>;
   /**
    * Fades what plays here out over `ms`, then pauses it, with the volume set back for the next
    * track: nothing plays here once it resolves.
@@ -107,8 +107,9 @@ export function musicSourceAudio(
     },
     whenPlaying: (trackId) =>
       source()?.whenPlaying(trackId) ?? Promise.reject(new Error('No music source is known yet')),
-    playTheme: (trackId) =>
-      source()?.playTheme(trackId) ?? Promise.reject(new Error('No music source is known yet')),
+    playTheme: (trackId, signal) =>
+      source()?.playTheme(trackId, signal) ??
+      Promise.reject(new Error('No music source is known yet')),
     fadeOut: (ms) => source()?.fadeOut(ms) ?? Promise.resolve(),
     whenSilent: () => source()?.whenSilent() ?? Promise.resolve(),
   };

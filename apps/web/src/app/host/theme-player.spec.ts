@@ -9,12 +9,22 @@ let sounds: string[];
 class RecordingAudio implements ThemeAudio {
   /** Whether Spotify plays a Theme's track when asked: `false` as under the fake music source. */
   plays = true;
+  /** Whether Spotify takes its time to start a Theme's track: it starts only if never cancelled. */
+  slow = false;
   /** Whether nothing plays here: while `false`, a wait for silence waits for `pause`. */
   silent = true;
   private readonly silenceWaits: (() => void)[] = [];
 
-  playTheme(trackId: string): Promise<TrackDetails> {
+  playTheme(trackId: string, signal?: AbortSignal): Promise<TrackDetails> {
     if (!this.plays) return Promise.reject(new Error('Spotify can’t play it'));
+    if (this.slow) {
+      return new Promise((_, reject) =>
+        signal?.addEventListener('abort', () => {
+          sounds.push(`spotify ${trackId} cancelled`);
+          reject(new Error('No longer wanted'));
+        }),
+      );
+    }
     sounds.push(`spotify ${trackId}`);
     return Promise.resolve({ title: `Title of ${trackId}`, artists: ['Moavii'], coverUrl: null });
   }
@@ -200,6 +210,18 @@ describe('the Themes’ player', () => {
       expect(silenced).toBe(true);
       expect(sounds).toEqual(['spotify lobby-track', 'fade spotify 500']);
       expect(themes.heard()).toBeNull();
+    });
+
+    it('cancels a Theme whose Spotify track is still starting, instead of waiting for it', async () => {
+      audio.slow = true;
+      await playing(LOBBY);
+      let silenced = false;
+
+      void themes.silence()?.then(() => (silenced = true));
+      await settle();
+
+      expect(silenced).toBe(true);
+      expect(sounds).toEqual(['spotify lobby-track cancelled']);
     });
 
     it('has nothing to wait for when no Theme plays', () => {

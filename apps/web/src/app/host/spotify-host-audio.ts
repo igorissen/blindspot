@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import type { SignIn, TrackDetails } from '@blindspot/shared';
+import { fadeVolume, unlessAborted } from './fade';
 import type { HostAudio, HostAudioFailure } from './host-audio';
 
 /** Spotify's Web Playback SDK, loaded only by the Host Console (ADR 0002): phones never fetch it. */
@@ -115,9 +116,6 @@ const READY_TIMEOUT_MS = 20_000;
  */
 const THEME_START_TIMEOUT_MS = 5_000;
 
-/** How many volume steps a fade out takes. */
-const FADE_STEPS = 10;
-
 /** One Web Playback SDK player, from its creation until it stops or a reconnect replaces it. */
 interface Connection {
   player: SdkPlayer | undefined;
@@ -151,6 +149,11 @@ export class SpotifyHostAudio implements HostAudio {
   private readonly waits = new Set<{ trackId: string; resolve: () => void }>();
   /** Waits for nothing to play here. */
   private readonly silenceWaits = new Set<() => void>();
+  /**
+   * The Theme's track given up on, which the server may still start late: paused if it does, so it
+   * never plays over the Theme's file.
+   */
+  private abandonedTheme: string | null = null;
   private readonly stopListeners: ((reason: string) => void)[] = [];
 
   constructor(
@@ -211,37 +214,42 @@ export class SpotifyHostAudio implements HostAudio {
   /**
    * Asks the server to play the Theme's track on this player's device, on repeat, and resolves with
    * what is heard once it plays. It rejects when there is no ready player, the server can't play it,
-   * or it doesn't play within `THEME_START_TIMEOUT_MS`: the player is paused then, so a late start
-   * never plays over the Theme's file.
+   * it doesn't play within `THEME_START_TIMEOUT_MS`, or `signal` aborts: the player is paused then,
+   * and the track is paused again should it start late, so it never plays over the Theme's file.
    */
-  async playTheme(trackId: string): Promise<TrackDetails> {
+  async playTheme(trackId: string, signal?: AbortSignal): Promise<TrackDetails> {
+    this.abandonedTheme = null;
     const connection = this.connection;
-    if (!connection || connection.ended || !(await connection.ready)) {
+    if (!connection || connection.ended || !(await unlessAborted(connection.ready, signal))) {
       throw new Error('No Spotify player is ready to play the Theme');
     }
-    const response = await this.fetch('/api/spotify/theme', {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ trackId }),
-    });
-    if (!response.ok) throw new Error(`The server answered ${response.status} for the Theme`);
-    const wait = { trackId, resolve: () => undefined };
-    const started = this.playing.has(trackId) || (await this.within(THEME_START_TIMEOUT_MS, wait));
-    if (!started) {
+    try {
+      const response = await unlessAborted(
+        this.fetch('/api/spotify/theme', {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ trackId }),
+        }),
+        signal,
+      );
+      if (!response.ok) throw new Error(`The server answered ${response.status} for the Theme`);
+      if (!this.playing.has(trackId)) {
+        await unlessAborted(this.within(THEME_START_TIMEOUT_MS, trackId), signal);
+      }
+    } catch (error) {
+      this.abandonedTheme = trackId;
       await this.pausePlayer();
-      throw new Error(`Spotify never played the Theme’s track ${trackId}`);
+      throw error;
     }
-    return this.heardTrack ?? { title: '', artists: [], coverUrl: null };
+    if (!this.heardTrack) throw new Error('Spotify reported the Theme’s track without its details');
+    return this.heardTrack;
   }
 
   /** Fades what plays here out over `ms`, pauses it, then sets the volume back for the next track. */
   async fadeOut(ms: number): Promise<void> {
     const player = this.connection?.player;
     if (!player || this.playing.size === 0) return;
-    for (let step = 1; step <= FADE_STEPS; step++) {
-      await sleep(ms / FADE_STEPS);
-      await player.setVolume(this.volume * (1 - step / FADE_STEPS)).catch(() => undefined);
-    }
+    await fadeVolume(ms, this.volume, (volume) => player.setVolume(volume).catch(() => undefined));
     await this.pausePlayer();
     await player
       .setVolume(this.volume)
@@ -253,17 +261,20 @@ export class SpotifyHostAudio implements HostAudio {
     return new Promise((resolve) => this.silenceWaits.add(resolve));
   }
 
-  /** Resolves `true` once `wait`'s track plays here, or `false` once `ms` pass first. */
-  private within(ms: number, wait: { trackId: string; resolve: () => void }): Promise<boolean> {
-    return new Promise((resolve) => {
+  /** Resolves once `trackId` plays here, and rejects once `ms` pass first. */
+  private within(ms: number, trackId: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const wait = {
+        trackId,
+        resolve: () => {
+          clearTimeout(timeout);
+          resolve();
+        },
+      };
       const timeout = setTimeout(() => {
         this.waits.delete(wait);
-        resolve(false);
+        reject(new Error(`Spotify never played the Theme’s track ${trackId}`));
       }, ms);
-      wait.resolve = () => {
-        clearTimeout(timeout);
-        resolve(true);
-      };
       this.waits.add(wait);
     });
   }
@@ -377,6 +388,10 @@ export class SpotifyHostAudio implements HostAudio {
     if (!state || state.paused || state.loading) return this.hearNothing();
     const { id, linked_from, name, artists, album } = state.track_window.current_track;
     this.playing = new Set([id, linked_from.id].filter((trackId) => trackId !== null));
+    if (this.abandonedTheme !== null && this.playing.has(this.abandonedTheme)) {
+      void this.pausePlayer();
+      return this.hearNothing();
+    }
     this.heardTrack = {
       title: name,
       artists: artists.map((artist) => artist.name),
@@ -417,8 +432,4 @@ export class SpotifyHostAudio implements HostAudio {
       })
       .catch((error: unknown) => this.abandon(connection, error));
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
