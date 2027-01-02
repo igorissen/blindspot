@@ -30,7 +30,7 @@ test('Final results is a centred column of Standings in the Players’ colours, 
   await expect(heading).toHaveCSS('font-size', '52px');
   await expect(heading).toHaveCSS('font-family', /^"Unbounded Variable"/);
   await expect(
-    host.getByText('The winner sound plays on this laptop. The podium is on the TV.'),
+    host.getByText('The Results Theme plays on this laptop. The podium is on the TV.'),
   ).toHaveCSS('color', 'rgb(201, 187, 242)');
 
   // Both Players are on the podium: a pill outlined in their colour, the rank larger and tinted,

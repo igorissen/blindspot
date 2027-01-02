@@ -39,6 +39,7 @@ const JOINING: { [D in Display]: SnapshotFor[D] } = {
     failedTracks: [],
     playbackStopped: false,
     musicStop: null,
+    themeTracks: { lobby: 'lobby-track', reveal: 'reveal-track', results: 'results-track' },
   },
   board: {
     phase: 'joining',

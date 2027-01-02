@@ -11,6 +11,7 @@ class FakeSdkPlayer implements SdkPlayer {
   static created: FakeSdkPlayer[] = [];
   readonly volumes: number[] = [];
   activations = 0;
+  pauses = 0;
   connected = false;
   disconnected = false;
   /** What `connect` resolves with: `false` is how the SDK says it could not connect. */
@@ -39,6 +40,11 @@ class FakeSdkPlayer implements SdkPlayer {
 
   setVolume(volume: number): Promise<void> {
     this.volumes.push(volume);
+    return FakeSdkPlayer.rejects ? Promise.reject(new Error('Not connected')) : Promise.resolve();
+  }
+
+  pause(): Promise<void> {
+    this.pauses++;
     return FakeSdkPlayer.rejects ? Promise.reject(new Error('Not connected')) : Promise.resolve();
   }
 
@@ -78,7 +84,13 @@ function state(
     paused,
     loading,
     track_window: {
-      current_track: { id: trackId, linked_from: { id: linkedFrom ?? null } },
+      current_track: {
+        id: trackId,
+        linked_from: { id: linkedFrom ?? null },
+        name: `Title of ${trackId}`,
+        artists: [{ name: 'Moavii' }, { name: 'Guest' }],
+        album: { images: [{ url: `https://i.scdn.co/${trackId}-640` }, { url: 'small' }] },
+      },
     },
   };
 }
@@ -89,6 +101,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve));
 describe('the Host Console’s Spotify audio', () => {
   /** What the server answers for the Host's access token. */
   let tokenStatus: number;
+  /** What the server answers when asked to play a Theme's track. */
+  let themeStatus: number;
   let requests: { url: string; method: string; body: unknown }[];
   let audio: SpotifyHostAudio;
 
@@ -106,6 +120,7 @@ describe('the Host Console’s Spotify audio', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     requests = [];
     tokenStatus = 200;
+    themeStatus = 204;
     const fetch: typeof globalThis.fetch = async (input, init) => {
       const url = String(input);
       requests.push({
@@ -113,6 +128,7 @@ describe('the Host Console’s Spotify audio', () => {
         method: init?.method ?? 'GET',
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       });
+      if (url === '/api/spotify/theme') return new Response(null, { status: themeStatus });
       if (url === '/api/spotify/token' && tokenStatus !== 200) {
         return new Response(null, { status: tokenStatus });
       }
@@ -297,6 +313,107 @@ describe('the Host Console’s Spotify audio', () => {
     window.removeEventListener('unhandledrejection', record);
 
     expect(unhandled).toEqual([]);
+  });
+
+  describe('the Themes', () => {
+    /** Cloud – Lukrembo, one of the Reveal Theme's tracks. */
+    const THEME = '5cZHn5iro8TInpLo0UyILQ';
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function ready(): Promise<void> {
+      await connect();
+      player().emit('ready', { device_id: 'device-1' });
+      await settle();
+    }
+
+    it('asks the server to play the Theme’s track here, and tells what is heard once it plays', async () => {
+      await ready();
+      let heard: unknown;
+
+      void audio.playTheme(THEME).then((details) => (heard = details));
+      await settle();
+      expect(requests).toContainEqual({
+        url: '/api/spotify/theme',
+        method: 'PUT',
+        body: { trackId: THEME },
+      });
+      expect(heard).toBeUndefined();
+
+      player().emit('player_state_changed', state(THEME, false));
+      await settle();
+      expect(heard).toEqual({
+        title: `Title of ${THEME}`,
+        artists: ['Moavii', 'Guest'],
+        coverUrl: `https://i.scdn.co/${THEME}-640`,
+      });
+    });
+
+    it('fails when the server can’t play it, so its file plays instead', async () => {
+      await ready();
+      themeStatus = 502;
+
+      await expect(audio.playTheme(THEME)).rejects.toThrow();
+    });
+
+    it('fails before the Host signed in to Spotify, with no player to play it on', async () => {
+      await expect(audio.playTheme(THEME)).rejects.toThrow();
+      expect(requests.map(({ url }) => url)).not.toContain('/api/spotify/theme');
+    });
+
+    it('gives up on a track that doesn’t play in time, and pauses it so it never plays over the file', async () => {
+      await ready();
+      vi.useFakeTimers();
+
+      const playing = audio.playTheme(THEME);
+      const failed = expect(playing).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await failed;
+      expect(player().pauses).toBe(1);
+    });
+
+    it('fades what plays out, pauses it, then sets the volume back for the next track', async () => {
+      await ready();
+      audio.setVolume(0.8);
+      player().emit('player_state_changed', state(THEME, false));
+      vi.useFakeTimers();
+      let faded = false;
+
+      void audio.fadeOut(500).then(() => (faded = true));
+      await vi.advanceTimersByTimeAsync(250);
+      expect(player().pauses).toBe(0);
+      await vi.advanceTimersByTimeAsync(250);
+
+      expect(faded).toBe(true);
+      expect(player().pauses).toBe(1);
+      const fade = player().volumes.slice(1);
+      expect(fade.at(-2)).toBe(0);
+      expect(fade.at(-1)).toBe(0.8);
+      expect(fade.slice(0, -1)).toEqual([...fade.slice(0, -1)].sort((a, b) => b - a));
+    });
+
+    it('is silent at once when nothing plays here', async () => {
+      await ready();
+
+      await expect(audio.whenSilent()).resolves.toBeUndefined();
+    });
+
+    it('is silent once the track playing here pauses', async () => {
+      await ready();
+      player().emit('player_state_changed', state('round-track', false));
+      let silent = false;
+
+      void audio.whenSilent().then(() => (silent = true));
+      await settle();
+      expect(silent).toBe(false);
+
+      player().emit('player_state_changed', state('round-track', true));
+      await settle();
+      expect(silent).toBe(true);
+    });
   });
 
   it('plays at the volume the Host set before the player was created', async () => {

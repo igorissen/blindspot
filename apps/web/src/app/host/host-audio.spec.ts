@@ -9,6 +9,8 @@ class RecordingSpotifyAudio implements HostAudio {
   readonly connections: unknown[] = [];
   readonly volumes: number[] = [];
   readonly waited: string[] = [];
+  readonly themes: string[] = [];
+  readonly fades: number[] = [];
   connect(signIn: unknown): void {
     this.connections.push(signIn);
   }
@@ -25,6 +27,17 @@ class RecordingSpotifyAudio implements HostAudio {
   }
   whenPlaying(trackId: string): Promise<void> {
     this.waited.push(trackId);
+    return new Promise(() => undefined);
+  }
+  playTheme(trackId: string) {
+    this.themes.push(trackId);
+    return Promise.resolve({ title: 'Cloud', artists: ['Lukrembo'], coverUrl: null });
+  }
+  fadeOut(ms: number): Promise<void> {
+    this.fades.push(ms);
+    return Promise.resolve();
+  }
+  whenSilent(): Promise<void> {
     return new Promise(() => undefined);
   }
 }
@@ -91,5 +104,36 @@ describe('the Host Console’s audio for the music source the server runs', () =
 
     await expect(audio.reconnect()).resolves.toBe(true);
     expect(audio.failure()).toBeNull();
+  });
+
+  it('plays no Theme’s Spotify track under the fake, so the Themes play their files', async () => {
+    audio.connect({ status: 'notNeeded' });
+
+    await expect(audio.playTheme('5cZHn5iro8TInpLo0UyILQ')).rejects.toThrow();
+    await expect(audio.fadeOut(500)).resolves.toBeUndefined();
+    await expect(audio.whenSilent()).resolves.toBeUndefined();
+  });
+
+  it('plays no Theme before the server has said which music source it runs', async () => {
+    await expect(audio.playTheme('5cZHn5iro8TInpLo0UyILQ')).rejects.toThrow();
+    await expect(audio.whenSilent()).resolves.toBeUndefined();
+  });
+
+  it('plays the Themes, fades and waits for silence through Spotify’s audio once it runs', async () => {
+    audio.connect({ status: 'signedIn' });
+
+    await expect(audio.playTheme('5cZHn5iro8TInpLo0UyILQ')).resolves.toEqual({
+      title: 'Cloud',
+      artists: ['Lukrembo'],
+      coverUrl: null,
+    });
+    await audio.fadeOut(500);
+    let silent = false;
+    void audio.whenSilent().then(() => (silent = true));
+    await Promise.resolve();
+
+    expect(spotify[0]?.themes).toEqual(['5cZHn5iro8TInpLo0UyILQ']);
+    expect(spotify[0]?.fades).toEqual([500]);
+    expect(silent).toBe(false);
   });
 });
