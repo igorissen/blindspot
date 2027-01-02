@@ -49,6 +49,13 @@ class RecordingThemeFiles implements ThemeFiles {
     this.volumes.push(volume);
   }
 
+  /** Every file primed within a click, oldest first. */
+  readonly primed: string[] = [];
+
+  prime(src: string): void {
+    this.primed.push(src);
+  }
+
   /** The file played once ends. */
   end(): void {
     this.ending?.();

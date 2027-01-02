@@ -75,6 +75,13 @@ class RecordingFiles implements ThemeFiles {
     this.volumes.push(volume);
   }
 
+  /** Every file primed within a click, oldest first. */
+  readonly primed: string[] = [];
+
+  prime(src: string): void {
+    this.primed.push(src);
+  }
+
   /** The file played once ends. */
   end(): void {
     this.ending?.();
@@ -122,6 +129,13 @@ describe('the Themes’ player', () => {
     themes.unlock();
     await settle();
     expect(sounds).toEqual(['spotify lobby-track']);
+  });
+
+  it('primes the files within the Host’s first click, once', () => {
+    themes.unlock();
+    themes.unlock();
+
+    expect(files.primed).toEqual(['/themes/drumroll.mp3']);
   });
 
   it('plays the Theme’s Spotify track, and shows what Spotify says is heard', async () => {

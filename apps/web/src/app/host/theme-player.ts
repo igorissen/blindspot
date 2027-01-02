@@ -74,6 +74,7 @@ export class ThemePlayer {
   unlock(): void {
     if (this.isUnlocked) return;
     this.isUnlocked = true;
+    this.files.prime(DRUMROLL.src);
     this.update();
   }
 

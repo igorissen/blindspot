@@ -43,15 +43,25 @@ export interface ThemeFiles {
   fadeOut(ms: number): Promise<void>;
   /** Sets how loud the files play, from 0 (silent) to 1 (full): the Host Console's volume. */
   setVolume(volume: number): void;
+  /**
+   * Called within the Host's first click: plays `src` muted and pauses it, as Safari lets a page
+   * play an element later only once it played within a click.
+   */
+  prime(src: string): void;
 }
 
 /** The files played through one `<audio>` element, so two can never play at once. */
 export function elementThemeFiles(element: HTMLAudioElement = new Audio()): ThemeFiles {
   let volume = 1;
+  let primed = false;
+  /** Counts the plays, so the priming's muted play pauses only if no Theme started since. */
+  let plays = 0;
   /** Settles the `playOnce` in progress, once its file stops. */
   let settleOnce: (() => void) | undefined;
   const start = (src: string, loop: boolean): Promise<void> => {
+    plays++;
     settleOnce?.();
+    element.muted = false;
     element.loop = loop;
     element.src = src;
     element.volume = volume;
@@ -60,12 +70,14 @@ export function elementThemeFiles(element: HTMLAudioElement = new Audio()): Them
   element.addEventListener('ended', () => settleOnce?.());
   return {
     playOnce(src) {
+      // Started first: starting settles the file played once before, not this one.
+      const started = start(src, false);
       return new Promise((resolve, reject) => {
         settleOnce = () => {
           settleOnce = undefined;
           resolve();
         };
-        start(src, false).catch(reject);
+        started.catch(reject);
       });
     },
     loop: (src) => start(src, true),
@@ -79,6 +91,20 @@ export function elementThemeFiles(element: HTMLAudioElement = new Audio()): Them
     setVolume(next) {
       volume = next;
       element.volume = next;
+    },
+    prime(src) {
+      if (primed) return;
+      primed = true;
+      const priming = ++plays;
+      element.muted = true;
+      element.src = src;
+      const primedPlay = () => {
+        if (plays !== priming) return;
+        element.pause();
+        element.muted = false;
+      };
+      // A refusal here leaves the element as it was: the Theme's own play then says why it failed.
+      element.play().then(primedPlay, primedPlay);
     },
   };
 }
