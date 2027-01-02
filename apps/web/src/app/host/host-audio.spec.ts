@@ -29,8 +29,9 @@ class RecordingSpotifyAudio implements HostAudio {
     this.waited.push(trackId);
     return new Promise(() => undefined);
   }
-  playTheme(trackId: string) {
+  playTheme(trackId: string, _signal?: AbortSignal, onLost?: () => void) {
     this.themes.push(trackId);
+    onLost?.();
     return Promise.resolve({ title: 'Cloud', artists: ['Lukrembo'], coverUrl: null });
   }
   fadeOut(ms: number): Promise<void> {
@@ -122,11 +123,15 @@ describe('the Host Console’s audio for the music source the server runs', () =
   it('plays the Themes, fades and waits for silence through Spotify’s audio once it runs', async () => {
     audio.connect({ status: 'signedIn' });
 
-    await expect(audio.playTheme('5cZHn5iro8TInpLo0UyILQ')).resolves.toEqual({
+    let lost = false;
+    await expect(
+      audio.playTheme('5cZHn5iro8TInpLo0UyILQ', undefined, () => (lost = true)),
+    ).resolves.toEqual({
       title: 'Cloud',
       artists: ['Lukrembo'],
       coverUrl: null,
     });
+    expect(lost).toBe(true);
     await audio.fadeOut(500);
     let silent = false;
     void audio.whenSilent().then(() => (silent = true));

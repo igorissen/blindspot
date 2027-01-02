@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import type { SignIn, TrackDetails } from '@blindspot/shared';
-import { fadeVolume, unlessAborted } from './fade';
+import { fadeVolume, sleep, unlessAborted } from './fade';
 import type { HostAudio, HostAudioFailure } from './host-audio';
 
 /** Spotify's Web Playback SDK, loaded only by the Host Console (ADR 0002): phones never fetch it. */
@@ -116,6 +116,9 @@ const READY_TIMEOUT_MS = 20_000;
  */
 const THEME_START_TIMEOUT_MS = 5_000;
 
+/** How long a player that failed has to pause the Theme it lost, before the Theme's file plays. */
+const LOST_THEME_PAUSE_MS = 1_000;
+
 /** One Web Playback SDK player, from its creation until it stops or a reconnect replaces it. */
 interface Connection {
   player: SdkPlayer | undefined;
@@ -147,13 +150,18 @@ export class SpotifyHostAudio implements HostAudio {
   /** What is heard here now, as the Host Console shows it: `null` while nothing is. */
   private heardTrack: TrackDetails | null = null;
   private readonly waits = new Set<{ trackId: string; resolve: () => void }>();
+  /** Whether nothing plays here, nor buffers to play on by itself. */
+  private silent = true;
   /** Waits for nothing to play here. */
   private readonly silenceWaits = new Set<() => void>();
   /**
    * The Theme's track given up on, which the server may still start late: paused if it does, so it
-   * never plays over the Theme's file.
+   * never plays over the Theme's file. Forgotten once a Round's track is awaited, which replaces the
+   * Theme and may be the same track.
    */
   private abandonedTheme: string | null = null;
+  /** The Theme playing here, until it fades out, is lost or a Round's track is awaited. */
+  private theme: { trackId: string; onLost: (() => void) | undefined } | null = null;
   private readonly stopListeners: ((reason: string) => void)[] = [];
 
   constructor(
@@ -207,6 +215,8 @@ export class SpotifyHostAudio implements HostAudio {
   }
 
   whenPlaying(trackId: string): Promise<void> {
+    this.abandonedTheme = null;
+    this.theme = null;
     if (this.playing.has(trackId)) return Promise.resolve();
     return new Promise((resolve) => this.waits.add({ trackId, resolve }));
   }
@@ -217,8 +227,13 @@ export class SpotifyHostAudio implements HostAudio {
    * it doesn't play within `THEME_START_TIMEOUT_MS`, or `signal` aborts: the player is paused then,
    * and the track is paused again should it start late, so it never plays over the Theme's file.
    */
-  async playTheme(trackId: string, signal?: AbortSignal): Promise<TrackDetails> {
+  async playTheme(
+    trackId: string,
+    signal?: AbortSignal,
+    onLost?: () => void,
+  ): Promise<TrackDetails> {
     this.abandonedTheme = null;
+    this.theme = null;
     const connection = this.connection;
     if (!connection || connection.ended || !(await unlessAborted(connection.ready, signal))) {
       throw new Error('No Spotify player is ready to play the Theme');
@@ -242,14 +257,23 @@ export class SpotifyHostAudio implements HostAudio {
       throw error;
     }
     if (!this.heardTrack) throw new Error('Spotify reported the Theme’s track without its details');
+    this.theme = { trackId, onLost };
     return this.heardTrack;
   }
 
-  /** Fades what plays here out over `ms`, pauses it, then sets the volume back for the next track. */
+  /**
+   * Fades what plays here out over `ms`, pauses it, then sets the volume back for the next track. A
+   * track buffering has nothing to fade, but is paused all the same: it would play on by itself.
+   */
   async fadeOut(ms: number): Promise<void> {
-    const player = this.connection?.player;
-    if (!player || this.playing.size === 0) return;
-    await fadeVolume(ms, this.volume, (volume) => player.setVolume(volume).catch(() => undefined));
+    this.theme = null;
+    const player = this.connection?.ended ? undefined : this.connection?.player;
+    if (!player) return;
+    if (this.playing.size > 0) {
+      await fadeVolume(ms, this.volume, (volume) =>
+        player.setVolume(volume).catch(() => undefined),
+      );
+    }
     await this.pausePlayer();
     await player
       .setVolume(this.volume)
@@ -257,7 +281,7 @@ export class SpotifyHostAudio implements HostAudio {
   }
 
   whenSilent(): Promise<void> {
-    if (this.playing.size === 0) return Promise.resolve();
+    if (this.silent) return Promise.resolve();
     return new Promise((resolve) => this.silenceWaits.add(resolve));
   }
 
@@ -280,9 +304,24 @@ export class SpotifyHostAudio implements HostAudio {
   }
 
   private async pausePlayer(): Promise<void> {
-    await this.connection?.player
-      ?.pause()
-      .catch((error: unknown) => console.error('Could not pause the Spotify player', error));
+    try {
+      await this.connection?.player?.pause();
+      this.hearNothing();
+    } catch (error) {
+      console.error('Could not pause the Spotify player', error);
+    }
+  }
+
+  /**
+   * Spotify failed while a Theme plays here: pauses whatever of it still plays, as a player signed
+   * out may play on what it has buffered, then tells so, for the Theme's file to play instead.
+   */
+  private loseTheme(): void {
+    if (!this.theme) return;
+    const { trackId, onLost } = this.theme;
+    this.theme = null;
+    this.abandonedTheme = trackId;
+    void Promise.race([this.pausePlayer(), sleep(LOST_THEME_PAUSE_MS)]).then(onLost);
   }
 
   /** Loads the SDK if need be, then creates and connects a player as the current connection. */
@@ -333,9 +372,10 @@ export class SpotifyHostAudio implements HostAudio {
         player.addListener('authentication_error', ({ message }) =>
           this.stop(connection, STOP_REASONS.authentication_error, message),
         );
-        player.addListener('playback_error', ({ message }) =>
-          console.error('Spotify failed to play a track', message),
-        );
+        player.addListener('playback_error', ({ message }) => {
+          console.error('Spotify failed to play a track', message);
+          if (current()) this.loseTheme();
+        });
         player.addListener('not_ready', ({ device_id }) =>
           this.stop(connection, STOP_REASONS.not_ready, `Device ${device_id} went offline`),
         );
@@ -374,6 +414,7 @@ export class SpotifyHostAudio implements HostAudio {
     console.error(`The Spotify player stopped: ${reason}`, detail);
     this.end(connection);
     this.hearNothing();
+    this.loseTheme();
     for (const listener of this.stopListeners) listener(reason);
   }
 
@@ -385,12 +426,19 @@ export class SpotifyHostAudio implements HostAudio {
 
   /** Notes what plays here now, and settles the waits for it. */
   private heard(state: SdkPlaybackState | null): void {
-    if (!state || state.paused || state.loading) return this.hearNothing();
+    if (!state || state.paused) return this.hearNothing();
+    this.silent = false;
+    if (state.loading) {
+      this.playing = new Set();
+      this.heardTrack = null;
+      return;
+    }
     const { id, linked_from, name, artists, album } = state.track_window.current_track;
     this.playing = new Set([id, linked_from.id].filter((trackId) => trackId !== null));
     if (this.abandonedTheme !== null && this.playing.has(this.abandonedTheme)) {
       void this.pausePlayer();
-      return this.hearNothing();
+      this.playing = new Set();
+      return;
     }
     this.heardTrack = {
       title: name,
@@ -408,6 +456,7 @@ export class SpotifyHostAudio implements HostAudio {
   private hearNothing(): void {
     this.playing = new Set();
     this.heardTrack = null;
+    this.silent = true;
     for (const resolve of this.silenceWaits) resolve();
     this.silenceWaits.clear();
   }

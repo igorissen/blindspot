@@ -2558,8 +2558,7 @@ describe('the Host Console', () => {
       await settle();
 
       expect(sounds).toEqual(['loop /themes/lobby.mp3']);
-      expect(heard()?.textContent).toContain('Dance the Night Away');
-      expect(heard()?.querySelector('img')).toBeNull();
+      expect(heard()).toBeNull();
     });
 
     it('never reports a Theme’s track playing as a Round’s', async () => {

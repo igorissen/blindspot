@@ -433,6 +433,107 @@ describe('the Host Console’s Spotify audio', () => {
       expect(fade.slice(0, -1)).toEqual([...fade.slice(0, -1)].sort((a, b) => b - a));
     });
 
+    it('pauses a Theme still buffering as it fades out, as it would play on by itself', async () => {
+      await ready();
+      player().emit('player_state_changed', state(THEME, false));
+      player().emit('player_state_changed', state(THEME, false, undefined, true));
+
+      await audio.fadeOut(500);
+
+      expect(player().pauses).toBe(1);
+      await expect(audio.whenSilent()).resolves.toBeUndefined();
+    });
+
+    it('is not silent while a track buffers, until it pauses', async () => {
+      await ready();
+      player().emit('player_state_changed', state(THEME, false, undefined, true));
+      let silent = false;
+
+      void audio.whenSilent().then(() => (silent = true));
+      await settle();
+      expect(silent).toBe(false);
+
+      player().emit('player_state_changed', state(THEME, true));
+      await settle();
+      expect(silent).toBe(true);
+    });
+
+    it('plays a Round on the track of a Theme given up on, without pausing it', async () => {
+      await ready();
+      themeStatus = 502;
+      await expect(audio.playTheme(THEME)).rejects.toThrow();
+      const pauses = player().pauses;
+      let playing = false;
+
+      void audio.whenPlaying(THEME).then(() => (playing = true));
+      player().emit('player_state_changed', state(THEME, false));
+      await settle();
+
+      expect(playing).toBe(true);
+      expect(player().pauses).toBe(pauses);
+    });
+
+    it('starts a Round on the faded Theme’s own track only once Spotify plays it anew', async () => {
+      await ready();
+      player().emit('player_state_changed', state(THEME, false));
+      await audio.fadeOut(0);
+      let playing = false;
+
+      void audio.whenPlaying(THEME).then(() => (playing = true));
+      await settle();
+      expect(playing).toBe(false);
+
+      player().emit('player_state_changed', state(THEME, false));
+      await settle();
+      expect(playing).toBe(true);
+    });
+
+    describe('when Spotify fails while a Theme plays', () => {
+      let lost: number;
+
+      beforeEach(async () => {
+        lost = 0;
+        await ready();
+        const playing = audio.playTheme(THEME, undefined, () => lost++);
+        await settle();
+        player().emit('player_state_changed', state(THEME, false));
+        await playing;
+      });
+
+      it.each<[string, SdkErrorEvent | 'not_ready']>([
+        ['it goes offline', 'not_ready'],
+        ['it refuses its token', 'authentication_error'],
+        ['the track fails', 'playback_error'],
+      ])('pauses it, then says once that it is lost, when %s', async (_, event) => {
+        const payload = event === 'not_ready' ? { device_id: 'device-1' } : { message: 'Oops' };
+
+        player().emit(event, payload);
+        player().emit(event, payload);
+        expect(player().pauses).toBe(1);
+        await settle();
+
+        expect(lost).toBe(1);
+      });
+
+      it('says so though the player can’t pause any more', async () => {
+        FakeSdkPlayer.rejects = true;
+
+        player().emit('not_ready', { device_id: 'device-1' });
+        await settle();
+
+        expect(lost).toBe(1);
+      });
+
+      it('loses nothing once the Theme has faded out', async () => {
+        await audio.fadeOut(0);
+
+        player().emit('playback_error', { message: 'Oops' });
+        await settle();
+
+        expect(lost).toBe(0);
+      });
+    });
+
     it('is silent at once when nothing plays here', async () => {
       await ready();
 

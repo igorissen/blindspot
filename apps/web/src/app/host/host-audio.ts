@@ -43,15 +43,19 @@ export interface HostAudio {
   /**
    * Plays a Theme's Spotify track here, whole and on repeat (ADR 0006), and resolves with what is
    * heard once it plays. It rejects when Spotify can't play it, or as soon as `signal` aborts,
-   * leaving nothing playing here: the Theme's file plays instead.
+   * leaving nothing playing here: the Theme's file plays instead. `onLost` is called at most once,
+   * should Spotify fail while the Theme plays, before it fades out: nothing plays here by then.
    */
-  playTheme(trackId: string, signal?: AbortSignal): Promise<TrackDetails>;
+  playTheme(trackId: string, signal?: AbortSignal, onLost?: () => void): Promise<TrackDetails>;
   /**
    * Fades what plays here out over `ms`, then pauses it, with the volume set back for the next
    * track: nothing plays here once it resolves.
    */
   fadeOut(ms: number): Promise<void>;
-  /** Resolves once nothing plays here, such as once the Round's track has paused at its Reveal. */
+  /**
+   * Resolves once nothing plays here, such as once the Round's track has paused at its Reveal. A
+   * track buffering is not silent: it plays on by itself.
+   */
   whenSilent(): Promise<void>;
 }
 
@@ -107,8 +111,8 @@ export function musicSourceAudio(
     },
     whenPlaying: (trackId) =>
       source()?.whenPlaying(trackId) ?? Promise.reject(new Error('No music source is known yet')),
-    playTheme: (trackId, signal) =>
-      source()?.playTheme(trackId, signal) ??
+    playTheme: (trackId, signal, onLost) =>
+      source()?.playTheme(trackId, signal, onLost) ??
       Promise.reject(new Error('No music source is known yet')),
     fadeOut: (ms) => source()?.fadeOut(ms) ?? Promise.resolve(),
     whenSilent: () => source()?.whenSilent() ?? Promise.resolve(),

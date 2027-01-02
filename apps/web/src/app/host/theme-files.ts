@@ -1,37 +1,20 @@
 import { InjectionToken } from '@angular/core';
-import type { Theme, TrackDetails } from '@blindspot/shared';
+import type { Theme } from '@blindspot/shared';
 import { fadeVolume } from './fade';
 
 /**
  * The Themes' shipped files (ADR 0006), in `public/themes/` and credited in its `LICENSES.md`: each
  * Theme's loop plays under the fake music source, and whenever Spotify can't play the Theme's
- * track. The drumroll always opens the Results Theme.
+ * track. The app itself never names or credits them (#145).
  */
-export interface ThemeFile {
-  src: string;
-  /** What the Host Console shows while it plays. */
-  details: TrackDetails;
-}
-
-export const FALLBACK_FILES: Readonly<Record<Theme, ThemeFile>> = {
-  lobby: {
-    src: '/themes/lobby.mp3',
-    details: { title: 'Dance the Night Away', artists: ['Beat Mekanik'], coverUrl: null },
-  },
-  reveal: {
-    src: '/themes/reveal.mp3',
-    details: { title: 'Miami Viceroy', artists: ['Kevin MacLeod'], coverUrl: null },
-  },
-  results: {
-    src: '/themes/results.mp3',
-    details: { title: 'Touch of Funk', artists: ['Beat Mekanik'], coverUrl: null },
-  },
+export const FALLBACK_FILES: Readonly<Record<Theme, string>> = {
+  lobby: '/themes/lobby.mp3',
+  reveal: '/themes/reveal.mp3',
+  results: '/themes/results.mp3',
 };
 
-export const DRUMROLL: ThemeFile = {
-  src: '/themes/drumroll.mp3',
-  details: { title: 'Drumroll', artists: ['adriann'], coverUrl: null },
-};
+/** The file that always opens the Results Theme. */
+export const DRUMROLL = '/themes/drumroll.mp3';
 
 /** Plays the Themes' shipped files on the Host Console, one at a time. */
 export interface ThemeFiles {

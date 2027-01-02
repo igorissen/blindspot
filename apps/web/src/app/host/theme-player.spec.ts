@@ -15,7 +15,15 @@ class RecordingAudio implements ThemeAudio {
   silent = true;
   private readonly silenceWaits: (() => void)[] = [];
 
-  playTheme(trackId: string, signal?: AbortSignal): Promise<TrackDetails> {
+  /** Tells the Theme played last that Spotify failed while it played. */
+  lose: () => void = () => undefined;
+
+  playTheme(
+    trackId: string,
+    signal?: AbortSignal,
+    onLost: () => void = () => undefined,
+  ): Promise<TrackDetails> {
+    this.lose = onLost;
     if (!this.plays) return Promise.reject(new Error('Spotify can’t play it'));
     if (this.slow) {
       return new Promise((_, reject) =>
@@ -149,17 +157,36 @@ describe('the Themes’ player', () => {
     });
   });
 
-  it('plays the Theme’s file when Spotify can’t play its track, and shows the file', async () => {
+  it('plays the Theme’s file when Spotify can’t play its track, and never names the file', async () => {
     audio.plays = false;
 
     await playing(REVEAL_1);
 
     expect(sounds).toEqual(['loop /themes/reveal.mp3']);
-    expect(themes.heard()).toEqual({
-      title: 'Miami Viceroy',
-      artists: ['Kevin MacLeod'],
-      coverUrl: null,
-    });
+    expect(themes.heard()).toBeNull();
+  });
+
+  it('hands the Theme over to its file when Spotify fails while it plays, and fades that out next', async () => {
+    await playing(REVEAL_1);
+
+    audio.lose();
+    await settle();
+    expect(sounds).toEqual(['spotify reveal-track', 'loop /themes/reveal.mp3']);
+    expect(themes.heard()).toBeNull();
+
+    await themes.silence();
+    expect(sounds.at(-1)).toBe('fade file 500');
+  });
+
+  it('plays no file for a Theme lost once it is no longer wanted', async () => {
+    await playing(REVEAL_1);
+
+    const silenced = themes.silence();
+    audio.lose();
+    await silenced;
+    await settle();
+
+    expect(sounds).toEqual(['spotify reveal-track', 'fade spotify 500']);
   });
 
   it('shows no Theme when its file can’t play either', async () => {
@@ -281,7 +308,7 @@ describe('the Themes’ player', () => {
       expect(sounds).toHaveLength(2);
       await vi.advanceTimersByTimeAsync(101);
       expect(sounds.at(-1)).toBe('once /themes/drumroll.mp3');
-      expect(themes.heard()?.title).toBe('Drumroll');
+      expect(themes.heard()).toBeNull();
 
       files.end();
       await settle();

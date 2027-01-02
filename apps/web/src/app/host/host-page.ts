@@ -64,7 +64,7 @@ import { PlayerAvatar } from './player-avatar';
  * Round playing and leaves no Round to play; the last Reveal offers Final results, which show the
  * final Standings as they arrive, and from them a New Session starts again. Between Rounds it plays a
  * Theme (ADR 0006): the Lobby Theme in Joining, the Reveal Theme at each Reveal, and the Results
- * Theme at the Results, showing its track in the header while it plays.
+ * Theme at the Results, showing its Spotify track in the header while it plays.
  */
 @Component({
   selector: 'bs-host-page',
@@ -117,7 +117,7 @@ import { PlayerAvatar } from './player-avatar';
             Music
           </label>
           @if (themes.heard(); as heard) {
-            <!-- The Theme playing, as the Host Console shows any track it plays (ADR 0001). -->
+            <!-- The Theme's Spotify track, as the Host Console shows any it plays (ADR 0001). -->
             <p data-theme class="theme-heard">
               @if (heard.coverUrl) {
                 <img [src]="heard.coverUrl" alt="" width="32" height="32" />
