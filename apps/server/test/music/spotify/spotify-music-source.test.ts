@@ -29,10 +29,11 @@ const THEME_TRACK = '5cZHn5iro8TInpLo0UyILQ';
 describe('the Spotify music source', () => {
   let spotify: FakeSpotifyFetch;
   let music: SpotifyMusicSource;
+  let auth: SpotifyAuth;
 
   beforeEach(async () => {
     spotify = new FakeSpotifyFetch();
-    const auth = new SpotifyAuth(TEST_SPOTIFY, spotify.fetch, () => 0, { error: () => {} });
+    auth = new SpotifyAuth(TEST_SPOTIFY, spotify.fetch, () => 0, { error: () => {} });
     const state = new URL(auth.beginSignIn()).searchParams.get('state') ?? '';
     spotify.respond(SPOTIFY_TOKEN_URL, 'token-authorization-code');
     await auth.completeSignIn({ code: 'the-code', state });
@@ -338,6 +339,31 @@ describe('the Spotify music source', () => {
           .slice(2)
           .map(({ url }) => url),
       ).toEqual([REPEAT_OFF, PLAY, PLAY]);
+    });
+
+    it('still plays the Round’s track when turning the repeat off fails, and tries again next time', async () => {
+      const errors: string[] = [];
+      music = new SpotifyMusicSource(auth, spotify.fetch, {
+        error: (message) => errors.push(message),
+      });
+      music.useDevice(DEVICE);
+      spotify.respondEmpty(PLAY).respondEmpty(REPEAT_TRACK);
+      await music.playTheme(THEME_TRACK);
+      spotify
+        .failNetwork(REPEAT_OFF)
+        .respondEmpty(PLAY)
+        .respondEmpty(REPEAT_OFF)
+        .respondEmpty(PLAY);
+
+      await music.play('4uLU6hMCjMI75M1A2tKUQC', 42_000);
+      await music.play('7ouMYWpwJ422jRcDASZB7P', 0);
+
+      expect(
+        playerRequests()
+          .slice(2)
+          .map(({ url }) => url),
+      ).toEqual([REPEAT_OFF, PLAY, REPEAT_OFF, PLAY]);
+      expect(errors).toHaveLength(1);
     });
 
     it('fails when Spotify refuses to play it', async () => {

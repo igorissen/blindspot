@@ -1,4 +1,6 @@
 import type { PlaylistSummary, SignIn } from '@blindspot/shared';
+import { Logger } from '@nestjs/common';
+import { stackOf } from '../../errors.js';
 import {
   type LoadedPlaylist,
   type MusicSource,
@@ -45,6 +47,7 @@ export class SpotifyMusicSource implements MusicSource {
   constructor(
     private readonly auth: SpotifyAuth,
     private readonly fetch: typeof globalThis.fetch,
+    private readonly logger: Pick<Logger, 'error'> = new Logger('Spotify'),
   ) {}
 
   signIn(): SignIn {
@@ -94,15 +97,17 @@ export class SpotifyMusicSource implements MusicSource {
 
   /**
    * Starts the track on the Host Console's device, `offsetMs` into it, once any Theme's repeat is
-   * off: a Round's track never repeats.
+   * off: a Round's track never repeats. Turning it off failing is logged and tried again next time:
+   * a Theme never fails a Round's track.
    */
   async play(trackId: string, offsetMs: number): Promise<void> {
     const deviceId = await this.device();
     if (this.repeating) {
-      await this.send(
-        `${API}/me/player/repeat?state=off&device_id=${encodeURIComponent(deviceId)}`,
-      );
-      this.repeating = false;
+      await this.send(`${API}/me/player/repeat?state=off&device_id=${encodeURIComponent(deviceId)}`)
+        .then(() => (this.repeating = false))
+        .catch((error: unknown) =>
+          this.logger.error('Spotify failed to turn off the Theme’s repeat', stackOf(error)),
+        );
     }
     await this.startTrack(deviceId, trackId, offsetMs);
   }
